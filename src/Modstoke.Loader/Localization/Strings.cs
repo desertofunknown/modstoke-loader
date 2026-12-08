@@ -192,6 +192,18 @@ namespace Modstoke.Localization
             Languages.RaiseChanged();
         }
 
+        /// <summary>
+        /// Reads every owner's files for the current language now, so the first line a mod shows in play doesn't read and
+        /// parse them in that frame (a tool's first wear, the opening story toast).
+        /// </summary>
+        internal static void ReadAll()
+        {
+            Strings[] owners;
+            lock (OwnersSync) owners = Owners.Values.ToArray();
+            foreach (var owner in owners)
+                foreach (var language in Languages.Chain) owner.Catalog(language);
+        }
+
         private Strings Add(Func<string, string> source, Func<IEnumerable<string>> listing)
         {
             lock (_sync)

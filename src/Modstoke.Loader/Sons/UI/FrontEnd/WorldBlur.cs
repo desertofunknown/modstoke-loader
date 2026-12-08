@@ -19,6 +19,8 @@ namespace Modstoke.Loader
         private const float FadeSeconds = 0.3f;
         // HDRP's quality level that means "use the values set on this override".
         private const int CustomQuality = 3;
+        // How far the world behind a menu is stepped down, in stops, and how much of its color it keeps (-100..100).
+        private const float DimStops = -0.7f, DimSaturation = -30f;
         private static GameObject _root;
         private static Volume _volume;
         private static float _weight, _goal;
@@ -84,7 +86,25 @@ namespace Modstoke.Loader
             focus.farSampleCount = 9;
             focus.farMaxBlur = 12f;
             focus.highQualityFiltering = true;
+            Dim(profile);
             _volume.sharedProfile = profile;
+        }
+
+        // The world also steps down and loses some of its color behind a menu. This happens before the tone curve, so a
+        // blown-out midday sky comes down with the rest instead of glaring through the veil. It is apart from the
+        // blur: if the game can't take it, the menus still blur and only the dimming is missing.
+        private static void Dim(VolumeProfile profile)
+        {
+            try
+            {
+                var grade = profile.Add(Il2CppType.Of<ColorAdjustments>(), true).Cast<ColorAdjustments>();
+                grade.postExposure.value = DimStops;
+                grade.saturation.value = DimSaturation;
+            }
+            catch (Exception error)
+            {
+                RuntimeEntryPoint.LogSource?.LogWarning("The menus will not dim the world behind them: " + error.Message);
+            }
         }
     }
 }

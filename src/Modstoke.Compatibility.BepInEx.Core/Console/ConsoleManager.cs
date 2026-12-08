@@ -70,9 +70,32 @@ public static class ConsoleManager
         {
             // Keep the configured setting when command-line arguments are unavailable.
         }
+
+        TurnOffForPlayers();
     }
 
     public static bool ConsoleEnabled => EnableConsoleArgOverride ?? ConfigConsoleEnabled.Value;
+
+    // Modstoke: a player's game opens no log window beside it unless the player turns it on (Options > Developer > Log
+    // window). Installs from before kept BepInEx's default of on, so it is turned off once; a dedicated server keeps its
+    // console.
+    private static void TurnOffForPlayers()
+    {
+        try
+        {
+            if (string.Equals(Paths.ProcessName, "SonsOfTheForestDS", StringComparison.OrdinalIgnoreCase))
+                return;
+            var marker = Path.Combine(Paths.ConfigPath, "modstoke-log-window.txt");
+            if (File.Exists(marker))
+                return;
+            ConfigConsoleEnabled.Value = false;
+            File.WriteAllText(marker, "The log window is set in Modstoke's Options, Developer section.");
+        }
+        catch (Exception)
+        {
+            // The window then follows the setting as it is.
+        }
+    }
 
     internal static IConsoleDriver Driver { get; set; }
 

@@ -19,7 +19,8 @@ namespace Modstoke.Sons
     /// </summary>
     /// <remarks>The content catalog (<c>content-catalog-next-launch.flag</c>) lists every table with its items and
     /// the containers that use it. Entries go in once the item has a world pickup, which modeled items registered
-    /// with <c>canBeSpawned</c> get.</remarks>
+    /// with <c>canBeSpawned</c> get and weapon items have from their donors. A weapon rolled from a table is a whole
+    /// weapon, so give it a small weight and a max count of 1.</remarks>
     public static class LootTables
     {
         /// <summary>The colored weapon cases in helicopter crash sites and caves.</summary>
@@ -27,6 +28,8 @@ namespace Modstoke.Sons
         /// <summary>Storage crates A and B, the game's tech loot (circuit boards, batteries, printer resin).</summary>
         public const string StorageCrate = "BasicStorageCrateItems";
         public const string Suitcase = "SuitcaseItems", WoodenCrate = "WoodenCrateItems", Grave = "GraveItems";
+        /// <summary>What bodies give: the pouches cannibals carry, and the dead workers hanging in the caves.</summary>
+        public const string LootPouch = "LootPouchItems", HangingBody = "HangingWorkerContainerItems";
 
         private const int MaximumEntries = 256;
         private static readonly List<Entry> Entries = new();

@@ -6,6 +6,7 @@ using System.Collections.Generic;
 using System.Threading;
 using HarmonyLib;
 using Modstoke.Sons;
+using Modstoke.Sons.Gameplay;
 using Sons.Gui;
 using UnityEngine;
 using Object = UnityEngine.Object;
@@ -18,15 +19,22 @@ namespace Modstoke.Loader
     /// decides what shows, for how long and in what order: its list keeps running under a CanvasGroup that hides it, and
     /// each toast follows one of its entries. The toasts keep out of photo mode, the pause and mods menus and dialogs, and
     /// go with the list when the game hides it. With classicMenus, or after a failure, the game's own list shows again.
+    /// Lines mods post through <see cref="Hud.Toast"/> stand under the game's, newest at the foot.
     /// </summary>
     internal static class HudToasts
     {
         // With mods' HUDs, under the front end's 4500, so photo mode's and the mods menu's sweeps put the toasts away too.
         private const int SortingOrder = 120;
+        // Past any index in the game's list, which holds a handful of entries.
+        private const int MessageOrder = 1 << 20, PrewarmedPlates = 3;
+        private const float MinimumSeconds = 1f, MaximumSeconds = 30f;
         // Design units from the lower left: the microphone's margin, and clear of a line of subtitles and the skip prompt.
         private const float Left = 34f, Bottom = 112f;
         private const float DeviceSeconds = 0.25f, MeasureSeconds = 0.5f, DialogSeconds = 0.25f;
         private static readonly List<Toast> Toasts = new();
+        // Mods' lines are built at the next step, one a frame, rather than inside the mod's own work: the story's
+        // opening posted its toast from the world's first read of the save, which then took the build too.
+        private static readonly List<(ToastSpec Spec, int Order)> Waiting = new();
         private static int _installationAttempted;
         private static GameObject _canvas;
         private static RectTransform _root;
@@ -34,7 +42,8 @@ namespace Modstoke.Loader
         private static CanvasGroup _veil;
         private static Canvas _hudCanvas;
         private static float _unit, _last, _nextDevice, _nextMeasure, _nextDialog;
-        private static bool _dirty, _failed, _pad, _shown = true, _dialog, _described;
+        private static bool _dirty, _failed, _pad, _shown = true, _dialog, _described, _spritesWarmed, _contrast;
+        private static int _posted;
 
         internal static void InstallHarmonyPatch(HarmonySupportSnapshot support, Action<string> warning)
         {
@@ -59,10 +68,38 @@ namespace Modstoke.Loader
             }
         }
 
-        /// <summary>Runs every frame; returns at once while no toast is up and nothing new was shown.</summary>
+        /// <summary>
+        /// Runs every frame: mods' widgets first, then the toasts, which return at once while none is up and nothing new
+        /// was shown.
+        /// </summary>
         internal static void Tick()
         {
-            if (_failed || !_dirty && Toasts.Count == 0) return;
+            using (Timings.MeasureCapture("Sons.Hud")) HudComposer.Tick();
+            // The first toasts' plates and then the mods' widgets are built, one a frame, while a loading screen still
+            // covers the world: Modstoke's, or the game's own when a load comes without ours.
+            var covered = LoadingScreen.Covering || GameRuntime.IsLoadingScene;
+            if (!_failed && covered && FrontEnd.Enabled && MenuKit.FontsReady && !GameBuild.IsDedicatedServer)
+            {
+                try
+                {
+                    var root = Root();
+                    Measure();
+                    if (Toast.SpareCount(_unit) < PrewarmedPlates) Toast.Prewarm(root, _unit);
+                    else HudComposer.Prewarm();
+                }
+                catch (Exception error)
+                {
+                    Fail(error);
+                }
+            }
+            // The game's brushes the menus draw with are found once the world is up behind the black, before the fade.
+            if (covered) _spritesWarmed = false;
+            else if (!_spritesWarmed && !GameBuild.IsDedicatedServer && GameRuntime.IsWorldStarting)
+            {
+                _spritesWarmed = true;
+                MenuKit.WarmSprites();
+            }
+            if (_failed || !_dirty && Toasts.Count == 0 && Waiting.Count == 0) return;
             try
             {
                 if (!FrontEnd.Enabled)
@@ -71,12 +108,63 @@ namespace Modstoke.Loader
                     return;
                 }
                 if (_dirty) Scan();
+                if (Waiting.Count > 0) Arrive();
                 if (Toasts.Count > 0) Step();
             }
             catch (Exception error)
             {
                 Fail(error);
             }
+        }
+
+        /// <summary>
+        /// A mod's line on the toasts; one with the key of a line still up takes that plate over. Without Modstoke's toasts
+        /// the line goes to the game's own message list. False where neither can show it.
+        /// </summary>
+        internal static bool Post(in ToastSpec spec)
+        {
+            if (GameBuild.IsDedicatedServer || string.IsNullOrWhiteSpace(spec.Text)) return false;
+            var text = spec.Text.Trim();
+            var seconds = Mathf.Clamp(float.IsFinite(spec.Seconds) ? spec.Seconds : 0f, MinimumSeconds, MaximumSeconds);
+            if (_failed || !FrontEnd.Enabled) return GameMessage(text, seconds);
+            try
+            {
+                if (!Adopt()) return GameMessage(text, seconds);
+                var now = Time.unscaledTime;
+                if (spec.Keybind != null) _pad = FrontInput.PadActive;
+                if (spec.Key != null)
+                    foreach (var toast in Toasts)
+                        if (toast.Key == spec.Key)
+                        {
+                            // The sound marks a milestone arriving, not a milestone plate counting up.
+                            if (spec.Milestone && toast.Quiet) MenuSound.Play(MenuCue.Forward);
+                            toast.Replace(text, seconds, !spec.Milestone, spec.Keybind, _pad, now);
+                            return true;
+                        }
+                var line = spec with { Text = text, Seconds = seconds };
+                if (spec.Key != null)
+                    for (var i = 0; i < Waiting.Count; i++)
+                        if (Waiting[i].Spec.Key == spec.Key)
+                        {
+                            Waiting[i] = (line, Waiting[i].Order);
+                            return true;
+                        }
+                Waiting.Add((line, MessageOrder + ++_posted));
+                return true;
+            }
+            catch (Exception error)
+            {
+                Fail(error);
+                return GameMessage(text, seconds);
+            }
+        }
+
+        private static bool GameMessage(string text, float seconds)
+        {
+            var hud = HudGui._instance;
+            if (hud == null || !hud) return false;
+            hud.DisplayGeneralMessage(text, seconds);
+            return true;
         }
 
         // Any of the game's sidebar entries switched on (the HUD coming back included), or slid back in while still on, as
@@ -152,10 +240,22 @@ namespace Modstoke.Loader
             }
         }
 
+        // The line waits until its plate is built, so a failed build sends it to the game's own list with the rest (Release).
+        private static void Arrive()
+        {
+            var (spec, order) = Waiting[0];
+            using var capture = Timings.MeasureCapture("Sons.Toasts.Build");
+            if (spec.Milestone) MenuSound.Play(MenuCue.Forward);
+            var root = Root();
+            Measure();
+            Toasts.Add(Toast.Message(root, spec.Text, spec.Seconds, !spec.Milestone, order, spec.Key, spec.Keybind, _unit, _pad, Time.unscaledTime));
+            Waiting.RemoveAt(0);
+        }
+
         private static Toast Find(Transform entry)
         {
             foreach (var toast in Toasts)
-                if (toast.Entry.Pointer == entry.Pointer) return toast;
+                if (toast.Entry is not null && toast.Entry.Pointer == entry.Pointer) return toast;
             return null;
         }
 
@@ -203,12 +303,14 @@ namespace Modstoke.Loader
             }
         }
 
-        // Photo mode, the menus and dialogs over the world, the game's own HUD switches, and its HUD canvas swept off by
+        // Photo mode, the menus and dialogs over the world, cutscenes (the gameplay gate follows the game's cutscene mode, which
+        // hides the game's own list but not mods' lines), the game's own HUD switches, and its HUD canvas swept off by
         // anyone. A game dialog is looked for a few times a second only, as that is a call into the game.
         private static bool Covered(float now)
         {
             if (PhotoMode.Active || GameRuntime.State.PauseMenuOpen || MenuController.IsVisible || ScreenHost.IsOpen
-                || SystemDialogs.Open || UiManager._allOffUserOverride || UiManager._hudOffUserOverride
+                || SystemDialogs.Open || (GameplayGate.Local & GateReason.Cutscene) != 0
+                || UiManager._allOffUserOverride || UiManager._hudOffUserOverride
                 || !Toast.Alive(_hudCanvas) || !_hudCanvas.isActiveAndEnabled)
                 return true;
             if (now >= _nextDialog)
@@ -229,12 +331,13 @@ namespace Modstoke.Loader
                 foreach (var toast in Toasts) toast.Rekey(_pad);
         }
 
-        // Scaled as the front end is, its menu size included, and laid out again when that changes.
+        // Scaled as the front end is, its menu size included, and laid out again when that or high contrast changes.
         private static void Measure()
         {
             var unit = FrontEnd.S;
-            if (unit == _unit) return;
-            _unit = unit;
+            var contrast = MenuKit.Contrast;
+            if (unit == _unit && contrast == _contrast) return;
+            (_unit, _contrast) = (unit, contrast);
             _root.anchoredPosition = new Vector2(Left * unit, Bottom * unit);
             foreach (var toast in Toasts) toast.Resize(unit);
         }
@@ -258,11 +361,13 @@ namespace Modstoke.Loader
             return _root;
         }
 
-        // The game's own list shows again and every toast goes at once.
+        // The game's own list shows again, with the mods' lines still waiting, and every toast goes at once.
         private static void Release()
         {
             foreach (var toast in Toasts) toast.Destroy();
             Toasts.Clear();
+            foreach (var (spec, _) in Waiting) GameMessage(spec.Text, spec.Seconds);
+            Waiting.Clear();
             if (_veil != null && _veil)
             {
                 _veil.alpha = 1f;

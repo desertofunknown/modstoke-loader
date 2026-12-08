@@ -126,7 +126,9 @@
       "volume": "Hlasitost",
       "sound": "Zvuk",
       "menus": "Nabídky",
-      "language": "Jazyk"
+      "narration": "Předčítání",
+      "language": "Jazyk",
+      "developer": "Vývojář"
     },
 
     "item": {
@@ -204,8 +206,15 @@
       "proximityChat": { "name": "Hlasový chat", "about": "Jak funguje váš mikrofon ve hře více hráčů: stisknout a mluvit, nebo stále zapnutý." },
       "menus": { "name": "Nabídky", "about": "Nabídky Modstoke, nebo původní nabídky hry. Z nabídek hry se vrátíte přes Mody > Runtime Preferences, kde vypněte Classic Menus." },
       "menuSize": { "name": "Velikost nabídek", "about": "Velikost nabídek Modstoke a jejich textu." },
+      "narration": { "name": "Předčítání nabídek", "about": "Hlas Windows čte nabídky Modstoke nahlas: název každé obrazovky, potom položku, na kterou přejdete, a její hodnotu. Používá hlasy nainstalované ve Windows; hlasy pro další jazyky přidáte v nastavení Windows v části Čas a jazyk." },
+      "narrationSpeed": { "name": "Rychlost předčítání", "about": "Jak rychle hlas čte." },
+      "narrationDetails": { "name": "Číst popisy", "about": "Po názvu a hodnotě nastavení hlas přečte, co dělá, a jeho výchozí hodnotu." },
+      "narrationMessages": { "name": "Číst herní zprávy", "about": "Ve hře hlas čte zprávy a oznámení hry, jakmile se objeví: sebrané věci, tipy, úkoly a varování, i s klávesou, kterou zpráva uvádí." },
+      "highContrast": { "name": "Vysoký kontrast", "about": "Nabídky Modstoke dostanou tmavší pozadí, světlejší vedlejší text a výraznější čáry a rámečky a zprávy, bannery a stavové štítky ve hře leží na tmavších podkladech, takže se nad světem lépe vyjímají." },
+      "reduceMotion": { "name": "Omezit pohyb v nabídkách", "about": "V nabídkách Modstoke výběr přeskočí místo plynulého přesunu, text se netřese ani nebliká, obrazovky se objeví bez vyjíždění a obrázky při načítání stojí." },
       "loadingScreen": { "name": "Načítací obrazovka", "about": "Načítací obrazovka Modstoke s obrázky ostrova a vašimi fotkami, nebo původní obrazovka hry." },
       "loadingArt": { "name": "Obrázky při načítání", "about": "Vaše fotky načítaného světa, potom obrázky ostrova od Modstoke. Nebo jen obrázky Modstoke, nebo nejdřív vaše fotky z libovolného světa." },
+      "logWindow": { "name": "Okno logu", "about": "Samostatné okno vedle hry s živým logem, pro tvůrce modů. Projeví se při příštím spuštění hry." },
       "textLanguage": { "name": "Jazyk Modstoke", "about": "Jazyk vlastních textů Modstoke, například těchto nabídek. Volba „Podle hry“ použije jazyk hry." }
     },
 
@@ -220,6 +229,9 @@
     "value": {
       "on": "Zapnuto",
       "off": "Vypnuto",
+      "slow": "Pomalu",
+      "fast": "Rychle",
+      "fastest": "Nejrychleji",
       "enabled": "Zapnuto",
       "disabled": "Vypnuto",
       "ultra": "Ultra",
@@ -279,6 +291,19 @@
       "loadingArtPhotos": "Nejdřív vaše fotky"
     }
   },
+
+  "companions": {
+    "range": "Kelvin je příliš daleko, aby vás slyšel.",
+    "injured": "Kelvin je zraněný. Nejprve mu pomozte vstát.",
+    "busy": "Kelvin se právě věnuje někomu jinému.",
+    "working": "Kelvin má rozdělanou práci. Zkus to znovu, až skončí.",
+    "order": "Tento rozkaz Kelvin nemůže přijmout.",
+    "rate": "Příliš mnoho rozkazů najednou.",
+    "bound": "Teď nemůžete vydávat rozkazy.",
+    "none": "Kelvin tu není.",
+    "queue": "Kelvinův seznam je plný."
+  },
+  "arbitration": { "also": "Také", "rotate": "Otáčení při stavění" },
 
   "bindings": {
     "title": "Klávesy a tlačítka",
@@ -501,7 +526,7 @@
         "photoHere": "Fotky pořízené ve světě se tu objeví, až ho příště načtete.",
         "photoFolder": "Fotky se ukládají do složky Obrázky > Sons Of The Forest a mohou jít i do vašich snímků obrazovky ve Steamu.",
         "mods": "Mody otevřete na hlavní obrazovce nebo z nabídky pauzy.",
-        "menuSize": "Nabídky moc malé, nebo velké? Velikost změníte v {options} > {modstoke} > {menus}.",
+        "menuSize": "Nabídky moc malé, nebo velké? Velikost změníte v {options} > {accessibility}.",
         "classic": "Dáváte přednost původním nabídkám hry? Zvolte je v {options} > {modstoke} > {menus}.",
         "language": "Nabídky Modstoke mohou mít vlastní jazyk: {options} > {modstoke} > {language}.",
         "loadingArt": "Které obrázky se tu zobrazí, zvolíte v {options} > {modstoke} > {menus}."
@@ -522,10 +547,12 @@
       "world": "Svět",
       "survival": "Přežití",
       "enemies": "Nepřátelé",
-      "rules": "Pravidla"
+      "rules": "Pravidla",
+      "modstoke": "Modstoke"
     },
 
     "section": {
+      "preset": "Předvolba",
       "seasons": "Roční období a počasí",
       "player": "Hráč",
       "supplies": "Zásoby",
@@ -565,7 +592,61 @@
       "immortal": { "name": "Božský režim", "about": "Hráči nemohou zemřít. Vyžaduje kreativní stavění." },
       "placeFullLoad": { "name": "Skupinové umisťování", "about": "Položí najednou vše, co držíte. Vyžaduje kreativní stavění." },
       "noCuttings": { "name": "Bez odřezků", "about": "Zabrání vzniku odřezků. Vyžaduje kreativní stavění." },
-      "oneHitTrees": { "name": "Okamžité kácení stromů", "about": "Stromy padnou po jediném úderu. Vyžaduje kreativní stavění." }
+      "oneHitTrees": { "name": "Okamžité kácení stromů", "about": "Stromy padnou po jediném úderu. Vyžaduje kreativní stavění." },
+      "preset": { "name": "Předvolba", "about": "Nastaví najednou všechna pravidla Modstoke. Pokud potom některé pravidlo změníte, svět přejde na předvolbu „Vlastní“." }
+    }
+  },
+
+  "rules": {
+    "heading": "Tento svět",
+    "none": "Zatím žádný mod nepřidal pravidla světa.",
+    "liveNote": "Změny platí ihned a dozví se o nich všichni hráči.",
+    "needsChoice": "Tento svět vznikl před pravidly Modstoke, takže zůstane Vanilla, dokud nezvolíte předvolbu.",
+    "readOnly": "Toto mohou měnit jen hostitel a správci.",
+    "changed": "{who} mění pravidlo „{rule}“ na „{value}“.",
+    "presetChanged": "{who} volí předvolbu „{preset}“.",
+    "refused": "Server změnu odmítl.",
+    "refusedCreation": "Pravidlo „{rule}“ se volí při vytvoření světa a teď už ho nelze změnit.",
+    "refusedHost": "Pravidlo „{rule}“ může měnit jen hostitel.",
+    "refusedAdmin": "Pravidlo „{rule}“ mohou měnit jen hostitel a správci.",
+
+    "section": {
+      "preset": "Předvolba",
+      "multiplayer": "Hra více hráčů"
+    },
+
+    "by": {
+      "host": "Hostitel",
+      "config": "Server",
+      "console": "Server",
+      "system": "Modstoke",
+      "player": "Hráč"
+    },
+
+    "preset": {
+      "vanilla": "Vanilla",
+      "story": "Příběhová",
+      "standard": "Standardní",
+      "hard": "Těžká",
+      "hardcore": "Hardcore",
+      "custom": "Vlastní"
+    },
+
+    "presetAbout": {
+      "vanilla": "Žádný systém Modstoke do hry nezasahuje: hra přesně tak, jak vyšla.",
+      "story": "Mírná. Rychle se učíte a málo ztrácíte.",
+      "standard": "Modstoke tak, jak se má hrát.",
+      "hard": "Drsnější, pro hráče, kteří ostrov znají.",
+      "hardcore": "Nemilosrdná. Vždy ji musíte zvolit sami, nikdy se nenastaví za vás.",
+      "custom": "Pravidla se změnila oproti předvolbě, ze které svět vycházel."
+    },
+
+    "choice": {
+      "off": "Vypnuto",
+      "on": "Zapnuto",
+      "low": "Nízké",
+      "normal": "Normální",
+      "high": "Vysoké"
     }
   },
 
@@ -623,12 +704,26 @@
     "joining": "Připojování ke hře…"
   },
 
+  "gameover": {
+    "title": "Konec hry",
+    "loadLast": "Načíst poslední uložení",
+    "saves": "Všechna uložení",
+    "newGame": "Nová hra",
+    "newGameTitle": "Začít novou hru?",
+    "newGameBody": "Nová hra začne od začátku. Vaše uložené hry zůstanou, jak jsou.",
+    "survived": "Přežito",
+    "days": { "one": "{count} den", "few": "{count} dny", "other": "{count} dní" },
+    "time": "{hours} h {minutes} min"
+  },
+
   "pause": {
     "title": "Pozastaveno",
     "titleOnline": "Nabídka",
     "resume": "Pokračovat",
+    "survivor": "Přeživší",
     "photo": "Fotorežim",
     "players": "Hráči",
+    "rules": "Pravidla",
     "day": "Den {day}",
     "playing": { "one": "{count} hráč v této hře", "few": "{count} hráči v této hře", "other": "{count} hráčů v této hře" },
     "quitTitle": "Odejít na hlavní obrazovku",
@@ -636,6 +731,15 @@
     "quitTitleTitle": "Opustit tuto hru?",
     "quitTitleBody": "Vše od posledního uložení bude ztraceno.",
     "quitTitleBodyOnline": "Opustíte hru. Pokud ji hostujete, skončí pro všechny."
+  },
+
+  "loadGame": {
+    "title": "Načíst hru",
+    "load": "Načíst",
+    "current": "Tato hra",
+    "confirmTitle": "Načíst toto uložení?",
+    "confirmBody": "Postup od posledního uložení bude ztracen.",
+    "failed": "Uložení se nepodařilo načíst. Důvod najdete v protokolu programu Loader."
   },
 
   "photo": {
@@ -766,6 +870,7 @@
     "issues": { "one": "{count} vyžaduje pozornost", "few": "{count} vyžadují pozornost", "other": "{count} vyžaduje pozornost" },
     "noIssues": "Vše funguje",
     "openHint": "Výběrem otevřete jeho nastavení a podrobnosti.",
+    "openDetailsHint": "Výběrem otevřete jeho podrobnosti.",
 
     "tab": {
       "all": "Všechny",
@@ -1150,6 +1255,7 @@
     "checkUnfinished": "Vaše hra nedokončila kontrolu modů tohoto serveru. Aktualizujte Modstoke na verzi serveru a připojte se znovu.",
     "checksMods": "Tento server kontroluje mody, než pustí hráče dovnitř. Nainstalujte aktuální Modstoke a stejné mody a pak se připojte ze seznamu serverů Modstoke: {mods}.",
     "installModstoke": "Tento server kontroluje mody, než pustí hráče dovnitř. Nainstalujte Modstoke a připojte se ze seznamu serverů Modstoke.",
+    "listNote": "vyžaduje Modstoke z Nexusu",
     "installModAdmission": "Tento server kontroluje nainstalované mody, než pustí hráče dovnitř. Nainstalujte Modstoke, zapněte v něm schvalování modů a pak se k tomuto serveru připojte ze seznamu serverů Modstoke.",
     "turnOnModAdmission": "Tento server kontroluje vaše nainstalované mody, než vás pustí dovnitř, a váš Modstoke se této kontroly neúčastní. Zapněte schvalování modů v Modstoke a připojte se znovu.",
     "otherVersion": "Tento server používá jinou verzi Modstoke. Pro připojení nainstalujte verzi serveru.",
@@ -1172,5 +1278,69 @@
     "vanillaAllowed": "Tento server pouští dovnitř i hráče bez modů, takže předměty z modů zde nelze sdílet.",
     "serverLacks": "Na tomto serveru neběží vaše mody, takže jejich předměty zde nelze sdílet.",
     "unchecked": "Tato relace mody nekontroluje, takže předměty z modů zde nelze sdílet."
+  },
+  "standing": {
+    "virginia": {
+      "bond": "Pouto s Virginií",
+      "mood": "Virginiiny pocity",
+      "acquaintance": "Známá",
+      "familiar": "Důvěrná",
+      "trusted": "Spolehlivá",
+      "close": "Blízká",
+      "afraid": "Vystrašená",
+      "wary": "Ostražitá",
+      "neutral": "Neutrální",
+      "friendly": "Přátelská",
+      "devoted": "Oddaná"
+    }
+  },
+  "survivor": {
+    "title": "Přeživší",
+    "section": "Stránky",
+    "empty": "Zatím žádné stránky."
+  },
+  "objectives": {
+    "rule": {
+      "section": "Navádění",
+      "name": "Navádění",
+      "about": "Nakolik vám rozhraní a hodinky ukazují cestu. Stopy uvádějí další krok, Značky přidávají směr a vzdálenost. Vypnuto nechává cíle jen v deníku.",
+      "off": "Vypnuto",
+      "leads": "Stopy",
+      "markers": "Značky"
+    },
+    "bannerTest": "Test banneru"
+  },
+  "hints": {
+    "rule": {
+      "name": "Rady",
+      "about": "Nejvíce rad, kolik tento svět dovolí. Každý hráč si může ve svých možnostech zvolit méně."
+    },
+    "level": {
+      "off": "Vypnuto",
+      "essentials": "Nezbytné",
+      "helpful": "Užitečné",
+      "all": "Všechny"
+    }
+  },
+  "hud": {
+    "section": "HUD",
+    "breakFree": "Podržte pro vyproštění",
+    "waitForSave": "Okamžik: hráč, který to upustil, ještě ukládá.",
+    "readKey": "{message}. Klávesa: {key}",
+    "readButton": "{message}. Tlačítko: {key}",
+    "profile": {
+      "name": "HUD",
+      "about": "Kolik obrazovka ukazuje. Pohlcující nechá na obrazovce jen zprávy a zbytek přesune na hodinky; Terén ukazuje, co je důležité, dokud je to důležité; Úplný ukazuje pořád všechno.",
+      "immersive": "Pohlcující",
+      "field": "Terén",
+      "full": "Úplný"
+    }
+  },
+  "heldReflection": {
+    "section": "Předměty v ruce",
+    "name": "Odrazy",
+    "about": "Co odrážejí kov a lesklé povrchy ve tvých rukou. Okolí ukazuje tolik oblohy, kolik k tobě dosáhne, slabší pod stromy a tmavou v jeskyních a přístřeších. Původní ponechá všude jediný lesní odraz hry. Tmavý kov některých zbraní Modstoke Armory v něm vypadá téměř černě.",
+    "surroundings": "Okolí",
+    "original": "Původní"
   }
 }

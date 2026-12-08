@@ -126,7 +126,9 @@
       "volume": "Ses seviyesi",
       "sound": "Ses",
       "menus": "Menüler",
-      "language": "Dil"
+      "narration": "Sesli okuma",
+      "language": "Dil",
+      "developer": "Geliştirici"
     },
 
     "item": {
@@ -204,8 +206,15 @@
       "proximityChat": { "name": "Sesli sohbet", "about": "Çok oyunculu oyunda mikrofonunuzun nasıl çalıştığı: bas-konuş veya her zaman açık." },
       "menus": { "name": "Menüler", "about": "Modstoke menüleri veya oyunun eskisi gibi kendi menüleri. Oyunun menülerinden geri dönmek için Modlar > Runtime Preferences bölümünü açıp Classic Menus’ü kapatın." },
       "menuSize": { "name": "Menü boyutu", "about": "Modstoke menülerinin ve metinlerinin boyutu." },
+      "narration": { "name": "Menüleri sesli okuma", "about": "Bir Windows sesi Modstoke menülerini yüksek sesle okur: her ekranın adını, ardından geçtiğiniz öğeyi ve değerini. Windows'ta yüklü sesleri kullanır; başka diller için sesleri Windows ayarlarında Saat ve dil bölümünden ekleyebilirsiniz." },
+      "narrationSpeed": { "name": "Okuma hızı", "about": "Sesin ne kadar hızlı okuduğu." },
+      "narrationDetails": { "name": "Açıklamaları oku", "about": "Bir ayarın adı ve değerinden sonra ses, ayarın ne yaptığını ve varsayılan değerini okur." },
+      "narrationMessages": { "name": "Oyun mesajlarını oku", "about": "Oyun sırasında ses, oyunun mesajlarını ve afişlerini göründükleri anda okur: toplanan eşyalar, ipuçları, hedefler ve uyarılar, mesajın belirttiği tuşla birlikte." },
+      "highContrast": { "name": "Yüksek kontrast", "about": "Modstoke menüleri daha koyu bir arka plan, daha parlak ikincil metin ve daha belirgin çizgiler ve kutular alır; oyundaki mesajlar, afişler ve durum levhaları da daha koyu zeminlere oturur, böylece dünyanın üzerinde daha iyi seçilir." },
+      "reduceMotion": { "name": "Menü hareketini azalt", "about": "Modstoke menülerinde seçim kaymak yerine atlar, metin artık sarsılmaz veya titremez, ekranlar yükselmeden belirir ve yükleme görselleri sabit kalır." },
       "loadingScreen": { "name": "Yükleme ekranı", "about": "Ada görüntüleri ve kendi fotoğraflarınızla Modstoke yükleme ekranı ya da oyunun kendi ekranı." },
       "loadingArt": { "name": "Yükleme görselleri", "about": "Yüklenen dünyadaki fotoğraflarınız, ardından Modstoke’un ada görüntüleri. Ya yalnızca Modstoke’unkiler ya da önce herhangi bir dünyadan fotoğraflarınız." },
+      "logWindow": { "name": "Günlük penceresi", "about": "Oyunun yanında canlı günlüğü gösteren ayrı bir pencere, mod yapımcıları için. Oyun bir sonraki başlatılışında geçerli olur." },
       "textLanguage": { "name": "Modstoke dili", "about": "Bu menüler gibi Modstoke’un kendi metinlerinin dili. “Oyunla aynı” seçeneği oyunun dilini kullanır." }
     },
 
@@ -220,6 +229,9 @@
     "value": {
       "on": "Açık",
       "off": "Kapalı",
+      "slow": "Yavaş",
+      "fast": "Hızlı",
+      "fastest": "En hızlı",
       "enabled": "Açık",
       "disabled": "Kapalı",
       "ultra": "Ultra",
@@ -279,6 +291,19 @@
       "loadingArtPhotos": "Önce fotoğraflarınız"
     }
   },
+
+  "companions": {
+    "range": "Kelvin sizi duyamayacak kadar uzakta.",
+    "injured": "Kelvin yaralı. Önce ayağa kalkmasına yardım edin.",
+    "busy": "Kelvin başka biriyle meşgul.",
+    "working": "Kelvin hâlâ bir işle meşgul. Bitirince tekrar dene.",
+    "order": "Kelvin bu emri alamaz.",
+    "rate": "Aynı anda çok fazla emir.",
+    "bound": "Şu anda emir veremezsiniz.",
+    "none": "Kelvin burada değil.",
+    "queue": "Kelvin’in listesi dolu."
+  },
+  "arbitration": { "also": "Ayrıca", "rotate": "İnşa ederken döndürme" },
 
   "bindings": {
     "title": "Tuşlar ve düğmeler",
@@ -501,7 +526,7 @@
         "photoHere": "Bir dünyada çektiğiniz fotoğraflar, o dünyayı bir sonraki yükleyişinizde burada görünür.",
         "photoFolder": "Fotoğraflar Resimler > Sons Of The Forest klasörüne kaydedilir ve Steam ekran görüntülerinize de eklenebilir.",
         "mods": "Modlarınızı giriş menüsünden veya duraklatma menüsünden açın.",
-        "menuSize": "Menüler çok mu küçük, çok mu büyük? Boyutu {options} > {modstoke} > {menus} bölümünden değiştirin.",
+        "menuSize": "Menüler çok mu küçük, çok mu büyük? Boyutu {options} > {accessibility} bölümünden değiştirin.",
         "classic": "Oyunun orijinal menülerini mi tercih ediyorsunuz? {options} > {modstoke} > {menus} bölümünden seçin.",
         "language": "Modstoke menüleri kendi dillerini kullanabilir: {options} > {modstoke} > {language}.",
         "loadingArt": "Burada gösterilen resimleri {options} > {modstoke} > {menus} bölümünden seçin."
@@ -522,10 +547,12 @@
       "world": "Dünya",
       "survival": "Hayatta kalma",
       "enemies": "Düşmanlar",
-      "rules": "Kurallar"
+      "rules": "Kurallar",
+      "modstoke": "Modstoke"
     },
 
     "section": {
+      "preset": "Ön ayar",
       "seasons": "Mevsimler ve hava",
       "player": "Oyuncu",
       "supplies": "Malzemeler",
@@ -565,7 +592,61 @@
       "immortal": { "name": "Yenilmezlik modu", "about": "Oyuncular ölemez. Yaratıcı inşa gerektirir." },
       "placeFullLoad": { "name": "Grup yerleştirme", "about": "Elinizde tuttuğunuz her şeyi tek seferde yerleştirir. Yaratıcı inşa gerektirir." },
       "noCuttings": { "name": "Kesim atığı yok", "about": "Kesim atıklarının ortaya çıkmasını engeller. Yaratıcı inşa gerektirir." },
-      "oneHitTrees": { "name": "Anında ağaç kesme", "about": "Ağaçlar tek vuruşta devrilir. Yaratıcı inşa gerektirir." }
+      "oneHitTrees": { "name": "Anında ağaç kesme", "about": "Ağaçlar tek vuruşta devrilir. Yaratıcı inşa gerektirir." },
+      "preset": { "name": "Ön ayar", "about": "Tüm Modstoke kurallarını tek seferde ayarlar. Sonradan bir kuralı değiştirirseniz dünya Özel olur." }
+    }
+  },
+
+  "rules": {
+    "heading": "Bu dünya",
+    "none": "Henüz hiçbir mod dünya kuralı eklemedi.",
+    "liveNote": "Değişiklikler hemen uygulanır ve tüm oyunculara bildirilir.",
+    "needsChoice": "Bu dünya Modstoke kurallarından önce oluşturuldu; bu yüzden bir ön ayar seçene kadar Vanilla olarak kalır.",
+    "readOnly": "Bunu yalnızca ev sahibi ve yöneticiler değiştirebilir.",
+    "changed": "{who}, {rule} ayarını {value} yaptı.",
+    "presetChanged": "{who}, {preset} ön ayarını seçti.",
+    "refused": "Sunucu değişikliği reddetti.",
+    "refusedCreation": "{rule} dünya oluşturulurken seçilir ve artık değiştirilemez.",
+    "refusedHost": "{rule} ayarını yalnızca ev sahibi değiştirebilir.",
+    "refusedAdmin": "{rule} ayarını yalnızca ev sahibi ve yöneticiler değiştirebilir.",
+
+    "section": {
+      "preset": "Ön ayar",
+      "multiplayer": "Çok oyunculu"
+    },
+
+    "by": {
+      "host": "Ev sahibi",
+      "config": "Sunucu",
+      "console": "Sunucu",
+      "system": "Modstoke",
+      "player": "Bir oyuncu"
+    },
+
+    "preset": {
+      "vanilla": "Vanilla",
+      "story": "Hikâye",
+      "standard": "Standart",
+      "hard": "Zor",
+      "hardcore": "Hardcore",
+      "custom": "Özel"
+    },
+
+    "presetAbout": {
+      "vanilla": "Hiçbir Modstoke sistemi işe karışmaz: oyun, çıktığı hâliyle.",
+      "story": "Hafif. Çabuk öğrenir, az kaybedersiniz.",
+      "standard": "Modstoke, tasarlandığı gibi.",
+      "hard": "Daha sert; adayı tanıyan oyuncular için.",
+      "hardcore": "Acımasız. Yalnızca bilerek seçilir, asla sizin yerinize ayarlanmaz.",
+      "custom": "Kurallar, başlangıçtaki ön ayardan farklı."
+    },
+
+    "choice": {
+      "off": "Kapalı",
+      "on": "Açık",
+      "low": "Düşük",
+      "normal": "Normal",
+      "high": "Yüksek"
     }
   },
 
@@ -623,12 +704,26 @@
     "joining": "Oyuna katılınıyor…"
   },
 
+  "gameover": {
+    "title": "Oyun bitti",
+    "loadLast": "Son kaydı yükle",
+    "saves": "Tüm kayıtlar",
+    "newGame": "Yeni oyun",
+    "newGameTitle": "Yeni bir oyun başlatılsın mı?",
+    "newGameBody": "Yeni oyun en baştan başlar. Kayıtlarınız olduğu gibi kalır.",
+    "survived": "Hayatta kalınan süre",
+    "days": { "one": "{count} gün", "other": "{count} gün" },
+    "time": "{hours} sa {minutes} dk"
+  },
+
   "pause": {
     "title": "Duraklatıldı",
     "titleOnline": "Menü",
     "resume": "Devam et",
+    "survivor": "Hayatta kalan",
     "photo": "Fotoğraf modu",
     "players": "Oyuncular",
+    "rules": "Kurallar",
     "day": "{day}. gün",
     "playing": { "one": "Bu oyunda {count} oyuncu", "other": "Bu oyunda {count} oyuncu" },
     "quitTitle": "Giriş menüsüne dön",
@@ -636,6 +731,15 @@
     "quitTitleTitle": "Bu oyundan ayrılınsın mı?",
     "quitTitleBody": "Son kayıttan bu yana olan her şey kaybolacak.",
     "quitTitleBodyOnline": "Oyundan ayrılacaksınız. Ev sahibi sizseniz oyun herkes için sona erecek."
+  },
+
+  "loadGame": {
+    "title": "Oyun yükle",
+    "load": "Yükle",
+    "current": "Bu oyun",
+    "confirmTitle": "Bu kayıt yüklensin mi?",
+    "confirmBody": "Son kayıttan bu yana olan ilerleme kaybolacak.",
+    "failed": "Bu kayıt yüklenemedi. Nedeni Loader günlüğünde yazıyor."
   },
 
   "photo": {
@@ -766,6 +870,7 @@
     "issues": { "one": "{count} tanesi dikkat gerektiriyor", "other": "{count} tanesi dikkat gerektiriyor" },
     "noIssues": "Her şey çalışıyor",
     "openHint": "Ayarlarını ve ayrıntılarını açmak için seçin.",
+    "openDetailsHint": "Ayrıntılarını açmak için seçin.",
 
     "tab": {
       "all": "Tümü",
@@ -1150,6 +1255,7 @@
     "checkUnfinished": "Oyununuz bu sunucunun mod denetimini tamamlamadı. Modstoke’u sunucunun sürümüne güncelleyip yeniden katılın.",
     "checksMods": "Bu sunucu oyuncuları içeri almadan önce modları denetler. Güncel Modstoke’u ve aynı modları yükleyin, ardından Modstoke sunucu listesinden katılın: {mods}.",
     "installModstoke": "Bu sunucu oyuncuları içeri almadan önce modları denetler. Modstoke’u yükleyin ve Modstoke sunucu listesinden katılın.",
+    "listNote": "Nexus’tan Modstoke gerekli",
     "installModAdmission": "Bu sunucu oyuncuları içeri almadan önce yüklü modları denetler. Modstoke’u yükleyin, içinden mod onayını açın, ardından bu sunucuya Modstoke sunucu listesinden katılın.",
     "turnOnModAdmission": "Bu sunucu sizi içeri almadan önce yüklü modlarınızı denetler ve Modstoke’unuz bu denetime katılmıyor. Modstoke’ta mod onayını açıp yeniden katılın.",
     "otherVersion": "Bu sunucu farklı bir Modstoke sürümü kullanıyor. Katılmak için sunucunun kullandığı sürümü yükleyin.",
@@ -1172,5 +1278,69 @@
     "vanillaAllowed": "Bu sunucu modsuz oyuncuları da içeri alıyor; bu yüzden modlardan gelen eşyalar burada paylaşılamaz.",
     "serverLacks": "Bu sunucu modlarınızı çalıştırmıyor; bu yüzden onların eşyaları burada paylaşılamaz.",
     "unchecked": "Bu oturum modları denetlemiyor; bu yüzden modlardan gelen eşyalar burada paylaşılamaz."
+  },
+  "standing": {
+    "virginia": {
+      "bond": "Virginia ile bağ",
+      "mood": "Virginia’nın duyguları",
+      "acquaintance": "Tanıdık",
+      "familiar": "Alışkın",
+      "trusted": "Güvenilir",
+      "close": "Yakın",
+      "afraid": "Korkmuş",
+      "wary": "Tedirgin",
+      "neutral": "Tarafsız",
+      "friendly": "Dostça",
+      "devoted": "Bağlı"
+    }
+  },
+  "survivor": {
+    "title": "Hayatta kalan",
+    "section": "Sayfalar",
+    "empty": "Henüz sayfa yok."
+  },
+  "objectives": {
+    "rule": {
+      "section": "Yönlendirme",
+      "name": "Yönlendirme",
+      "about": "Arayüzün ve saatin size yolu ne kadar gösterdiği. İzler bir sonraki adımı söyler, İşaretler yön ve mesafeyi de ekler. Kapalı, hedefleri yalnızca günlükte tutar.",
+      "off": "Kapalı",
+      "leads": "İzler",
+      "markers": "İşaretler"
+    },
+    "bannerTest": "Afiş denemesi"
+  },
+  "hints": {
+    "rule": {
+      "name": "İpuçları",
+      "about": "Bu dünyanın izin verdiği en fazla ipucu. Her oyuncu kendi seçeneklerinde daha azını seçebilir."
+    },
+    "level": {
+      "off": "Kapalı",
+      "essentials": "Temel",
+      "helpful": "Yararlı",
+      "all": "Tümü"
+    }
+  },
+  "hud": {
+    "section": "HUD",
+    "breakFree": "Kurtulmak için basılı tutun",
+    "waitForSave": "Bir saniye: bunu düşüren oyuncu hâlâ kaydediyor.",
+    "readKey": "{message}. Tuş: {key}",
+    "readButton": "{message}. Düğme: {key}",
+    "profile": {
+      "name": "HUD",
+      "about": "Ekranın ne kadar gösterdiği. Sürükleyici ekranda yalnızca mesajları bırakır, gerisini saate taşır; Saha önemli olanı önemli olduğu sürece gösterir; Tam her şeyi her zaman gösterir.",
+      "immersive": "Sürükleyici",
+      "field": "Saha",
+      "full": "Tam"
+    }
+  },
+  "heldReflection": {
+    "section": "Eldeki eşyalar",
+    "name": "Yansımalar",
+    "about": "Elinizdeki metal ve parlak yüzeylerin yansıttıkları. Çevre, gökyüzünü size ulaştığı kadar gösterir; ağaçların altında daha zayıf, mağaralarda ve barınaklarda karanlıktır. Orijinal her yerde oyunun tek orman yansımasını korur. Bu durumda Modstoke Armory silahlarının bazılarında koyu metal neredeyse siyah görünür.",
+    "surroundings": "Çevre",
+    "original": "Orijinal"
   }
 }

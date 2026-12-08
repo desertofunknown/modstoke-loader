@@ -23,7 +23,7 @@ namespace Modstoke.Loader
         // Design units on the front end's 860-unit screen height; the microphone's plate is centred on the left edge.
         // The ping bars are the server list's: three, 4 wide with 2 between.
         private const float Left = 30, Above = 46, Height = 38, Pad = 12, Bars = 16, Gap = 10, FadeSeconds = 0.18f;
-        private static readonly Color Plate = MenuKit.Hex(0x050606, 0.84f);
+        private static readonly Color Plate = MenuKit.Hex(0x050606, MenuKit.Deep(0.84f));
         private static GameObject _canvas;
         private static RectTransform _root;
         private static CanvasGroup _group;

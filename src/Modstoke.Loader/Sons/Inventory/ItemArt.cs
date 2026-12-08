@@ -68,10 +68,15 @@ namespace Modstoke.Sons
         /// </summary>
         public static bool TryGetTemplate(AssetBundle bundle, string code, out GameObject template, out string problem,
             Func<string, bool> ownMaterial = null)
+            => TryGetTemplate(bundle, code, code, out template, out problem, ownMaterial);
+
+        /// <summary>The same, drawing the texture set named <paramref name="textures"/>, which several arts may share.</summary>
+        public static bool TryGetTemplate(AssetBundle bundle, string code, string textures, out GameObject template, out string problem,
+            Func<string, bool> ownMaterial = null)
         {
             template = null;
             problem = null;
-            var key = bundle.GetInstanceID() + "/" + code;
+            var key = bundle.GetInstanceID() + "/" + code + "/" + textures;
             if (Templates.TryGetValue(key, out var cached) && cached != null && cached)
             {
                 template = cached;
@@ -83,7 +88,7 @@ namespace Modstoke.Sons
                 problem = code + " is not in the bundle.";
                 return false;
             }
-            if (!TryGetMaterial(bundle, code, out var material, out problem)) return false;
+            if (!TryGetMaterial(bundle, textures, out var material, out problem)) return false;
 
             var root = new GameObject("Modstoke " + code + " art");
             root.SetActive(false);
@@ -109,9 +114,13 @@ namespace Modstoke.Sons
 
         /// <summary>The HDRP/Lit material for a code's texture set, made once.</summary>
         public static bool TryGetMaterial(AssetBundle bundle, string code, out Material material, out string problem)
+            => TryGetMaterial(bundle, code, false, out material, out problem);
+
+        /// <summary>The same, <paramref name="blended"/> by its BaseColor's alpha as a decal laid on the ground is.</summary>
+        public static bool TryGetMaterial(AssetBundle bundle, string code, bool blended, out Material material, out string problem)
         {
             problem = null;
-            var key = bundle.GetInstanceID() + "/" + code;
+            var key = bundle.GetInstanceID() + "/" + code + (blended ? "/blended" : "");
             if (Materials.TryGetValue(key, out material) && material != null && material) return true;
             var colour = Load<Texture2D>(bundle, code + "_BaseColor");
             var mask = Load<Texture2D>(bundle, code + "_Mask");
@@ -149,6 +158,14 @@ namespace Modstoke.Sons
             if (material.HasProperty("_EmissiveColor")) material.SetColor("_EmissiveColor", Color.black);
             material.DisableKeyword("_DETAIL_MAP");
             material.DisableKeyword("_EMISSIVE_COLOR_MAP");
+            if (blended)
+            {
+                // Alpha blended, lit and fogged like the ground under it; ValidateMaterial sets the passes and queue.
+                Set(material, "_SurfaceType", 1);
+                Set(material, "_BlendMode", 0);
+                Set(material, "_TransparentZWrite", 0);
+                Set(material, "_EnableFogOnTransparent", 1);
+            }
             HDMaterial.ValidateMaterial(material);
             Materials[key] = material;
             return true;

@@ -16,7 +16,7 @@ internal sealed class UiPrefabScene : IDisposable
     private readonly int _thread = Environment.CurrentManagedThreadId;
     private readonly UnityAction<Scene> _unloaded;
     private Scene _scene;
-    private bool _hasScene, _loading, _disposed;
+    private bool _hasScene, _disposed;
 
     internal UiPrefabScene()
     {
@@ -29,17 +29,33 @@ internal sealed class UiPrefabScene : IDisposable
 
     internal void Load()
     {
-        _loading = true;
-        try
+        var scene = SceneManager.LoadScene(SonsSceneManager.OptionsMenuSceneName, new LoadSceneParameters(LoadSceneMode.Additive));
+        if (!scene.IsValid()) return;
+        if (_hasScene && _scene.handle != scene.handle)
+            throw new InvalidOperationException("UI prefab scene activation identity changed.");
+        _scene = scene;
+        _hasScene = true;
+    }
+
+    /// <summary>
+    /// Whether the scene has finished loading. Unity holds a plain additive load back while an async load runs, such as
+    /// a world the player has already chosen to continue, so it can take far longer than the next frame.
+    /// </summary>
+    /// <remarks>
+    /// A load Unity held back can hand back no usable scene and arrive later under its own handle, so the scene is also
+    /// found by name; it is then this extraction's, and unloaded with it.
+    /// </remarks>
+    internal bool Loaded
+    {
+        get
         {
-            var scene = SceneManager.LoadScene(SonsSceneManager.OptionsMenuSceneName,
-                new LoadSceneParameters(LoadSceneMode.Additive));
-            if (_hasScene && _scene.handle != scene.handle)
-                throw new InvalidOperationException("UI prefab scene activation identity changed.");
-            _scene = scene;
-            _hasScene = scene.IsValid();
+            if (_hasScene && _scene.IsValid() && _scene.isLoaded) return true;
+            var named = SceneManager.GetSceneByName(SonsSceneManager.OptionsMenuSceneName);
+            if (!named.IsValid() || !named.isLoaded) return false;
+            _scene = named;
+            _hasScene = true;
+            return true;
         }
-        finally { _loading = false; }
     }
 
     internal static bool Owns(Component component)
@@ -50,9 +66,10 @@ internal sealed class UiPrefabScene : IDisposable
         var scene = component.gameObject.scene;
         if (!scene.IsValid())
             return false;
-        if (!scope._hasScene && scope._loading && scene.name == SonsSceneManager.OptionsMenuSceneName)
+        if (!scope._hasScene && !scope._disposed && scene.name == SonsSceneManager.OptionsMenuSceneName)
         {
-            // Activation may run inside LoadScene, before its Scene return value exists.
+            // Activation may run inside LoadScene, before its Scene return value exists, or frames later when Unity held
+            // the load back; an extraction only starts when no options scene is loaded, so this one is its own.
             scope._scene = scene;
             scope._hasScene = true;
         }
@@ -64,7 +81,7 @@ internal sealed class UiPrefabScene : IDisposable
         if (_disposed)
             return;
         _disposed = true;
-        if (_hasScene && _scene.IsValid() && _scene.isLoaded)
+        if (Loaded)
         {
             // Keep ownership until sceneUnloaded, not merely until this request returns.
             if (SceneManager.UnloadSceneAsync(_scene) == null)
@@ -76,8 +93,10 @@ internal sealed class UiPrefabScene : IDisposable
 
     private void OnSceneUnloaded(Scene scene)
     {
-        if (_hasScene && scene.handle == _scene.handle)
-            Release();
+        if (!_hasScene || scene.handle != _scene.handle) return;
+        // Unloaded by someone else, such as a world loading in Single mode: the next load is asked for and taken up.
+        if (!_disposed) _hasScene = false;
+        else Release();
     }
 
     private void Release()

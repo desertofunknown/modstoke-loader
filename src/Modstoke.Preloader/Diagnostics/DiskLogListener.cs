@@ -9,14 +9,16 @@ using System.IO;
 using System.Text;
 using System.Threading;
 using BepInEx.Logging;
+using Modstoke.Diagnostics;
 
 namespace Modstoke.Preloader
 {
-    internal sealed class DiskLogListener : ILogListener
+    internal sealed class DiskLogListener : ILogListener, ILogTarget
     {
         private const string TimestampFormat = "yyyy-MM-dd'T'HH:mm:ss.fffzzz";
         private const int UnityDiagnosticRepeats = 3;
         private const int MaxTrackedUnityDiagnostics = 4096;
+        private const int UnityDiagnostic = 1, FatalWaitMs = 500, DisposeWaitMs = 2000;
         private readonly object _sync = new object();
         private readonly Dictionary<(int Hash, int Length), int> _unityDiagnosticCounts = new();
         private readonly bool _instantFlushing;
@@ -26,8 +28,11 @@ namespace Modstoke.Preloader
         private StreamWriter _writer;
         private Timer _flushTimer;
         private string _lastError;
+        private string _payloadError;
         private bool _failed;
         private bool _disposed;
+        // Disposed or failed, for callers that never take the file's lock.
+        private volatile bool _closed;
 
         private DiskLogListener(string filePath, LogLevel levels, bool instantFlushing,
             bool writeUnityLog, bool writeUnityDiagnostics)
@@ -46,7 +51,7 @@ namespace Modstoke.Preloader
             get
             {
                 lock (_sync)
-                    return _lastError;
+                    return _lastError ?? Volatile.Read(ref _payloadError);
             }
         }
 
@@ -147,13 +152,12 @@ namespace Modstoke.Preloader
         public void LogEvent(object sender, LogEventArgs eventArgs) =>
             LogEvent(sender, eventArgs, DateTimeOffset.Now);
 
+        // The caller formats and queues; the log writer's thread writes the file. A slow disk, or the timed flush that
+        // holds the file, never stalls the thread that logged.
         internal void LogEvent(object sender, LogEventArgs eventArgs, DateTimeOffset timestamp)
         {
-            lock (_sync)
-            {
-                if (_disposed || _failed)
-                    return;
-            }
+            if (_closed)
+                return;
 
             string text;
             bool unityDiagnostic;
@@ -174,23 +178,27 @@ namespace Modstoke.Preloader
             catch (Exception exception)
             {
                 // A bad source or payload is not a failed file. Keep accepting subsequent entries.
-                var detail = DescribeError(exception);
-                lock (_sync)
-                {
-                    if (!_disposed && !_failed)
-                        _lastError = detail;
-                }
+                Volatile.Write(ref _payloadError, DescribeError(exception));
                 return;
             }
 
+            LogWriter.Enqueue(new LogLine(this, timestamp, text, Detail: unityDiagnostic ? UnityDiagnostic : 0));
+            // A fatal line is often the last before the process goes down: it is in the file when the call returns.
+            if ((eventArgs.Level & LogLevel.Fatal) != LogLevel.None)
+                LogWriter.Drain(FatalWaitMs);
+        }
+
+        void ILogTarget.Write(in LogLine line)
+        {
             lock (_sync)
             {
-                if (_disposed || _failed || unityDiagnostic && !AdmitUnityDiagnostic(ref text))
+                var text = line.Text;
+                if (_disposed || _failed || line.Detail == UnityDiagnostic && !AdmitUnityDiagnostic(ref text))
                     return;
                 try
                 {
                     Span<char> timestampBuffer = stackalloc char[29];
-                    timestamp.TryFormat(timestampBuffer, out var timestampLength,
+                    line.Time.TryFormat(timestampBuffer, out var timestampLength,
                         TimestampFormat, CultureInfo.InvariantCulture);
                     _writer.Write('[');
                     _writer.Write(timestampBuffer.Slice(0, timestampLength));
@@ -224,6 +232,8 @@ namespace Modstoke.Preloader
 
         private static string FormatTimestamp(DateTimeOffset timestamp) =>
             timestamp.ToString(TimestampFormat, CultureInfo.InvariantCulture);
+
+        void ILogTarget.Flush() => Flush(null);
 
         private void Flush(object state)
         {
@@ -265,11 +275,15 @@ namespace Modstoke.Preloader
 
         public void Dispose()
         {
+            // What is still queued for the file is written before it closes, unless the file itself has failed.
+            if (!_closed && !_failed)
+                LogWriter.Drain(DisposeWaitMs);
             lock (_sync)
             {
                 if (_disposed)
                     return;
                 _disposed = true;
+                _closed = true;
 
                 // Dispose does not wait for queued callbacks; they observe _disposed under this lock.
                 try { _flushTimer?.Dispose(); }

@@ -11,7 +11,7 @@ using global::Sons.Save;
 
 namespace Modstoke.Sons;
 
-/// <summary>Server-owned JSON records carried inside the game's world save.</summary>
+/// <summary>JSON records carried inside the game's world save, owned by single player or the server.</summary>
 public static partial class WorldRecords
 {
     public const int MaxRecordBytes = 524288;
@@ -47,7 +47,8 @@ public static partial class WorldRecords
         if (status != WorldRecordStatus.Success) return false;
         try
         {
-            if (!BoltNetwork.isRunning || !BoltNetwork.isServer)
+            // Single player runs no Bolt and saves the world itself, so only a joined client is refused.
+            if (BoltNetwork.isRunning && !BoltNetwork.isServer)
             {
                 status = WorldRecordStatus.NotServer;
                 return false;
@@ -119,6 +120,36 @@ public static partial class WorldRecords
             return WorldRecordStatus.LimitReached;
         var candidate = new Dictionary<string, string>(_records, StringComparer.Ordinal) { [key] = json };
         if (Encoding.UTF8.GetByteCount(Encode(_current.WorldId, _revision + 1, candidate)) > MaxDocumentBytes)
+            return WorldRecordStatus.LimitReached;
+        _records = candidate;
+        _revision++;
+        return WorldRecordStatus.Success;
+    }
+
+    /// <summary>
+    /// Writes and removes several of one owner's records as one change: the record set is checked against its limits
+    /// with a single encode, and either everything applies or nothing does. Like WriteJson, nothing is persisted until
+    /// the next native world save.
+    /// </summary>
+    internal static WorldRecordStatus Replace(WorldRecordContext context, string owner,
+        IReadOnlyList<KeyValuePair<string, string>> writes, IReadOnlyList<string> removals)
+    {
+        var status = CheckContext(context);
+        if (status != WorldRecordStatus.Success) return status;
+        if (_revision == long.MaxValue) return WorldRecordStatus.LimitReached;
+        var candidate = new Dictionary<string, string>(_records, StringComparer.Ordinal);
+        foreach (var name in removals)
+        {
+            if (!TryKey(owner, name, out var key)) return WorldRecordStatus.InvalidRecord;
+            candidate.Remove(key);
+        }
+        foreach (var (name, json) in writes)
+        {
+            if (!TryKey(owner, name, out var key) || !ValidJson(json)) return WorldRecordStatus.InvalidRecord;
+            candidate[key] = json;
+        }
+        if (candidate.Count > MaxRecords
+            || Encoding.UTF8.GetByteCount(Encode(_current.WorldId, _revision + 1, candidate)) > MaxDocumentBytes)
             return WorldRecordStatus.LimitReached;
         _records = candidate;
         _revision++;

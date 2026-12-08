@@ -28,7 +28,7 @@ namespace Modstoke.Sons
         /// </remarks>
         public static bool TryRegisterAuthoredIngredientLayout(ItemData item, IngredientLayoutItemGroup group,
             out CraftingLayoutRegistrationResult result)
-            => RegisterAuthoredCraftingLayout<IngredientLayoutItemGroup, IngredientLayoutItem>(item, group,
+            => RegisterAuthoredCraftingLayout<IngredientLayoutItemGroup, IngredientLayoutItem>(item, group, Published,
                 system => system._ingredientLayoutItemGroups, system => system._ingredientLayoutGroups, out result);
 
         /// <summary>
@@ -43,10 +43,37 @@ namespace Modstoke.Sons
         /// </remarks>
         public static bool TryRegisterAuthoredResultLayout(ItemData item, CraftingResultLayoutItemGroup group,
             out CraftingLayoutRegistrationResult result)
-            => RegisterAuthoredCraftingLayout<CraftingResultLayoutItemGroup, CraftingResultLayoutItem>(item, group,
+            => RegisterAuthoredCraftingLayout<CraftingResultLayoutItemGroup, CraftingResultLayoutItem>(item, group, Published,
                 system => system._craftingResultLayoutItemGroups, system => system._craftingResultLayoutGroups, out result);
 
-        private static bool RegisterAuthoredCraftingLayout<TGroup, TLayout>(ItemData item, TGroup group,
+        // The game's own items its mat has no place for get one from the SDK (Crafting.ItemModels) under the same checks,
+        // held to the item database's current definition instead of an SDK publication. A weapon item that stands in
+        // a game item's place counts as that item here: it has the game item's inventory row and model. So does a
+        // weapon of a mod's own, whose inventory row is a copy of its donor's.
+        internal static bool TryRegisterNativeIngredientLayout(ItemData item, IngredientLayoutItemGroup group,
+            out CraftingLayoutRegistrationResult result)
+            => RegisterAuthoredCraftingLayout<IngredientLayoutItemGroup, IngredientLayoutItem>(item, group, Native,
+                system => system._ingredientLayoutItemGroups, system => system._ingredientLayoutGroups, out result);
+
+        internal static bool TryRegisterNativeResultLayout(ItemData item, CraftingResultLayoutItemGroup group,
+            out CraftingLayoutRegistrationResult result)
+            => RegisterAuthoredCraftingLayout<CraftingResultLayoutItemGroup, CraftingResultLayoutItem>(item, group, Native,
+                system => system._craftingResultLayoutItemGroups, system => system._craftingResultLayoutGroups, out result);
+
+        private sealed record ItemCurrency(Func<ItemData, bool> IsCurrent, string Problem);
+
+        private static readonly ItemCurrency Published = new(ItemRegistration.IsPublishedRuntimeItem,
+            "The exact authored ItemData must still be published by the SDK in the current native database.");
+
+        private static readonly ItemCurrency Native = new(IsCurrentNativeItem,
+            "The item must be the game's own and still the item database's current definition.");
+
+        internal static bool IsCurrentNativeItem(ItemData item)
+            => CraftExecutionLive(item)
+                && (!ItemIds.TryGetOwner(item._id, out _) || WeaponItems.GameIdOf(item._id) != item._id || WeaponItems.HasOwnPlaces(item._id))
+                && ItemDatabaseManager.ItemById(item._id) is { } current && CraftExecutionLive(current) && current.Pointer == item.Pointer;
+
+        private static bool RegisterAuthoredCraftingLayout<TGroup, TLayout>(ItemData item, TGroup group, ItemCurrency currency,
             Func<CraftingSystem, Il2CppSystem.Collections.Generic.List<TGroup>> getGroups,
             Func<CraftingSystem, Transform> getRoot, out CraftingLayoutRegistrationResult result)
             where TGroup : LayoutItemGroup<TLayout> where TLayout : LayoutItem
@@ -62,8 +89,7 @@ namespace Modstoke.Sons
             try
             {
                 scope = new CraftTransferScope();
-                RequireCraftTransfer(ItemRegistration.IsPublishedRuntimeItem(item),
-                    "The exact authored ItemData must still be published by the SDK in the current native database.");
+                RequireCraftTransfer(currency.IsCurrent(item), currency.Problem);
                 itemId = item._id;
                 groups = getGroups(scope.System);
                 root = getRoot(scope.System);
@@ -77,7 +103,7 @@ namespace Modstoke.Sons
                 // Neither Start nor OnEnable is replayed. The caller supplies an engine-owned
                 // group; native TryAddItem/SetItemInstance will bind the actual future instance.
                 scope.RequireCurrent();
-                RequireCraftTransfer(ItemRegistration.IsPublishedRuntimeItem(item)
+                RequireCraftTransfer(currency.IsCurrent(item)
                     && item._id == itemId
                     && getGroups(scope.System)?.Pointer == groups.Pointer
                     && getRoot(scope.System)?.Pointer == root.Pointer
@@ -88,7 +114,7 @@ namespace Modstoke.Sons
                 attempted = true;
                 groups.Add(group);
                 scope.RequireCurrent();
-                RequireCraftTransfer(ItemRegistration.IsPublishedRuntimeItem(item)
+                RequireCraftTransfer(currency.IsCurrent(item)
                     && item._id == itemId
                     && getGroups(scope.System)?.Pointer == groups.Pointer
                     && getRoot(scope.System)?.Pointer == root.Pointer
@@ -112,7 +138,7 @@ namespace Modstoke.Sons
                     try
                     {
                         scope.RequireCurrent();
-                        RequireCraftTransfer(ItemRegistration.IsPublishedRuntimeItem(item)
+                        RequireCraftTransfer(currency.IsCurrent(item)
                             && item._id == itemId && group._itemId == itemId
                             && getGroups(scope.System)?.Pointer == groups.Pointer
                             && getRoot(scope.System)?.Pointer == root.Pointer && CraftExecutionLive(group)

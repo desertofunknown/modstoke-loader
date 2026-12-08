@@ -1545,14 +1545,15 @@ namespace Modstoke.Loader
         internal const float ControlHeight = 40f;
         // The front end's language: text in its ink, every surface that ink at low opacity, never a grey of its own.
         internal static readonly Color TextColor = MenuKit.Ink;
-        internal static readonly Color MutedColor = MenuKit.Muted;
-        internal static readonly Color HeaderColor = MenuKit.Soft;
+        // Read each time, so the high contrast setting reaches pages built after it changed.
+        internal static Color MutedColor => MenuKit.Muted;
+        internal static Color HeaderColor => MenuKit.Soft;
         /// <summary>A row's fill when focused; at rest it shows only faintly, through its button tint.</summary>
-        internal static readonly Color RowColor = MenuKit.FocusFill;
+        internal static Color RowColor => MenuKit.FocusFill;
         internal static readonly Color ButtonColor = MenuKit.Faded(0.16f);
-        internal static readonly Color InputColor = MenuKit.Field;
+        internal static Color InputColor => MenuKit.Field;
         internal static readonly Color CaretColor = MenuKit.Ink;
-        internal static readonly Color RuleColor = MenuKit.Rule;
+        internal static Color RuleColor => MenuKit.Rule;
 
         // Status colors only for status; plain information stays in the ink.
         internal static Color ToneColor(MenuTone tone)

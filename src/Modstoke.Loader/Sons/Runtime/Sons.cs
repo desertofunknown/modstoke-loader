@@ -83,8 +83,40 @@ namespace Modstoke.Sons
                     return false;
                 try
                 {
-                    return !global::Sons.Loading.LoadScene._isLoading
-                        && !(global::Sons.Save.SaveGameManager.TryGetInstance(out var saves) && saves && saves._loadingInProgress);
+                    return !global::Sons.Loading.LoadScene._isLoading && !SavesLoading();
+                }
+                catch (Exception)
+                {
+                    return false;
+                }
+            }
+        }
+
+        // Asked many times a frame, so the save manager is kept and tested by its native pointer: asking the game for it
+        // and testing it with Unity's bool operator each time left two boxed answers on the game's heap.
+        private static global::Sons.Save.SaveGameManager _saves;
+
+        private static bool SavesLoading()
+        {
+            var saves = _saves;
+            if (saves is null || saves.WasCollected || saves.m_CachedPtr == IntPtr.Zero)
+                _saves = saves = global::Sons.Save.SaveGameManager.TryGetInstance(out var found) ? found : null;
+            return saves is not null && saves.m_CachedPtr != IntPtr.Zero && saves._loadingInProgress;
+        }
+
+        /// <summary>
+        /// True while the game loads scenes: from the title's continue until the world's scenes are in, and for the
+        /// menus' own scene loads. Unity runs its loading queue in order, so an asset bundle unloaded now waits behind
+        /// the world's scenes, which wait at 90% to be let in, and the scenes queued after it never start: the loading
+        /// screen stays for good. Hold bundle unloads until this is false.
+        /// </summary>
+        public static bool IsSceneLoading
+        {
+            get
+            {
+                try
+                {
+                    return global::Sons.Loading.LoadScene._isLoading;
                 }
                 catch (Exception)
                 {
@@ -128,11 +160,14 @@ namespace Modstoke.Sons
             EngineBootConfig.Ensure();
             GcWriteBarrierPatch.Apply();
             AsyncComputeSwitch.Apply();
+            RigPadGuard.Initialize();
             // The game thread never waits for a blocking full collection of the mods' managed heap; background ones
             // still run. Server collection with parallel heaps comes from the runtime configuration.
             System.Runtime.GCSettings.LatencyMode = System.Runtime.GCLatencyMode.SustainedLowLatency;
+            // The heap count as the runtime took it, which an environment variable can set apart from the configuration.
+            var heaps = GC.GetConfigurationVariables().TryGetValue("HeapCount", out var count) ? " on " + count + " heap(s)" : "";
             RuntimeEntryPoint.LogSource?.LogInfo("Managed collection: " + (System.Runtime.GCSettings.IsServerGC ? "server" : "workstation")
-                + ", " + System.Runtime.GCSettings.LatencyMode + ".");
+                + heaps + ", " + System.Runtime.GCSettings.LatencyMode + ".");
             RefreshEnvironment();
             RegisterMenuProvider();
             SaveData.RegisterMenuProvider();
@@ -140,6 +175,9 @@ namespace Modstoke.Sons
             SaveRegistry.Initialize();
             // After the registry, so a save's sidecar files are written before its copy is taken.
             SaveHistory.Initialize();
+            GameOverHost.Initialize();
+            PhotoUiHider.Start();
+            HeldReflection.Initialize();
             MapLayers.Initialize();
             SetState(GameState.CreateUnknown());
             MenuBridgeState.Initialize();
@@ -223,7 +261,12 @@ namespace Modstoke.Sons
                 using (Timings.MeasureCapture("Sons.InventoryModels")) global::Modstoke.Sons.Inventory.TickItemModels();
                 using (Timings.MeasureCapture("Sons.CraftingModels")) global::Modstoke.Sons.Crafting.TickItemModels();
                 using (Timings.MeasureCapture("Sons.HeldItems")) global::Modstoke.Sons.HeldItems.Tick();
+                using (Timings.MeasureCapture("Sons.GameSounds")) global::Modstoke.Sons.GameSounds.Tick();
+                using (Timings.MeasureCapture("Sons.HeldReflection")) HeldReflection.Tick();
+                using (Timings.MeasureCapture("Sons.WeaponItems")) global::Modstoke.Sons.WeaponItems.Tick();
                 using (Timings.MeasureCapture("Sons.WeaponAttachments")) global::Modstoke.Sons.WeaponAttachments.Tick();
+                // Before mods update, so a handling owner reads this frame's weapon and look.
+                using (Timings.MeasureCapture("Sons.WeaponHandling")) Combat.WeaponHandling.Tick();
                 using (Timings.MeasureCapture("Sons.Networking"))
                 {
                     using (Timings.MeasureCapture("Networking.LobbyLabel")) global::Modstoke.Sons.ContentAgreement.LabelHostedLobby();
@@ -238,10 +281,12 @@ namespace Modstoke.Sons
                 using (Timings.MeasureCapture("Sons.LoadingScreen")) LoadingScreen.Tick();
                 using (Timings.MeasureCapture("Sons.ContentCatalog")) ContentCatalog.Tick();
                 using (Timings.MeasureCapture("Sons.CraftingRecipes")) CraftingRecipeRegistration.Tick();
+                using (Timings.MeasureCapture("Sons.ItemPlacements")) global::Modstoke.Sons.ItemPlacements.Tick();
                 using (Timings.MeasureCapture("Sons.FrontEnd")) FrontEnd.Tick();
                 // After the front end, which measures the screen the toasts are scaled from.
                 using (Timings.MeasureCapture("Sons.Toasts")) HudToasts.Tick();
                 using (Timings.MeasureCapture("Sons.ConnectionWarning")) ConnectionWarning.Tick();
+                BreakFreePrompt.Tick();
                 Rejoin.Tick();
                 MultiplayerTakeover.Tick();
                 using (Timings.MeasureCapture("Sons.Voice"))

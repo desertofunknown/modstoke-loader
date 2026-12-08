@@ -36,7 +36,10 @@
     <Compile Include="Sons/Runtime/WorldReveal.cs" />
     <Compile Include="Sons/Runtime/EngineBootConfig.cs" />
     <Compile Include="Sons/Runtime/GcWriteBarrierPatch.cs" />
+    <Compile Include="Sons/Runtime/ManagedCollections.cs" />
     <Compile Include="Sons/Runtime/AsyncComputeSwitch.cs" />
+    <Compile Include="Sons/Runtime/RigPadGuard.cs" />
+    <Compile Include="Sons/Rendering/HeldReflection.cs" />
     <Compile Include="Sons/Server/ServerEvents.cs" />
     <Compile Include="Sons/Server/ServerHosting.cs" />
     <Compile Include="Sons/Server/ServerDispatchGate.cs" />
@@ -210,6 +213,7 @@
     <Compile Include="Sons/Players/Inventory/Enforcement/PlayerInventoryEnforcement.HeldOnly.Forced.cs" />
     <Compile Include="Sons/Players/Life/PlayerLifeAuthority.Burning.cs" />
     <Compile Include="Sons/Players/Life/PlayerLifePresentation.Burning.cs" />
+    <Compile Include="Sons/Players/Life/DeathWakeup.cs" />
     <Compile Include="Sons/Players/Survival/PlayerSurvivalEnvironment.Reader.Bindings.cs" />
     <Compile Include="Sons/Players/Survival/PlayerSurvivalEnvironment.Reader.Composition.cs" />
     <Compile Include="Sons/Players/Water/PlayerWaterContactAuthority.Presentation.cs" />
@@ -315,6 +319,14 @@
     <Compile Include="Sons/Players/Movement/Client/PlayerClientMovement.Presentation.cs" />
     <Compile Include="Sons/Players/Animation/PlayerRigBindings.cs" />
     <Compile Include="Sons/Players/Animation/PlayerAnimationLayers.cs" />
+    <Compile Include="Sons/Players/Animation/AfterAnimation.cs" />
+    <Compile Include="Sons/Players/Animation/HandShape.cs" />
+    <Compile Include="Sons/Players/Animation/MonotoneCurve.cs" />
+    <Compile Include="Sons/Players/Animation/HandTrack.cs" />
+    <Compile Include="Sons/Players/Animation/HandAnimation.cs" />
+    <Compile Include="Sons/Players/Animation/HandAnimation.Claims.cs" />
+    <Compile Include="Sons/Players/Animation/HandAnimation.Engine.cs" />
+    <Compile Include="Sons/Players/Animation/TouchField.cs" />
     <Compile Include="Sons/Players/Migration/PlayerPreservation.cs" />
     <Compile Include="Sons/Players/Migration/PlayerMigrationSnapshot.cs" />
     <Compile Include="Sons/Players/Movement/PlayerCarrierProfile.cs" />
@@ -496,6 +508,17 @@
     <Compile Include="Sons/Combat/Local/StrictCombat.LocalLife.Equipment.cs" />
     <Compile Include="Sons/Combat/Local/StrictCombat.LocalLife.EquipmentCleanup.cs" />
     <Compile Include="Sons/Combat/GameHooks/StrictCombatLifeHooks.HealthDetours.cs" />
+    <Compile Include="Sons/Combat/WeaponHandling.cs" />
+    <Compile Include="Sons/Combat/WeaponHandling.Look.cs" />
+    <Compile Include="Sons/Combat/WeaponHandling.Presentation.cs" />
+    <Compile Include="Sons/Combat/WeaponHandling.Engine.cs" />
+    <Compile Include="Sons/Combat/WeaponHandling.Shots.cs" />
+    <Compile Include="Sons/Gameplay/ModChannel.cs" />
+    <Compile Include="Sons/Combat/CombatMath.cs" />
+    <Compile Include="Sons/Combat/DamageZones.cs" />
+    <Compile Include="Sons/Combat/ServerCombatRules.cs" />
+    <Compile Include="Sons/Combat/CombatFeedback.cs" />
+    <Compile Include="Sons/Combat/CombatHooks.cs" />
     <Compile Include="Sons/Networking/Enrollment/NativeModReport.cs" />
     <Compile Include="Discovery/AssemblyResolver.cs" />
     <Compile Include="Discovery/DiscoveryFiles.cs" />
@@ -520,6 +543,8 @@
     <Compile Include="UI/Input.Pad.cs" />
     <Compile Include="UI/Input.Rebind.cs" />
     <Compile Include="UI/Input.Conflicts.cs" />
+    <Compile Include="UI/Arbitration/InputBindings.Arbitration.cs" />
+    <Compile Include="UI/Arbitration/InputAllocations.cs" />
     <Compile Include="Compatibility/RedLoader/LegacyLifecycleBridge.cs" />
     <Compile Include="Compatibility/RedLoader/LegacyRedLoaderShim.cs" />
     <Compile Include="Compatibility/RedLoader/RedLoaderModActivation.cs" />
@@ -792,6 +817,7 @@
     <Compile Include="UI/Console/ConsoleOverlay.Content.cs" />
     <Compile Include="UI/Console/ConsoleOverlay.Commands.cs" />
     <Compile Include="Diagnostics/RuntimeConsole.cs" />
+    <Compile Include="Diagnostics/LogBench.cs" />
     <Compile Include="Diagnostics/ServerConsoleInput.cs" />
     <Compile Include="Diagnostics/BoltWidths.cs" />
     <Compile Include="Diagnostics/SteamRulesProbe.cs" />
@@ -844,6 +870,7 @@
     <Compile Include="Hosting/HostPerf.cs" />
     <Compile Include="Configuration/RuntimePreferences.cs" />
     <Compile Include="Sons/Runtime/Sons.cs" />
+    <Compile Include="Sons/Runtime/Warmup.cs" />
     <Compile Include="Sons/Runtime/Assets.cs" />
     <Compile Include="Sons/Audio/AudioBanks.cs" />
     <Compile Include="Sons/Audio/AudioPlayback.cs" />
@@ -875,7 +902,13 @@
     <Compile Include="Sons/Crafting/CraftingRecipes.cs" />
     <Compile Include="Sons/Crafting/Crafting.Mat.cs" />
     <Compile Include="Sons/Audio/AudioPlayback.State.cs" />
+    <Compile Include="Sons/Audio/GameSounds.cs" />
     <Compile Include="Sons/Companions/CompanionJobs.Observation.cs" />
+    <Compile Include="Sons/Companions/Commands/CompanionCommands.cs" />
+    <Compile Include="Sons/Companions/Commands/CompanionCommands.Authority.cs" />
+    <Compile Include="Sons/Companions/Commands/CompanionCommands.Notepad.cs" />
+    <Compile Include="Sons/Companions/Commands/CompanionCommands.Menu.cs" />
+    <Compile Include="Sons/Companions/Commands/CompanionCommands.Net.cs" />
     <Compile Include="Sons/Crafting/Crafting.Query.cs" />
     <Compile Include="Sons/World/EnvironmentReads.Atmosphere.cs" />
     <Compile Include="Sons/Diagnostics/FieldInspection.cs" />
@@ -884,6 +917,7 @@
     <Compile Include="Sons/Inventory/Items.Ammunition.cs" />
     <Compile Include="Sons/Players/LocalPlayerReads.cs" />
     <Compile Include="Sons/Players/LocalPlayerReads.MovementDefaults.cs" />
+    <Compile Include="Sons/Players/LocalPlayerReads.Progress.cs" />
     <Compile Include="Sons/Server/Items/ServerStorage.Contents.cs" />
     <Compile Include="Sons/Server/World/ServerWorld.NpcState.cs" />
     <Compile Include="Sons/Server/World/ServerWorld.NpcHealth.cs" />
@@ -900,6 +934,7 @@
     <Compile Include="Sons/Inventory/Inventory.Models.cs" />
     <Compile Include="Sons/Inventory/Inventory.Layouts.cs" />
     <Compile Include="Sons/Inventory/Inventory.GearPage.cs" />
+    <Compile Include="Sons/Inventory/Inventory.WeaponPages.cs" />
     <Compile Include="Sons/Inventory/Inventory.PrimaryActions.cs" />
     <Compile Include="Sons/Inventory/Inventory.ItemModels.cs" />
     <Compile Include="Sons/Inventory/InventoryEvents.cs" />
@@ -919,8 +954,24 @@
     <Compile Include="Sons/Inventory/HeldItems.Animation.cs" />
     <Compile Include="Sons/Inventory/HeldItems.SelfTest.cs" />
     <Compile Include="Sons/Inventory/ItemRegistration.Models.cs" />
+    <Compile Include="Sons/Inventory/NativeFields.cs" />
+    <Compile Include="Sons/Inventory/WeaponItem.cs" />
+    <Compile Include="Sons/Inventory/WeaponModels.cs" />
+    <Compile Include="Sons/Inventory/WeaponItems.cs" />
+    <Compile Include="Sons/Inventory/WeaponItems.Replaces.cs" />
+    <Compile Include="Sons/Inventory/WeaponItems.Saves.cs" />
+    <Compile Include="Sons/Inventory/WeaponItems.Identity.cs" />
+    <Compile Include="Sons/Inventory/WeaponItems.Places.cs" />
+    <Compile Include="Sons/Inventory/WeaponItems.Storage.cs" />
+    <Compile Include="Sons/Inventory/WeaponItems.Landings.cs" />
+    <Compile Include="Sons/Inventory/MissingSavedItems.cs" />
+    <Compile Include="Sons/Inventory/DroppedItems.cs" />
+    <Compile Include="Sons/Inventory/DroppedItems.Clients.cs" />
+    <Compile Include="Sons/Inventory/ItemPlacements.cs" />
+    <Compile Include="Sons/Inventory/ItemRegistration.Weapons.cs" />
     <Compile Include="Sons/Inventory/WeaponAttachments.cs" />
     <Compile Include="Sons/Inventory/WeaponAttachments.Network.cs" />
+    <Compile Include="Sons/Inventory/WeaponAttachments.Slots.cs" />
     <Compile Include="Sons/Inventory/LootTables.cs" />
     <Compile Include="Sons/Inventory/Modules/ItemModuleSnapshot.cs" />
     <Compile Include="Sons/Inventory/Modules/ModuleStackStore.cs" />
@@ -950,6 +1001,9 @@
     <Compile Include="Sons/UI/Multiplayer/MultiplayerScreen.View.cs" />
     <Compile Include="Sons/UI/Multiplayer/Rejoin.cs" />
     <Compile Include="Sons/UI/FrontEnd/Motion.cs" />
+    <Compile Include="Sons/UI/FrontEnd/Access.cs" />
+    <Compile Include="Sons/UI/FrontEnd/Speech.cs" />
+    <Compile Include="Sons/UI/FrontEnd/Narration.cs" />
     <Compile Include="Sons/UI/FrontEnd/MenuSound.cs" />
     <Compile Include="Sons/UI/FrontEnd/Glyphs.cs" />
     <Compile Include="Sons/UI/FrontEnd/WorldBlur.cs" />
@@ -977,9 +1031,14 @@
     <Compile Include="Sons/UI/FrontEnd/BindingsScreen.cs" />
     <Compile Include="Sons/UI/FrontEnd/CustomGameCatalog.cs" />
     <Compile Include="Sons/UI/FrontEnd/CustomGameScreen.cs" />
+    <Compile Include="Sons/UI/FrontEnd/RulesScreen.cs" />
     <Compile Include="Sons/UI/FrontEnd/HostSetupScreen.cs" />
     <Compile Include="Sons/UI/FrontEnd/LobbyScreen.cs" />
     <Compile Include="Sons/UI/FrontEnd/PauseScreen.cs" />
+    <Compile Include="Sons/UI/FrontEnd/GameOverHost.cs" />
+    <Compile Include="Sons/UI/FrontEnd/GameOverScreen.cs" />
+    <Compile Include="Sons/UI/FrontEnd/InWorldLoad.cs" />
+    <Compile Include="Sons/UI/FrontEnd/InWorldSavesScreen.cs" />
     <Compile Include="Sons/UI/FrontEnd/ModsScreen.cs" />
     <Compile Include="Sons/UI/FrontEnd/ModPageScreen.cs" />
     <Compile Include="Sons/UI/FrontEnd/ConfigScreen.cs" />
@@ -991,7 +1050,16 @@
     <Compile Include="Sons/UI/Voice/MicIndicator.cs" />
     <Compile Include="Sons/UI/Hud/Toast.cs" />
     <Compile Include="Sons/UI/Hud/HudToasts.cs" />
+    <Compile Include="Sons/UI/Hud/Hud.cs" />
+    <Compile Include="Sons/UI/Hud/HudComposer.cs" />
     <Compile Include="Sons/UI/Hud/ConnectionWarning.cs" />
+    <Compile Include="Sons/UI/Hud/BreakFreePrompt.cs" />
+    <Compile Include="Sons/UI/Hud/HudStatus.cs" />
+    <Compile Include="Sons/UI/Hud/HudProfiles.cs" />
+    <Compile Include="Sons/UI/Hud/HudBanner.cs" />
+    <Compile Include="Sons/UI/Pages/Pages.cs" />
+    <Compile Include="Sons/UI/Pages/PageScreen.cs" />
+    <Compile Include="Sons/UI/Pages/SurvivorHub.cs" />
     <Compile Include="Sons/UI/FrontEnd/ConfirmScreen.cs" />
     <Compile Include="Sons/UI/FrontEnd/SystemDialog.cs" />
     <Compile Include="Sons/UI/FrontEnd/DialogScreen.cs" />
@@ -1054,6 +1122,93 @@
     <Compile Include="Sons/Saves/SaveHistory.cs" />
     <Compile Include="Sons/World/WorldRecords.cs" />
     <Compile Include="Sons/World/WorldRecords.Native.cs" />
+    <Compile Include="Sons/Gameplay/PlayerKey.cs" />
+    <Compile Include="Sons/Gameplay/GameplayGate.cs" />
+    <Compile Include="Sons/Gameplay/GameClock.cs" />
+    <Compile Include="Sons/Gameplay/GameplayEvents.cs" />
+    <Compile Include="Sons/Gameplay/GameplayEvents.Native.cs" />
+    <Compile Include="Sons/Gameplay/GameplayFeeders.cs" />
+    <Compile Include="Sons/Gameplay/CombatEvidence.cs" />
+    <Compile Include="Sons/Gameplay/GameplayDedupe.cs" />
+    <Compile Include="Sons/Gameplay/RemoteFeeders.cs" />
+    <Compile Include="Sons/Gameplay/GameplayStore.cs" />
+    <Compile Include="Sons/Gameplay/GameplayStore.Documents.cs" />
+    <Compile Include="Sons/Gameplay/Definitions.cs" />
+    <Compile Include="Sons/Gameplay/DefinitionAdmission.cs" />
+    <Compile Include="Sons/Gameplay/WorldRules.cs" />
+    <Compile Include="Sons/Gameplay/WorldRules.Values.cs" />
+    <Compile Include="Sons/Gameplay/WorldRules.Native.cs" />
+    <Compile Include="Sons/Gameplay/NetState.cs" />
+    <Compile Include="Sons/Gameplay/NetIntents.cs" />
+    <Compile Include="Sons/Gameplay/GameplayClaims.cs" />
+    <Compile Include="Sons/Gameplay/GameplayNet.cs" />
+    <Compile Include="Sons/Gameplay/Codex.cs" />
+    <Compile Include="Sons/Gameplay/Codex.Net.cs" />
+    <Compile Include="Sons/Gameplay/Codex.Native.cs" />
+    <Compile Include="Sons/Gameplay/Objectives/Objectives.cs" />
+    <Compile Include="Sons/Gameplay/Objectives/Hints.cs" />
+    <Compile Include="Sons/Gameplay/Objectives/Objectives.Conditions.cs" />
+    <Compile Include="Sons/Gameplay/Objectives/Objectives.Authority.cs" />
+    <Compile Include="Sons/Gameplay/Objectives/Objectives.Net.cs" />
+    <Compile Include="Sons/Gameplay/Objectives/Objectives.Rules.cs" />
+    <Compile Include="Sons/Gameplay/Objectives/StoryFlags.cs" />
+    <Compile Include="Sons/Npc/NpcDirectory.cs" />
+    <Compile Include="Sons/Npc/NpcAwareness.cs" />
+    <Compile Include="Sons/Npc/NpcAwareness.Pairs.cs" />
+    <Compile Include="Sons/Npc/AiPlayers.cs" />
+    <Compile Include="Sons/Npc/AiTelemetry.cs" />
+    <Compile Include="Sons/Npc/AiCommands.cs" />
+    <Compile Include="Sons/Npc/NpcRuntime.cs" />
+    <Compile Include="Sons/Npc/NpcThoughtPolicy.cs" />
+    <Compile Include="Sons/Npc/NpcBehaviours.cs" />
+    <Compile Include="Sons/Npc/NpcActions.cs" />
+    <Compile Include="Sons/Npc/NpcActions.Parley.cs" />
+    <Compile Include="Sons/Npc/NpcTruce.cs" />
+    <Compile Include="Sons/Npc/NpcVillages.cs" />
+    <Compile Include="Sons/Npc/NpcVillages.Growth.cs" />
+    <Compile Include="Sons/Npc/NpcBuild.cs" />
+    <Compile Include="Sons/Npc/NpcBuild.Plant.cs" />
+    <Compile Include="Sons/Npc/NpcBuild.Placed.cs" />
+    <Compile Include="Sons/Npc/NpcClimbPlaces.cs" />
+    <Compile Include="Sons/Npc/NpcActions.Borrow.cs" />
+    <Compile Include="Sons/Npc/NpcActions.Barrier.cs" />
+    <Compile Include="Sons/Npc/AiCommands.Build.cs" />
+    <Compile Include="Sons/Npc/AiCommands.Structures.cs" />
+    <Compile Include="Sons/Npc/AiCommands.Rig.cs" />
+    <Compile Include="Sons/Npc/NpcFights.cs" />
+    <Compile Include="Sons/Npc/NpcFire.cs" />
+    <Compile Include="Sons/Npc/NpcBodies.cs" />
+    <Compile Include="Sons/Npc/NpcActions.Targets.cs" />
+    <Compile Include="Sons/Npc/HeldTools.cs" />
+    <Compile Include="Sons/Npc/NpcVillages.Fires.cs" />
+    <Compile Include="Sons/Npc/NpcActions.Gathering.cs" />
+    <Compile Include="Sons/Npc/NpcActions.Cover.cs" />
+    <Compile Include="Sons/Npc/NpcActions.Loadout.cs" />
+    <Compile Include="Sons/Npc/NpcGatherings.cs" />
+    <Compile Include="Sons/Npc/NpcTrees.cs" />
+    <Compile Include="Sons/Npc/NpcLogs.cs" />
+    <Compile Include="Sons/Npc/NpcAnimation/NpcClips.cs" />
+    <Compile Include="Sons/Npc/NpcAnimation/AiCommands.Anim.cs" />
+    <Compile Include="Sons/Npc/NpcWeapons.cs" />
+    <Compile Include="Sons/Npc/NpcOutfits.cs" />
+    <Compile Include="Sons/Npc/NpcFamilies.cs" />
+    <Compile Include="Sons/Building/StructureEvents.cs" />
+    <Compile Include="Sons/World/WorldTrees.cs" />
+    <Compile Include="Sons/Gameplay/Concealment.cs" />
+    <Compile Include="Sons/Gameplay/Concealment.Bounds.cs" />
+    <Compile Include="Sons/Inventory/ItemCondition.cs" />
+    <Compile Include="Sons/Inventory/ItemCondition.Custody.cs" />
+    <Compile Include="Sons/Inventory/ItemConditionPlate.cs" />
+    <Compile Include="Sons/Gameplay/PlayerModifiers.cs" />
+    <Compile Include="Sons/Gameplay/PlayerModifiers.Native.cs" />
+    <Compile Include="Sons/Gameplay/ThermalProviders.cs" />
+    <Compile Include="Sons/Gameplay/Stats.cs" />
+    <Compile Include="Sons/Gameplay/ServerPlayerEnvironment.cs" />
+    <Compile Include="Sons/Gameplay/Effects.cs" />
+    <Compile Include="Sons/Gameplay/Character/StandingProviders.cs" />
+    <Compile Include="Sons/Gameplay/Character/StandingProviders.Net.cs" />
+    <Compile Include="Sons/Gameplay/Character/PlayerModifiers.Scalars.cs" />
+    <Compile Include="Sons/Gameplay/GameplayRuntime.cs" />
     <Compile Include="Sons/World/MapLayers.cs" />
     <Compile Include="Sons/World/MapLayers.Capture.cs" />
     <Compile Include="Sons/World/MapLayers.Files.cs" />
@@ -1119,6 +1274,10 @@
     <Reference Include="Sons.SteamTimelineExtended" HintPath="$(GameInteropRoot)\Sons.SteamTimelineExtended.dll" Private="false" />
     <Reference Include="Sons.FpsUtility" HintPath="$(GameInteropRoot)\Sons.FpsUtility.dll" Private="false" />
     <Reference Include="Sons.Ai.Vail" HintPath="$(GameInteropRoot)\Sons.Ai.Vail.dll" Private="false" />
+    <Reference Include="Sons.Ai.Utilities" HintPath="$(GameInteropRoot)\Sons.Ai.Utilities.dll" Private="false" />
+    <Reference Include="AstarPathfindingProject" HintPath="$(GameInteropRoot)\AstarPathfindingProject.dll" Private="false" />
+    <Reference Include="PackageTools" HintPath="$(GameInteropRoot)\PackageTools.dll" Private="false" />
+    <Reference Include="Drawing" HintPath="$(GameInteropRoot)\Drawing.dll" Private="false" />
     <Reference Include="Sons.Animation.Mae" HintPath="$(GameInteropRoot)\Sons.Animation.Mae.dll" Private="false" />
     <Reference Include="Sons.Events" HintPath="$(GameInteropRoot)\Sons.Events.dll" Private="false" />
     <Reference Include="Sons.GameApplication" HintPath="$(GameInteropRoot)\Sons.GameApplication.dll" Private="false" />
@@ -1132,6 +1291,7 @@
     <Reference Include="Sons.Item" HintPath="$(GameInteropRoot)\Sons.Item.dll" Private="false" />
     <Reference Include="Sons.Weapon" HintPath="$(GameInteropRoot)\Sons.Weapon.dll" Private="false" />
     <Reference Include="Sons.FieldOfView" HintPath="$(GameInteropRoot)\Sons.FieldOfView.dll" Private="false" />
+    <Reference Include="RootMotion" HintPath="$(GameInteropRoot)\RootMotion.dll" Private="false" />
     <Reference Include="BulletBallistics" HintPath="$(GameInteropRoot)\BulletBallistics.dll" Private="false" />
     <Reference Include="Sons.Input" HintPath="$(GameInteropRoot)\Sons.Input.dll" Private="false" />
     <Reference Include="Sons.Electricity" HintPath="$(GameInteropRoot)\Sons.Electricity.dll" Private="false" />

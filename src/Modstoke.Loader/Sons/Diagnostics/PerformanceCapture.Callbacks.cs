@@ -64,6 +64,7 @@ namespace Modstoke.Loader
         private static long _callbackInterval;
         private static int _intervalStartUnityFrame;
         private static ManagedSample _intervalGc, _windowGc;
+        private static GameHeapSample _intervalHeap, _windowHeap;
 
         internal static CaptureTimingScope MeasureCallback(string name)
         {
@@ -105,6 +106,7 @@ namespace Modstoke.Loader
         {
             _captureThread = Environment.CurrentManagedThreadId;
             _intervalGc = _windowGc = ManagedSample.Read();
+            _intervalHeap = _windowHeap = GameHeapSample.Read();
             _intervalStartUnityFrame = UnityEngine.Time.frameCount;
         }
 
@@ -112,6 +114,7 @@ namespace Modstoke.Loader
         {
             long nativeInterval = _schedulerTreeCapture ? Interlocked.Increment(ref _nativeInterval) - 1 : -1;
             var gc = ManagedSample.Read();
+            var heap = GameHeapSample.Read();
             int frame = UnityEngine.Time.frameCount;
             double intervalMs = Milliseconds(now - _lastFrame);
             if (_lastFrame != 0 && intervalMs > 50)
@@ -124,7 +127,7 @@ namespace Modstoke.Loader
                     Emit(new { kind = "hitch", elapsedMs = Milliseconds(now - _started), intervalMs,
                         startUnityFrame = _intervalStartUnityFrame, endUnityFrame = frame,
                         focused = UnityEngine.Application.isFocused, timeScale = UnityEngine.Time.timeScale,
-                        callbacks, managedDotnet = gc.Delta(_intervalGc),
+                        callbacks, managedDotnet = gc.Delta(_intervalGc), gameHeap = heap.Delta(_intervalHeap),
                         nativeMethods = _schedulerTreeCapture ? TakeNativeInterval(nativeInterval) : null });
                     _hitchesEmitted++;
                 }
@@ -133,6 +136,7 @@ namespace Modstoke.Loader
             _callbackInterval++;
             _intervalStartUnityFrame = frame;
             _intervalGc = gc;
+            _intervalHeap = heap;
         }
 
         // Counters register from their owners' static initializers, on whichever thread first touches the owner.
@@ -159,10 +163,12 @@ namespace Modstoke.Loader
             foreach (var timing in CallbackTimings.Values)
                 if (timing.HasWindowSamples) callbacks.Add(timing.TakeWindow());
             var gc = ManagedSample.Read();
-            var result = new { callbacks, managedDotnet = gc.Delta(_windowGc),
+            var heap = GameHeapSample.Read();
+            var result = new { callbacks, managedDotnet = gc.Delta(_windowGc), gameHeap = heap.Delta(_windowHeap),
                 hitchRecords = _hitchesEmitted, hitchRecordsOmitted = _hitchesOmitted,
                 callbackNamesOmitted = _callbackNamesOmitted };
             _windowGc = gc;
+            _windowHeap = heap;
             _hitchesEmitted = _hitchesOmitted = _callbackNamesOmitted = 0;
             return result;
         }
@@ -232,6 +238,28 @@ namespace Modstoke.Loader
                 totalPauseMs = (_pauseTicks - earlier._pauseTicks) / (double)TimeSpan.TicksPerMillisecond,
                 mainThreadAllocatedBytes = Math.Max(0, _mainAllocated - earlier._mainAllocated),
                 approximateProcessAllocatedBytes = Math.Max(0, _processAllocated - earlier._processAllocated)
+            };
+        }
+
+        // The game's own collector (IL2CPP's, incremental in slices of gc-max-time-slice): collections it finished, and its
+        // heap. A collection starts with a world stop of up to one slice in whatever call allocates on that heap first,
+        // ours or the game's, and finishes frames later, so its count lands in a window at or after that stop.
+        private readonly struct GameHeapSample
+        {
+            private readonly int _collections;
+            private readonly long _heap, _used;
+
+            private GameHeapSample(int collections, long heap, long used)
+            {
+                _collections = collections; _heap = heap; _used = used;
+            }
+
+            internal static GameHeapSample Read() => new(Il2CppSystem.GC.CollectionCount(0),
+                Il2CppInterop.Runtime.IL2CPP.il2cpp_gc_get_heap_size(), Il2CppInterop.Runtime.IL2CPP.il2cpp_gc_get_used_size());
+
+            internal object Delta(GameHeapSample earlier) => new {
+                collections = _collections - earlier._collections, heapBytes = _heap, usedBytes = _used,
+                usedChangeBytes = _used - earlier._used
             };
         }
     }

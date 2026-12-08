@@ -126,7 +126,9 @@
       "volume": "Głośność",
       "sound": "Dźwięk",
       "menus": "Menu",
-      "language": "Język"
+      "narration": "Narracja",
+      "language": "Język",
+      "developer": "Deweloper"
     },
 
     "item": {
@@ -204,8 +206,15 @@
       "proximityChat": { "name": "Czat głosowy", "about": "Jak działa twój mikrofon w grze wieloosobowej: naciśnij, aby mówić, albo zawsze włączony." },
       "menus": { "name": "Menu", "about": "Menu Modstoke albo oryginalne menu gry. Aby wrócić z menu gry, otwórz Mody > Runtime Preferences i wyłącz Classic Menus." },
       "menuSize": { "name": "Rozmiar menu", "about": "Rozmiar menu Modstoke i ich tekstu." },
+      "narration": { "name": "Narracja menu", "about": "Głos Windows czyta na głos menu Modstoke: nazwę każdego ekranu, a potem element, na który przechodzisz, i jego wartość. Korzysta z głosów zainstalowanych w Windows; głosy dla innych języków dodasz w ustawieniach Windows, w sekcji Czas i język." },
+      "narrationSpeed": { "name": "Szybkość narracji", "about": "Jak szybko czyta głos." },
+      "narrationDetails": { "name": "Czytaj opisy", "about": "Po nazwie i wartości ustawienia głos czyta, co ono robi, i jego wartość domyślną." },
+      "narrationMessages": { "name": "Czytaj komunikaty gry", "about": "W trakcie gry głos czyta komunikaty i banery gry, gdy tylko się pojawią: podniesione przedmioty, wskazówki, cele i ostrzeżenia, razem z klawiszem, który podaje komunikat." },
+      "highContrast": { "name": "Wysoki kontrast", "about": "Menu Modstoke dostają ciemniejsze tło, jaśniejszy tekst pomocniczy oraz wyraźniejsze linie i ramki, a komunikaty, banery i plakietki stanu w grze leżą na ciemniejszych podkładach, dzięki czemu lepiej odcinają się od świata." },
+      "reduceMotion": { "name": "Ogranicz ruch menu", "about": "W menu Modstoke zaznaczenie przeskakuje zamiast się przesuwać, tekst przestaje drgać i migać, ekrany pojawiają się bez wysuwania, a obrazy ładowania stoją w miejscu." },
       "loadingScreen": { "name": "Ekran wczytywania", "about": "Ekran wczytywania Modstoke z obrazami wyspy i twoimi zdjęciami albo oryginalny ekran gry." },
       "loadingArt": { "name": "Obrazy wczytywania", "about": "Twoje zdjęcia wczytywanego świata, a potem obrazy wyspy od Modstoke. Albo tylko obrazy Modstoke, albo najpierw twoje zdjęcia z dowolnego świata." },
+      "logWindow": { "name": "Okno dziennika", "about": "Osobne okno obok gry z dziennikiem na żywo, dla twórców modów. Zacznie działać przy następnym uruchomieniu gry." },
       "textLanguage": { "name": "Język Modstoke", "about": "Język tekstów samego Modstoke, np. tych menu. Opcja „Jak w grze” używa języka gry." }
     },
 
@@ -220,6 +229,9 @@
     "value": {
       "on": "Włączone",
       "off": "Wyłączone",
+      "slow": "Wolno",
+      "fast": "Szybko",
+      "fastest": "Najszybciej",
       "enabled": "Włączone",
       "disabled": "Wyłączone",
       "ultra": "Ultra",
@@ -279,6 +291,19 @@
       "loadingArtPhotos": "Najpierw twoje zdjęcia"
     }
   },
+
+  "companions": {
+    "range": "Kelvin jest za daleko, żeby cię usłyszeć.",
+    "injured": "Kelvin jest ranny. Najpierw pomóż mu wstać.",
+    "busy": "Kelvin jest zajęty kimś innym.",
+    "working": "Kelvin jest jeszcze zajęty pracą. Spróbuj ponownie, gdy skończy.",
+    "order": "Kelvin nie może przyjąć tego rozkazu.",
+    "rate": "Za dużo rozkazów naraz.",
+    "bound": "Nie możesz teraz wydawać rozkazów.",
+    "none": "Kelvina tu nie ma.",
+    "queue": "Lista Kelvina jest pełna."
+  },
+  "arbitration": { "also": "Również", "rotate": "Obracanie podczas budowania" },
 
   "bindings": {
     "title": "Klawisze i przyciski",
@@ -501,7 +526,7 @@
         "photoHere": "Zdjęcia zrobione w danym świecie pojawią się tutaj przy jego następnym wczytaniu.",
         "photoFolder": "Zdjęcia zapisują się w folderze Obrazy > Sons Of The Forest i mogą też trafiać do twoich zrzutów ekranu Steam.",
         "mods": "Mody otworzysz na ekranie tytułowym lub z menu pauzy.",
-        "menuSize": "Menu za małe lub za duże? Zmień rozmiar w {options} > {modstoke} > {menus}.",
+        "menuSize": "Menu za małe lub za duże? Zmień rozmiar w {options} > {accessibility}.",
         "classic": "Wolisz oryginalne menu gry? Wybierz je w {options} > {modstoke} > {menus}.",
         "language": "Menu Modstoke mogą mieć własny język: {options} > {modstoke} > {language}.",
         "loadingArt": "Wybierz obrazy wyświetlane tutaj w {options} > {modstoke} > {menus}."
@@ -522,10 +547,12 @@
       "world": "Świat",
       "survival": "Przetrwanie",
       "enemies": "Wrogowie",
-      "rules": "Zasady"
+      "rules": "Zasady",
+      "modstoke": "Modstoke"
     },
 
     "section": {
+      "preset": "Ustawienia wstępne",
       "seasons": "Pory roku i pogoda",
       "player": "Gracz",
       "supplies": "Zapasy",
@@ -565,7 +592,61 @@
       "immortal": { "name": "Tryb boga", "about": "Gracze nie mogą zginąć. Wymaga kreatywnego budowania." },
       "placeFullLoad": { "name": "Zbiorowe umieszczanie", "about": "Umieszcza naraz wszystko, co trzymasz. Wymaga kreatywnego budowania." },
       "noCuttings": { "name": "Bez ścinek", "about": "Zapobiega pojawianiu się ścinek. Wymaga kreatywnego budowania." },
-      "oneHitTrees": { "name": "Natychmiastowe ścinanie drzew", "about": "Drzewa padają po jednym uderzeniu. Wymaga kreatywnego budowania." }
+      "oneHitTrees": { "name": "Natychmiastowe ścinanie drzew", "about": "Drzewa padają po jednym uderzeniu. Wymaga kreatywnego budowania." },
+      "preset": { "name": "Ustawienia wstępne", "about": "Ustawia naraz wszystkie zasady Modstoke. Jeśli potem zmienisz którąś zasadę, świat przejdzie na ustawienia niestandardowe." }
+    }
+  },
+
+  "rules": {
+    "heading": "Ten świat",
+    "none": "Żaden mod nie dodał jeszcze zasad świata.",
+    "liveNote": "Zmiany działają od razu, a wszyscy gracze dostają powiadomienie.",
+    "needsChoice": "Ten świat powstał przed zasadami Modstoke, więc pozostanie w wersji Vanilla, dopóki nie wybierzesz ustawień wstępnych.",
+    "readOnly": "Tylko host i admini mogą to zmienić.",
+    "changed": "{who} zmienia zasadę „{rule}” na „{value}”.",
+    "presetChanged": "{who} wybiera ustawienia wstępne „{preset}”.",
+    "refused": "Serwer odrzucił zmianę.",
+    "refusedCreation": "Zasadę „{rule}” wybiera się przy tworzeniu świata i teraz nie można jej już zmienić.",
+    "refusedHost": "Tylko host może zmienić zasadę „{rule}”.",
+    "refusedAdmin": "Tylko host i admini mogą zmienić zasadę „{rule}”.",
+
+    "section": {
+      "preset": "Ustawienia wstępne",
+      "multiplayer": "Gra wieloosobowa"
+    },
+
+    "by": {
+      "host": "Host",
+      "config": "Serwer",
+      "console": "Serwer",
+      "system": "Modstoke",
+      "player": "Gracz"
+    },
+
+    "preset": {
+      "vanilla": "Vanilla",
+      "story": "Fabularne",
+      "standard": "Standardowe",
+      "hard": "Trudne",
+      "hardcore": "Hardcore",
+      "custom": "Niestandardowe"
+    },
+
+    "presetAbout": {
+      "vanilla": "Żaden system Modstoke się nie wtrąca: gra dokładnie taka, jaka wyszła.",
+      "story": "Łagodne. Szybko się uczysz i mało tracisz.",
+      "standard": "Modstoke w takiej formie, w jakiej ma być grany.",
+      "hard": "Surowsze, dla graczy, którzy znają wyspę.",
+      "hardcore": "Bezlitosne. Można je tylko wybrać ręcznie, nigdy nie ustawia się ich za ciebie.",
+      "custom": "Zasady zmienione względem ustawień wstępnych, od których zaczęto."
+    },
+
+    "choice": {
+      "off": "Wyłączone",
+      "on": "Włączone",
+      "low": "Niskie",
+      "normal": "Normalne",
+      "high": "Wysokie"
     }
   },
 
@@ -623,12 +704,26 @@
     "joining": "Dołączanie do gry…"
   },
 
+  "gameover": {
+    "title": "Koniec gry",
+    "loadLast": "Wczytaj ostatni zapis",
+    "saves": "Wszystkie zapisy",
+    "newGame": "Nowa gra",
+    "newGameTitle": "Rozpocząć nową grę?",
+    "newGameBody": "Nowa gra zaczyna się od początku. Twoje zapisy pozostają bez zmian.",
+    "survived": "Przetrwano",
+    "days": { "one": "{count} dzień", "few": "{count} dni", "many": "{count} dni", "other": "{count} dnia" },
+    "time": "{hours} godz. {minutes} min"
+  },
+
   "pause": {
     "title": "Pauza",
     "titleOnline": "Menu",
     "resume": "Wznów",
+    "survivor": "Ocalały",
     "photo": "Tryb fotograficzny",
     "players": "Gracze",
+    "rules": "Zasady",
     "day": "Dzień {day}",
     "playing": { "one": "{count} gracz w tej grze", "few": "{count} gracze w tej grze", "many": "{count} graczy w tej grze", "other": "{count} gracza w tej grze" },
     "quitTitle": "Wyjdź do ekranu tytułowego",
@@ -636,6 +731,15 @@
     "quitTitleTitle": "Opuścić tę grę?",
     "quitTitleBody": "Wszystko od ostatniego zapisu zostanie utracone.",
     "quitTitleBodyOnline": "Opuścisz grę. Jeśli jesteś hostem, zakończy się ona dla wszystkich."
+  },
+
+  "loadGame": {
+    "title": "Wczytaj grę",
+    "load": "Wczytaj",
+    "current": "Ta gra",
+    "confirmTitle": "Wczytać ten zapis?",
+    "confirmBody": "Postęp od ostatniego zapisu zostanie utracony.",
+    "failed": "Nie udało się wczytać tego zapisu. Przyczynę znajdziesz w dzienniku programu Loader."
   },
 
   "photo": {
@@ -766,6 +870,7 @@
     "issues": { "one": "{count} wymaga uwagi", "few": "{count} wymagają uwagi", "many": "{count} wymaga uwagi", "other": "{count} wymaga uwagi" },
     "noIssues": "Wszystko działa",
     "openHint": "Wybierz go, aby otworzyć jego ustawienia i szczegóły.",
+    "openDetailsHint": "Wybierz go, aby otworzyć jego szczegóły.",
 
     "tab": {
       "all": "Wszystkie",
@@ -1150,6 +1255,7 @@
     "checkUnfinished": "Twoja gra nie ukończyła sprawdzania modów na tym serwerze. Zaktualizuj Modstoke do wersji serwera i dołącz ponownie.",
     "checksMods": "Ten serwer sprawdza mody, zanim wpuści graczy. Zainstaluj aktualny Modstoke i te same mody, a potem dołącz z listy serwerów Modstoke: {mods}.",
     "installModstoke": "Ten serwer sprawdza mody, zanim wpuści graczy. Zainstaluj Modstoke i dołącz z listy serwerów Modstoke.",
+    "listNote": "wymaga Modstoke z Nexusa",
     "installModAdmission": "Ten serwer sprawdza zainstalowane mody, zanim wpuści graczy. Zainstaluj Modstoke, włącz w nim dopuszczanie modów, a potem dołącz do tego serwera z listy serwerów Modstoke.",
     "turnOnModAdmission": "Ten serwer sprawdza twoje zainstalowane mody, zanim cię wpuści, a twój Modstoke nie bierze udziału w tym sprawdzaniu. Włącz dopuszczanie modów w Modstoke i dołącz ponownie.",
     "otherVersion": "Ten serwer używa innej wersji Modstoke. Zainstaluj wersję serwera, aby dołączyć.",
@@ -1172,5 +1278,69 @@
     "vanillaAllowed": "Ten serwer wpuszcza też graczy bez modów, więc przedmiotów z modów nie można tu udostępniać.",
     "serverLacks": "Ten serwer nie używa twoich modów, więc ich przedmiotów nie można tu udostępniać.",
     "unchecked": "Ta sesja nie sprawdza modów, więc przedmiotów z modów nie można tu udostępniać."
+  },
+  "standing": {
+    "virginia": {
+      "bond": "Więź z Virginią",
+      "mood": "Uczucia Virginii",
+      "acquaintance": "Znajoma",
+      "familiar": "Oswojona",
+      "trusted": "Zaufana",
+      "close": "Bliska",
+      "afraid": "Przestraszona",
+      "wary": "Nieufna",
+      "neutral": "Obojętna",
+      "friendly": "Przyjazna",
+      "devoted": "Oddana"
+    }
+  },
+  "survivor": {
+    "title": "Ocalały",
+    "section": "Strony",
+    "empty": "Na razie brak stron."
+  },
+  "objectives": {
+    "rule": {
+      "section": "Prowadzenie",
+      "name": "Prowadzenie",
+      "about": "Jak bardzo HUD i zegarek wskazują ci drogę. Tropy podają następny krok, Znaczniki dodają też kierunek i odległość. Wyłączone zostawia cele tylko w dzienniku.",
+      "off": "Wyłączone",
+      "leads": "Tropy",
+      "markers": "Znaczniki"
+    },
+    "bannerTest": "Test baneru"
+  },
+  "hints": {
+    "rule": {
+      "name": "Podpowiedzi",
+      "about": "Najwięcej podpowiedzi, na ile pozwala ten świat. Każdy gracz może wybrać mniej w swoich opcjach."
+    },
+    "level": {
+      "off": "Wyłączone",
+      "essentials": "Niezbędne",
+      "helpful": "Pomocne",
+      "all": "Wszystkie"
+    }
+  },
+  "hud": {
+    "section": "HUD",
+    "breakFree": "Przytrzymaj, aby się uwolnić",
+    "waitForSave": "Chwila: gracz, który to upuścił, wciąż zapisuje grę.",
+    "readKey": "{message}. Klawisz: {key}",
+    "readButton": "{message}. Przycisk: {key}",
+    "profile": {
+      "name": "HUD",
+      "about": "Ile pokazuje ekran. Immersyjny zostawia na ekranie tylko komunikaty, a resztę przenosi na zegarek; Teren pokazuje to, co ważne, dopóki jest ważne; Pełny pokazuje wszystko przez cały czas.",
+      "immersive": "Immersyjny",
+      "field": "Teren",
+      "full": "Pełny"
+    }
+  },
+  "heldReflection": {
+    "section": "Trzymane przedmioty",
+    "name": "Odbicia",
+    "about": "Co odbijają metal i wypolerowane powierzchnie w twoich rękach. Otoczenie pokazuje tyle nieba, ile do ciebie dociera, słabiej pod drzewami i ciemno w jaskiniach i schronieniach. Oryginalne zostawia wszędzie jedno leśne odbicie z gry. Ciemny metal niektórych broni z Modstoke Armory wygląda wtedy niemal na czarny.",
+    "surroundings": "Otoczenie",
+    "original": "Oryginalne"
   }
 }

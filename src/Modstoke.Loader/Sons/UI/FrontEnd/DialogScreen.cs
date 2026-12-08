@@ -162,6 +162,8 @@ namespace Modstoke.Loader
             BuildPrompts();
         }
 
+        internal override string SpokenTitle => _title.text + ". " + _body.text;
+
         internal override void Opened()
         {
             _opened = Time.unscaledTime;

@@ -168,7 +168,7 @@ namespace Modstoke.Loader
 
         private OptionRow Row(PlayerEntry player) => new PlayerRow(player, OpenActions);
 
-        private static OptionRow PvpRow()
+        internal static OptionRow PvpRow()
         {
             var list = GameSetupManager.PvpDamageSettings;
             var choices = new List<(string Value, Func<string> Name)>();

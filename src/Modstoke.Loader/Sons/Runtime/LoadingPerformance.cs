@@ -32,6 +32,7 @@ namespace Modstoke.Sons
         private const int LoadingUploadSliceMs = 24;
         private const int LoadingUploadBufferMb = 256;
         private const int WarmUpVariantsPerFrame = 64;
+        private const float ClosingWaitSeconds = 0.1f;
         private const float SettledFrameSeconds = 0.05f;
         private const int SettledFrames = 10;
         private const float SettledSeconds = 0.15f;
@@ -233,17 +234,22 @@ namespace Modstoke.Sons
         }
 
         // The world's loader waits fixed times before it starts and before it closes (LoadScene.DelayPassed and
-        // WaitForCleanupDelay): plain timers with no condition behind them, 0.2 s and 1 s in this build. The screen
-        // stays black for seconds after the loader closes anyway, so the world's loader skips both.
+        // WaitForCleanupDelay), 0.2 s and 1 s in this build. The first is a plain timer and goes. The second sits between
+        // the last scene coming in and the loader's listeners, and one of them loads the save (SaveGameActivator), so it
+        // is cut short but never to nothing: any wait holds the listeners to a later frame. A synchronous asset read
+        // during the load makes Unity bring in every waiting scene inside that one call; with no wait the save then
+        // loaded in that same frame, before those scenes' spawners had started and registered for their saved state,
+        // and every one of them spawned its whole population again beside the saved one.
         private static void TrimFixedWaits(LoadScene loader)
         {
             if (!string.Equals(loader.gameObject.scene.name, WorldLoaderScene, StringComparison.Ordinal)) return;
             var delay = loader._delay;
             var cleanup = loader._cleanupDelay;
-            if (delay <= 0 && cleanup <= 0) return;
+            if (delay <= 0 && cleanup <= ClosingWaitSeconds) return;
             loader._delay = 0;
-            loader._cleanupDelay = 0;
-            RuntimeEntryPoint.LogSource?.LogInfo("World loader fixed waits skipped: " + delay + " s before loading, " + cleanup + " s before closing.");
+            loader._cleanupDelay = Math.Min(cleanup, ClosingWaitSeconds);
+            RuntimeEntryPoint.LogSource?.LogInfo("World loader waits shortened: " + delay + " s before loading skipped, " + cleanup
+                + " s before closing cut to " + loader._cleanupDelay + " s.");
         }
 
         // The world's loader does not request the game scene until its shader warm-up (ShaderCollectionWarmUp, 514

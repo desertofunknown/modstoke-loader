@@ -15,8 +15,9 @@ namespace Modstoke.Loader
 {
     /// <summary>
     /// The pause menu, in place of the game's: a column of choices on the veil over the game, and beside it where
-    /// the game stands (its day, time of day and season, its mode) and, online, who is playing. Resume, options,
-    /// the players of a multiplayer game, mods, and leaving for the title or the desktop, each of which asks first.
+    /// the game stands (its day, time of day and season, its mode) and, online, who is playing. Resume, the Survivor hub
+    /// while mods give it pages, loading a save in single player, options, the players of a multiplayer game, mods, and
+    /// leaving for the title or the desktop, each of which asks first.
     /// </summary>
     internal sealed class PauseScreen : FrontScreen
     {
@@ -71,9 +72,17 @@ namespace Modstoke.Loader
             MenuKit.Hairline(column, "Top", 0);
             var mark = new Glide(column, false);
             AddEntry(column, mark, "pause.resume", PauseHost.Resume);
+            if (SurvivorHub.Any) AddEntry(column, mark, "pause.survivor", () => SurvivorHub.Open());
+            if (PauseHost.CanLoad)
+            {
+                // Read once as the menu opens; nothing saves while it stands.
+                var saves = InWorldSavesScreen.AnySaves();
+                AddEntry(column, mark, "loadGame.title", () => FrontEnd.Push(new InWorldSavesScreen(PauseHost.LoadSave)), enabled: () => saves);
+            }
             AddEntry(column, mark, "pause.photo", () => PhotoScreen.Open(false), enabled: () => PhotoGate.CanOpen(out _));
             AddEntry(column, mark, "title.options", () => FrontEnd.Push(new OptionsScreen()));
             if (PauseHost.Multiplayer) AddEntry(column, mark, "pause.players", () => FrontEnd.Push(new PlayersScreen()));
+            AddEntry(column, mark, "pause.rules", () => FrontEnd.Push(new RulesScreen()));
             AddEntry(column, mark, "title.mods", MenuController.Show);
             // Buttons mods added to the game's pause bar, which is put away while this screen shows.
             foreach (var (label, press) in UiMenuButtons.Registered(SonsSdk.ESonsScene.Game))
@@ -89,6 +98,7 @@ namespace Modstoke.Loader
                     FrontEnd.QuitWhenTitleLoads();
                     PauseHost.QuitToTitle();
                 }, cautious: true)));
+            FitEntries(column);
             BuildPanel(pad);
             new Cascade(_rects);
         }
@@ -211,6 +221,17 @@ namespace Modstoke.Loader
             item.Flash = Flashing(entry.Label);
         }
 
+        // At large menu text, or with entries mods added, the column closes up rather than run past the screen's foot.
+        private void FitEntries(RectTransform column)
+        {
+            var step = U(EntryHeight + EntryGap);
+            var room = column.rect.height - U(22);
+            if (_entries.Count == 0 || _entries.Count * step <= room) return;
+            step = Mathf.Max(U(36), room / _entries.Count);
+            var height = Mathf.Min(U(EntryHeight), step - U(4));
+            for (var i = 0; i < _entries.Count; i++) _entries[i].Item.Rect.Strip(U(22) + i * step, height, 0, 0);
+        }
+
         private static bool Usable(Entry entry)
         {
             try { return entry.Enabled == null || entry.Enabled(); }
@@ -243,6 +264,8 @@ namespace Modstoke.Loader
         }
 
         internal override void Opened() => Focus(First());
+
+        internal override string SpokenTitle => _heading.text + ", " + _title.text;
 
         // Escape and the controller's Back close the pause menu through the game's own handling.
         internal override bool OnBack() => true;

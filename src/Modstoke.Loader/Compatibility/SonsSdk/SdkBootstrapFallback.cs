@@ -19,10 +19,11 @@ internal sealed class SdkBootstrapFallback : ISdkBootstrapFallbackDriver
     public void Initialize()
     {
         MiscPatches._patcher = new ConfiguredPatcher<MiscPatches>(global::SonsSdk.SdkEntryPoint.Harmony);
-        MiscPatches._patcher.Prefix<SonsLaunch>(nameof(SonsLaunch.Start), nameof(MiscPatches.SonsLaunchStart));
 
+        // A player's game keeps its launch delay: the Endnight copyright video plays in it before the title.
         if (LoaderEnvironment.IsDedicatedServer)
         {
+            MiscPatches._patcher.Prefix<SonsLaunch>(nameof(SonsLaunch.Start), nameof(MiscPatches.SonsLaunchStart));
             MiscPatches.DoServerPatches();
         }
     }
@@ -46,7 +47,7 @@ internal sealed class SdkBootstrapFallback : ISdkBootstrapFallbackDriver
 
     public void AlterServerName(ref string pszServerName)
     {
-        pszServerName = $"<color=red>[MODDED]</color> {pszServerName}";
+        pszServerName = global::Modstoke.Sons.ServerDetailsPublisher.ListedName(pszServerName);
     }
 
     public void PatchMaxPlayerLimit()

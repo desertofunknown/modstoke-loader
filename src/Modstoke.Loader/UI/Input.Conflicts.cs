@@ -53,8 +53,8 @@ namespace Modstoke.Loader
             (GamepadButton.DpadDown, "Inventory and quick select", new[] { "OpenInventory", "OpenQuickSelect" }),
             (GamepadButton.DpadLeft, "Lighter", new[] { "Lighter", "IgniteObject" }),
             (GamepadButton.DpadRight, "Utility", new[] { "Utility" }),
-            (GamepadButton.LeftShoulder, "Rotate", new[] { "Rotate" }),
-            (GamepadButton.RightShoulder, "Rotate", new[] { "Rotate" }),
+            // The bumpers' Rotate is read only while building, with the multitool and placing a tent: an allocation
+            // in the Construction moment (InputAllocations), not a clash on foot.
             (GamepadButton.Start, "Pause", new[] { "TogglePauseMenu" })
         };
 
@@ -77,16 +77,22 @@ namespace Modstoke.Loader
         // Held together the two bumpers turn the game's rotate axis both ways at once, which cancels.
         private static readonly int BothBumpers = new PadBinding(GamepadButton.LeftShoulder, GamepadButton.RightShoulder).Mask;
 
+        // In the world with the game's controls on, walking, aiming, building and riding are told apart (F13): a keybind
+        // for one of them never clashes with one for another.
         [Flags]
         private enum Moments
         {
             Title = 1,
             Loading = 2,
             GameOutsideWorld = 4,
-            OnFoot = 8,
+            Walking = 8,
             // The game's input held by a seat or a full-screen device: only its holder's keybinds answer then.
             Held = 16,
             OtherScene = 32,
+            Aiming = 64,
+            Building = 128,
+            Riding = 256,
+            OnFoot = Walking | Aiming | Building | Riding,
             All = Title | Loading | GameOutsideWorld | OnFoot | Held | OtherScene,
             Menus = Title | GameOutsideWorld | OtherScene
         }
@@ -123,6 +129,7 @@ namespace Modstoke.Loader
                     AddGamePad(conflicts, WorldPad, gameMask, keybind);
                 if ((moments & Moments.Menus) != 0)
                     AddGamePad(conflicts, MenuPad, gameMask, keybind);
+                AddAllocations(conflicts, keybind, mask, moments);
             }
 
             if (keybind.Key != KeyCode.None)
@@ -152,6 +159,44 @@ namespace Modstoke.Loader
                     continue;
                 conflicts.Add(new InputBindingConflict(InputDeviceKind.Gamepad, action, GameOwner, null));
             }
+        }
+
+        // Buttons read outside keybinds, such as the game's Rotate while building, in the moments they answer. Both bumpers
+        // held cancel the game's rotate, so a chord of them leaves its Rotate alone, as with the controller map.
+        private static void AddAllocations(List<InputBindingConflict> conflicts, KeybindSnapshot keybind, int mask, Moments moments)
+        {
+            foreach (var allocation in InputAllocations.Snapshot())
+            {
+                var both = allocation.Buttons.Mask & mask;
+                if (both == 0 || (MomentsOf(allocation.Context) & moments) == 0 || Shares(keybind, allocation.GameActions)) continue;
+                if ((mask & BothBumpers) == BothBumpers && allocation.Owner == GameOwner && (both & ~BothBumpers) == 0) continue;
+                var name = allocation.Describe();
+                if (!conflicts.Exists(conflict => conflict.Device == InputDeviceKind.Gamepad && conflict.Name == name))
+                    conflicts.Add(new InputBindingConflict(InputDeviceKind.Gamepad, name, allocation.Owner, null));
+            }
+        }
+
+        /// <summary>
+        /// What else reads a controller button outside the game's bindings while an action's maps are on, for the
+        /// bindings screen's details ("Also: Rotate while building"). The action's own use of the button is left out.
+        /// </summary>
+        internal static IReadOnlyList<string> AllocationNotes(BindingAction action, string padPath)
+        {
+            var notes = new List<string>();
+            if (string.IsNullOrEmpty(padPath)) return notes;
+            var control = GameBindings.Canonical(padPath);
+            var mapMoments = MomentsOf(action.Maps);
+            foreach (var allocation in InputAllocations.Snapshot())
+            {
+                if ((MomentsOf(allocation.Context) & mapMoments) == 0) continue;
+                if (Array.Exists(allocation.GameActions, name => string.Equals(name, action.Name, StringComparison.OrdinalIgnoreCase))) continue;
+                var uses = false;
+                foreach (var button in PadBinding.Buttons)
+                    if (allocation.Buttons.Uses(button) && GameBindings.Canonical(InputGlyphs.PathOf(button)) == control) uses = true;
+                var note = allocation.Describe();
+                if (uses && !notes.Contains(note)) notes.Add(note);
+            }
+            return notes;
         }
 
         // The game's keyboard bindings are only known once the title has read them; until then nothing is claimed.
@@ -212,8 +257,11 @@ namespace Modstoke.Loader
             var moments = (Moments)0;
             foreach (var map in maps)
                 // The game turns the item hotkeys on with the inventory too, out of the world (GameBindings.Together).
+                // Its Construction map is read while building and placing, its Vehicle map while driving.
                 moments |= string.Equals(map, "ItemHotkey", StringComparison.OrdinalIgnoreCase)
                     ? Moments.OnFoot | Moments.GameOutsideWorld
+                    : string.Equals(map, "Construction", StringComparison.OrdinalIgnoreCase) ? Moments.Building
+                    : string.Equals(map, "Vehicle", StringComparison.OrdinalIgnoreCase) ? Moments.Riding
                     : Array.Exists(WorldMaps, world => string.Equals(world, map, StringComparison.OrdinalIgnoreCase))
                         ? Moments.OnFoot : Moments.Menus;
             return moments;
@@ -234,6 +282,9 @@ namespace Modstoke.Loader
             InputContexts.NotInWorld => Moments.Title | Moments.Loading | Moments.GameOutsideWorld | Moments.OtherScene,
             InputContexts.GameControlsOn => Moments.OnFoot,
             InputContexts.GameControlsOff => Moments.Held,
+            InputContexts.OnFoot => Moments.Walking,
+            InputContexts.Aiming => Moments.Aiming,
+            InputContexts.Construction => Moments.Building,
             _ => Moments.All
         };
     }

@@ -17,6 +17,19 @@ namespace Modstoke.Loader
     {
         private static readonly List<Moving> Active = new();
 
+        /// <summary>
+        /// Reduce motion is on: marks jump rather than glide, text never jolts or flickers, lists and screens fade in
+        /// place, and loading pictures hold still.
+        /// </summary>
+        internal static bool Reduced
+        {
+            get
+            {
+                Access.Ensure();
+                return Access.ReducedMotion;
+            }
+        }
+
         protected abstract bool Alive { get; }
 
         /// <summary>Ticked but changing nothing on screen, as a glitch waiting for its next flicker.</summary>
@@ -160,7 +173,7 @@ namespace Modstoke.Loader
                 _max = _underline ? high : new Vector2(low.x, high.y);
                 _placed = true;
             }
-            var k = 1f - Mathf.Exp(-Speed * dt);
+            var k = Reduced ? 1f : 1f - Mathf.Exp(-Speed * dt);
             _min = Vector2.Lerp(_min, low, k);
             _max = Vector2.Lerp(_max, high, k);
             _bar.anchoredPosition = _min;
@@ -186,7 +199,7 @@ namespace Modstoke.Loader
         private bool Land()
         {
             if (_plate == null || _landed < 0) return false;
-            var t = (Time.unscaledTime - _landed) / LandSeconds;
+            var t = Reduced ? 1f : (Time.unscaledTime - _landed) / LandSeconds;
             if (t >= 1f)
             {
                 _plate.color = MenuKit.Plate;
@@ -253,7 +266,7 @@ namespace Modstoke.Loader
         /// </summary>
         internal void Pulse(bool hold = true)
         {
-            if (!Alive || !_text.isActiveAndEnabled || string.IsNullOrEmpty(_text.text)) return;
+            if (Reduced || !Alive || !_text.isActiveAndEnabled || string.IsNullOrEmpty(_text.text)) return;
             if (_rig == null || !_rig) Build();
             _hold = hold;
             _start = Time.unscaledTime;
@@ -545,7 +558,7 @@ namespace Modstoke.Loader
             {
                 var group = _groups[i];
                 if (group == null || !group) continue;
-                var t = Mathf.Clamp01((elapsed - Math.Min(i, Staggered) * Gap) / Seconds);
+                var t = Mathf.Clamp01((elapsed - Math.Min(i, Staggered) * (Reduced ? 0f : Gap)) / Seconds);
                 group.alpha = EaseOut(t);
                 done &= t >= 1f;
             }
@@ -578,6 +591,11 @@ namespace Modstoke.Loader
             {
                 Value = Goal;
                 return false;
+            }
+            if (Moving.Reduced)
+            {
+                Value = Goal;
+                return true;
             }
             Value = Mathf.Lerp(Value, Goal, 1f - Mathf.Exp(-_speed * dt));
             return true;

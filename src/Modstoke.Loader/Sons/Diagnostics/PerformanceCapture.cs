@@ -5,7 +5,9 @@ using System;
 using System.Collections.Concurrent;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
+using System.Runtime.InteropServices;
 using System.Text;
 using System.Text.Json;
 using System.Threading;
@@ -41,6 +43,7 @@ namespace Modstoke.Loader
         private static long _started, _lastFrame, _lastFlush;
         private static int _fixedUpdates, _over33Ms, _over50Ms, _dropped;
         private static double _captureWorkMs, _maxCaptureTickMs;
+        private static float _probeUntil;
         private static int _rescanCounters;
         private static string _directory, _outputPath;
         private static bool _attempted, _schedulerTreeCapture;
@@ -49,6 +52,11 @@ namespace Modstoke.Loader
         {
             if (_attempted) return;
             _attempted = true;
+            ServerHosting.RegisterCommand("perf.gc", "perf.gc [slice <ms> | probe <seconds>]: the game's own collector: incremental "
+                + "or not, its time slice, its heap and its collections. slice sets that slice for this session (the game ships 3 ms); "
+                + "probe, while a capture runs, leaves garbage on its heap every frame under the scope Perf.GcProbe, where the "
+                + "collections it brings on start, so their stops show in the capture at one slice and another.",
+                request => GameCollector(request.Arguments));
             try
             {
                 _directory = Path.Combine(LoaderPaths.UserDataDirectory, "PerformanceCaptures");
@@ -119,6 +127,7 @@ namespace Modstoke.Loader
                     if (ms > 50) _over50Ms++;
                 }
                 _lastFrame = begin;
+                if (_probeUntil > 0) Probe();
                 if (Interlocked.Exchange(ref _rescanCounters, 0) != 0) InitializeCounters();
                 if (Milliseconds(begin - _lastFlush) < 1000) return;
                 Flush(begin);
@@ -250,6 +259,59 @@ namespace Modstoke.Loader
         {
             if (_active) Emit(new { kind = "mark", elapsedMs = ElapsedMs(), name, detail });
         }
+
+        private static ServerHostReply GameCollector(string arguments)
+        {
+            var words = arguments.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (words.Length == 2 && words[0] == "probe")
+            {
+                if (!_active) return ServerHostReply.Fail("unavailable", "perf.gc probe runs only while a capture does.");
+                if (!int.TryParse(words[1], NumberStyles.None, CultureInfo.InvariantCulture, out var seconds) || seconds < 1 || seconds > 300)
+                    return ServerHostReply.Fail("invalid-arguments", "perf.gc probe <seconds from 1 to 300>");
+                _probeUntil = Time.unscaledTime + seconds;
+                Mark("game-gc-probe", new { seconds, sliceMs = il2cpp_gc_get_max_time_slice_ns() / 1e6 });
+            }
+            else if (words.Length > 0)
+            {
+                if (words.Length != 2 || words[0] != "slice" || !double.TryParse(words[1], NumberStyles.Float, CultureInfo.InvariantCulture, out var ms)
+                    || ms < 0.5 || ms > 50)
+                    return ServerHostReply.Fail("invalid-arguments", "perf.gc [slice <ms from 0.5 to 50> | probe <seconds>]");
+                var was = il2cpp_gc_get_max_time_slice_ns() / 1e6;
+                il2cpp_gc_set_max_time_slice_ns((long)(ms * 1e6));
+                Mark("game-gc-slice", new { fromMs = was, toMs = ms });
+                Log("perf.gc: the game's collector slice set from " + Ms(was) + " to " + Ms(ms) + " ms for this session.");
+            }
+            return ServerHostReply.Ok(null, "the game's collector: " + (il2cpp_gc_is_incremental() ? "incremental" : "not incremental")
+                + ", slice " + Ms(il2cpp_gc_get_max_time_slice_ns() / 1e6) + " ms, heap " + Il2CppInterop.Runtime.IL2CPP.il2cpp_gc_get_heap_size() / (1 << 20)
+                + " MB, " + Il2CppInterop.Runtime.IL2CPP.il2cpp_gc_get_used_size() / (1 << 20) + " MB in use, "
+                + Il2CppSystem.GC.CollectionCount(0) + " collection(s) so far");
+        }
+
+        private static string Ms(double ms) => ms.ToString("0.##", CultureInfo.InvariantCulture);
+
+        // A quarter of a megabyte of byte arrays a frame, made and dropped, on the game's heap.
+        private static void Probe()
+        {
+            if (Time.unscaledTime >= _probeUntil)
+            {
+                _probeUntil = 0;
+                Mark("game-gc-probe-end");
+                return;
+            }
+            using var scope = MeasureCallback("Perf.GcProbe");
+            var bytes = Il2CppInterop.Runtime.Il2CppClassPointerStore<byte>.NativeClassPtr;
+            for (var i = 0; i < 256; i++) Il2CppInterop.Runtime.IL2CPP.il2cpp_array_new(bytes, 1024);
+        }
+
+        [DllImport("GameAssembly.dll", ExactSpelling = true)]
+        private static extern long il2cpp_gc_get_max_time_slice_ns();
+
+        [DllImport("GameAssembly.dll", ExactSpelling = true)]
+        private static extern void il2cpp_gc_set_max_time_slice_ns(long nanoseconds);
+
+        [DllImport("GameAssembly.dll", ExactSpelling = true)]
+        [return: MarshalAs(UnmanagedType.I1)]
+        private static extern bool il2cpp_gc_is_incremental();
 
         private static void OnSave(SaveLifecycleEvent e)
         {

@@ -55,6 +55,11 @@ namespace Modstoke.Loader
             return Path.Combine(LoaderPaths.UserDataDirectory, "Photos");
         }
 
+        /// <summary>
+        /// Modstoke\UserData\Photos\Proofs, where proofs go: apart from the photos the player and the loading screens see.
+        /// </summary>
+        internal static string Proofs => Path.Combine(LoaderPaths.UserDataDirectory, "Photos", "Proofs");
+
         /// <summary>Shows the photo folder in Explorer, creating it first so there is something to open.</summary>
         internal static void OpenFolder(bool pictures)
         {

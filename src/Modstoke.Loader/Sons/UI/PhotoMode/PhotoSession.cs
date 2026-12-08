@@ -47,9 +47,14 @@ namespace Modstoke.Loader
         private Quaternion _lastRotation;
         private float _focus = 10f, _nextVitals, _health = float.NaN, _rumbleUntil = -1;
         private bool _cursorHeld, _cursorWasVisible, _subjectStale, _lookLogged;
+        // The player's renderers start listing the frame after the opening one, which has enough to do.
+        private int _openedFrame = -1;
         private CursorLockMode _cursorWasLocked;
         private string _shotResolution;
         private PhotoShotRequest _queued;
+        // The last after-animation layer, which takes a photo ready this frame once every pose is on the bones.
+        private IDisposable _late;
+        private bool _ready;
 
         private PhotoSession(bool fromWorld)
         {
@@ -129,6 +134,53 @@ namespace Modstoke.Loader
             }
         }
 
+        private static bool _warmed;
+
+        /// <summary>
+        /// Compiles photo mode's code, sets the look's volume components up and builds the panel and its overlay once,
+        /// under the first world's loading screen: the first opening of a run did all of it and took 119 ms.
+        /// </summary>
+        internal static void Warm()
+        {
+            if (_warmed) return;
+            _warmed = true;
+            try
+            {
+                var started = System.Diagnostics.Stopwatch.GetTimestamp();
+                var methods = Warmup.Prepare(typeof(PhotoSession), typeof(PhotoScreen), typeof(PhotoCatalog), typeof(PhotoLook),
+                    typeof(PhotoWorld), typeof(PhotoSubject), typeof(PhotoUiHider), typeof(PhotoOverlay), typeof(PhotoCamera),
+                    typeof(PhotoRenderHooks), typeof(PhotoInput), typeof(PhotoSettings), typeof(ScreenCanvases));
+                var camera = LocalPlayer.MainCam;
+                var eye = LocalPlayer.MainCamTr;
+                if (camera != null && camera && eye != null && eye) PrepareScreen(camera, eye);
+                RuntimeEntryPoint.LogSource?.LogInfo("Photo mode made ready under the loading screen: " + methods + " methods in "
+                    + System.Diagnostics.Stopwatch.GetElapsedTime(started).TotalMilliseconds.ToString("0.0", CultureInfo.InvariantCulture) + " ms.");
+            }
+            catch (Exception error)
+            {
+                RuntimeEntryPoint.LogSource?.LogWarning("Photo mode could not be made ready ahead; its first opening does it: " + error.Message);
+            }
+        }
+
+        // The panel and the overlay are built on a visit that never opens, from the world and the look as they read under
+        // the loading screen.
+        private static void PrepareScreen(Camera camera, Transform eye)
+        {
+            var session = new PhotoSession(false) { Online = PauseHost.Multiplayer };
+            try
+            {
+                session.Look = new PhotoLook(camera);
+                session.World = new PhotoWorld(session._undo, eye, session.Online);
+                PhotoScreen.Prepare(session);
+                PhotoOverlay.Prepare(session.Online, session.Settings);
+            }
+            finally
+            {
+                session.Look?.Dispose();
+                session._undo.Run();
+            }
+        }
+
         /// <summary>Ends the open session, if any, putting everything back.</summary>
         internal static void EndCurrent(string why)
         {
@@ -150,10 +202,11 @@ namespace Modstoke.Loader
         }
 
         /// <summary>
-        /// Takes the photo asked for this frame, once the grass is queued for it: right after the grass draw
+        /// Readies the photo asked for this frame, once the grass is queued for it: right after the grass draw
         /// (<paramref name="afterGrass"/>), or from the Loader's late update where the grass leaves the photo pose
-        /// alone or has not drawn for a frame. Waits while the look or the world is still settling. Never throws, as
-        /// both callers run inside the game's late update.
+        /// alone or has not drawn for a frame. The session's last after-animation layer takes it later in the same
+        /// frame, or it is taken here when that layer could not be added. Waits while the look or the world is still
+        /// settling. Never throws, as both callers run inside the game's late update.
         /// </summary>
         internal static void DevelopQueued(bool afterGrass)
         {
@@ -164,7 +217,10 @@ namespace Modstoke.Loader
                     || !session.World.Settled) return;
                 // The grass draws later this frame unless it has stopped drawing.
                 if (!afterGrass && PhotoPatches.GrassFollows && PhotoPatches.GrassFrame >= Time.frameCount - 1) return;
-                session.Develop();
+                // The grass is queued for the whole frame; the poses laid on the game's after its animation (the game's
+                // arm IK, the hand layer, a weapon's moving parts) are on the bones only once the last layer has run.
+                if (session._late != null) session._ready = true;
+                else session.Develop();
             }
             catch (Exception error)
             {
@@ -193,6 +249,8 @@ namespace Modstoke.Loader
         internal static void Shutdown()
         {
             EndCurrent("the menus stopped");
+            PhotoScreen.Release();
+            PhotoOverlay.Release();
             try { _capture?.Dispose(); }
             catch (Exception error) { RuntimeEntryPoint.LogSource?.LogWarning("Photo capture did not release cleanly: " + error.Message); }
             _capture = null;
@@ -217,23 +275,23 @@ namespace Modstoke.Loader
             _focus = float.IsNaN(Settings.FocusDistance) ? 10f : Settings.FocusDistance;
 
             _subject = new PhotoSubject();
-            _subject.Collect();
+            using (Timings.MeasureCapture("Photo.Open.Subject")) _subject.Collect(!Settings.ShowPlayer);
             var main = _main;
-            _hooks = new PhotoRenderHooks(_main, _rig, _subject);
+            using (Timings.MeasureCapture("Photo.Open.Hooks")) _hooks = new PhotoRenderHooks(_main, _rig, _subject);
             _undo.Add("the camera", () =>
             {
                 _hooks.Dispose();
                 if (main != null && main) HDCamera.GetOrCreate(main, 0).Reset();
             });
-            Look = new PhotoLook(_main);
+            using (Timings.MeasureCapture("Photo.Open.Look")) Look = new PhotoLook(_main);
             _undo.Add("the photo look", Look.Dispose);
             // Reads only; the world changes, and records its undo, when the World tab is first used.
             Settings.ResetWorld();
-            World = new PhotoWorld(_undo, _eye, Online);
+            using (Timings.MeasureCapture("Photo.Open.World")) World = new PhotoWorld(_undo, _eye, Online);
             _hider = new PhotoUiHider(_undo);
-            _hider.Begin(Online);
-            _overlay = new PhotoOverlay(Online);
-            _undo.Add("the photo overlay", _overlay.Dispose);
+            using (Timings.MeasureCapture("Photo.Open.Hider")) _hider.Begin(Online);
+            using (Timings.MeasureCapture("Photo.Open.Overlay")) _overlay = PhotoOverlay.Open(Online);
+            _undo.Add("the photo overlay", _overlay.Close);
 
             FrontInput.StickNavigates = false;
             FrontInput.SpaceConfirms = false;
@@ -252,14 +310,21 @@ namespace Modstoke.Loader
                 : Resolutions.Count > 0 ? Resolutions[0].Id : "screen";
             Capture.Completed += Show;
             _undo.Add("the photo card", () => Capture.Completed -= Show);
+            using (Timings.MeasureCapture("Photo.Open.Layer"))
+            {
+                if (AfterAnimation.TryAddLayer("modstoke.photo.capture", int.MaxValue, DevelopLate, out _late, out var lateStatus))
+                    _undo.Add("the photo's late step", () => _late.Dispose());
+                else RuntimeEntryPoint.LogSource?.LogWarning("Photos are taken before the poses mods lay on the game's: " + lateStatus);
+            }
 
             ReadHealth();
-            Look.Apply(Settings);
+            using (Timings.MeasureCapture("Photo.Open.Apply")) Look.Apply(Settings);
             _hooks.Armed = true;
             PhotoInput.Pause();
-            PhotoMode.Set(true, !Online);
+            using (Timings.MeasureCapture("Photo.Open.State")) PhotoMode.Set(true, !Online);
+            _openedFrame = Time.frameCount;
             RuntimeEntryPoint.LogSource?.LogInfo("Photo mode opened" + (Online ? " online" : "") + (FromWorld ? " from the photo key" : "")
-                + ": " + _subject.Describe() + (PhotoPatches.GrassFollows ? "" : "; grass follows the player's view") + ".");
+                + (PhotoPatches.GrassFollows ? "" : "; grass follows the player's view") + ".");
         }
 
         /// <summary>One frame of photo mode, from the panel's tick.</summary>
@@ -299,7 +364,13 @@ namespace Modstoke.Loader
                 if (_subjectStale)
                 {
                     _subjectStale = false;
-                    _subject.Collect();
+                    _subject.Collect(true);
+                }
+                else if (Time.frameCount != _openedFrame)
+                {
+                    bool listed;
+                    using (Timings.MeasureCapture("Photo.Subject")) listed = _subject.Step();
+                    if (listed) RuntimeEntryPoint.LogSource?.LogInfo("Photo mode listed the player: " + _subject.Describe() + ".");
                 }
                 _subject.ShowPlayer = Settings.ShowPlayer;
                 _subject.ShowHeld = Settings.ShowHeld;
@@ -315,7 +386,7 @@ namespace Modstoke.Loader
                 Look.Focal = _rig.Focal;
                 Look.FocusDistance = _focus;
                 Look.Apply(Settings);
-                _overlay.Tick(Settings, hidden, follow);
+                using (Timings.MeasureCapture("Photo.Overlay")) _overlay.Tick(Settings, hidden, follow);
 
                 if (_rumbleUntil >= 0 && Time.unscaledTime >= _rumbleUntil)
                 {
@@ -332,9 +403,11 @@ namespace Modstoke.Loader
 
         /// <summary>
         /// Asks for a photo of the view as it stands; it is taken at the end of this frame, once the grass is queued
-        /// for it. False with the reason for the player when one is already on its way.
+        /// for it. False with the reason for the player when one is already on its way. A proof is the same photo kept
+        /// apart from the player's: it goes to <see cref="PhotoLibrary.Proofs"/> only, never to Pictures, Steam or the
+        /// loading screens, whatever the settings say.
         /// </summary>
-        internal bool Shoot(out string reason)
+        internal bool Shoot(out string reason, bool proof = false)
         {
             reason = null;
             if (Ended) return false;
@@ -347,8 +420,8 @@ namespace Modstoke.Loader
                 }
                 var (width, height) = ShotSize();
                 _queued = new PhotoShotRequest(_main, width, height, Settings.Fine ? 12 : 4,
-                    PhotoOverlay.Crop(width, height, Settings.AspectRatio), Describe(), Metadata(width, height), Settings.Pictures,
-                    Settings.Steam && SteamRunning());
+                    PhotoOverlay.Crop(width, height, Settings.AspectRatio), Describe(), Metadata(width, height), !proof && Settings.Pictures,
+                    !proof && Settings.Steam && SteamRunning(), proof);
                 MenuSound.Play(MenuCue.Activate);
                 return true;
             }
@@ -361,6 +434,13 @@ namespace Modstoke.Loader
             {
                 _shotResolution = null;
             }
+        }
+
+        private void DevelopLate()
+        {
+            if (!_ready) return;
+            _ready = false;
+            Develop();
         }
 
         // The capture renders inside this call, through the render hooks, with the look the preview shows.
@@ -395,8 +475,8 @@ namespace Modstoke.Loader
             if (Ended) return;
             Ended = true;
             if (ReferenceEquals(Current, this)) Current = null;
-            _undo.Run();
-            _capture?.ShrinkBuffers();
+            using (Timings.MeasureCapture("Photo.Close.Undo")) _undo.Run();
+            using (Timings.MeasureCapture("Photo.Close.Buffers")) _capture?.ShrinkBuffers();
             // With everything back, the camera should stand where the game last left it.
             var drift = _eye != null && _eye && _rig != null ? Vector3.Distance(_eye.position, _rig.Anchor) : 0f;
             RuntimeEntryPoint.LogSource?.LogInfo("Photo mode closed: " + why + string.Format(CultureInfo.InvariantCulture,
@@ -450,7 +530,10 @@ namespace Modstoke.Loader
             if (id is "resolution" or "detail" or "folder" or "steam") Settings.SaveCapture();
         }
 
-        /// <summary>The console's "photo" command: open, close, shoot [size], world [setting value] and status.</summary>
+        /// <summary>
+        /// The console's "photo" command: open, close, shoot [size], proof [size], world [setting value], camera [placement]
+        /// and status.
+        /// </summary>
         internal static string RunCommand(string arguments)
         {
             var words = (arguments ?? "").Trim().Split(' ', StringSplitOptions.RemoveEmptyEntries);
@@ -459,14 +542,16 @@ namespace Modstoke.Loader
             {
                 case "world":
                     return Current == null ? "Photo mode is not open." : Current.WorldCommand(words);
+                case "camera":
+                    return Current == null ? "Photo mode is not open." : Current.CameraCommand(words);
                 case "open":
                     if (Current != null) return "Photo mode is already open.";
                     if (PauseHost.Open) return PhotoScreen.Open(false) ? "Photo mode opened." : "Photo mode did not open: " + (LastProblem ?? "see the pause screen.");
                     var menu = PauseHost.Current;
                     if (menu == null) return "There is no pause menu here to open photo mode in.";
                     if (!FrontEnd.Enabled) return "Photo mode needs Modstoke's menus; classicMenus is on.";
-                    FrontEnd.OverPause(() => PhotoScreen.Open(fromWorld: true));
-                    menu.Open();
+                    FrontEnd.OverPause(() => PhotoScreen.Open(fromWorld: true), alone: true);
+                    using (Timings.MeasureCapture("Photo.PauseMenu")) menu.Open();
                     return "Opening the pause menu with photo mode over it.";
                 case "close":
                     if (Current == null) return "Photo mode is not open.";
@@ -474,7 +559,7 @@ namespace Modstoke.Loader
                     EndCurrent("closed from the console");
                     if (fromWorld) PauseHost.Resume();
                     return "Photo mode closed.";
-                case "shoot":
+                case "shoot" or "proof":
                     var session = Current;
                     if (session == null) return "Photo mode is not open.";
                     if (words.Length > 1)
@@ -484,8 +569,9 @@ namespace Modstoke.Loader
                             return "No size \"" + wanted + "\" here; this machine offers " + string.Join(", ", session.Resolutions.Select(size => size.Id)) + ".";
                         session._shotResolution = wanted;
                     }
-                    var note = session.CaptureNote;
-                    return session.Shoot(out var reason) ? "Taking a photo: " + note + "." : "No photo: " + (reason ?? LastProblem ?? "unknown");
+                    var proof = verb == "proof";
+                    var note = proof ? "into " + PhotoLibrary.Proofs + ", not added to Steam" : session.CaptureNote;
+                    return session.Shoot(out var reason, proof) ? "Taking a photo: " + note + "." : "No photo: " + (reason ?? LastProblem ?? "unknown");
                 default:
                     return Status();
             }
@@ -532,6 +618,55 @@ namespace Modstoke.Loader
             }
             Screen?.Repaint();
             return "World set; it shows from the next frame.";
+        }
+
+        // "photo camera" says where the camera is, "camera eye" takes it back to the player's eye, "camera held 270 10
+        // 0.6 85" frames what the player holds and "camera at x y z 270 10 0.6 85" a point in the world near the player.
+        // The heading is the camera's own about the player's view (0 looks the way the player does, 270 at the subject's
+        // right side, 180 back at it), then the pitch (down is positive), the distance in metres and, optionally, the
+        // focal length in millimetres.
+        private string CameraCommand(string[] words)
+        {
+            if (_rig == null || _eye == null || !_eye) return "The photo camera is not set up.";
+            var how = words.Length > 1 ? words[1].ToLowerInvariant() : "";
+            switch (how)
+            {
+                case "":
+                    return string.Format(CultureInfo.InvariantCulture, "Camera {0:0.00} m from the eye, yaw {1:0}°, pitch {2:0}°, {3:0} mm.",
+                        Vector3.Distance(_rig.Position, _eye.position), _rig.Yaw, _rig.Pitch, _rig.Focal);
+                case "eye":
+                    _rig.Return(_eye);
+                    return "Camera back at the player's eye.";
+                case "held":
+                    if (_subject?.HeldCentre() is not { } held) return "The player holds nothing to frame.";
+                    return Frame(held, words, 2, "the held item");
+                case "at":
+                    var point = new float[3];
+                    for (var i = 0; i < 3; i++)
+                        if (words.Length <= 2 + i || !float.TryParse(words[2 + i], NumberStyles.Float, CultureInfo.InvariantCulture, out point[i]))
+                            return "Give photo camera at x y z [heading] [pitch] [distance] [focal mm] as numbers.";
+                    var at = new Vector3(point[0], point[1], point[2]);
+                    if (Vector3.Distance(at, _eye.position) > PhotoCamera.Reach) return "That point is beyond the photo camera's reach of the player.";
+                    return Frame(at, words, 5, "that point");
+                default:
+                    return "Use photo camera, camera eye, camera held or camera at x y z, each with [heading] [pitch] [distance] [focal mm].";
+            }
+        }
+
+        private string Frame(Vector3 subject, string[] words, int first, string what)
+        {
+            var numbers = new float[] { 270f, 10f, 0.6f, float.NaN };
+            for (var i = first; i < words.Length && i - first < numbers.Length; i++)
+                if (!float.TryParse(words[i], NumberStyles.Float, CultureInfo.InvariantCulture, out numbers[i - first]))
+                    return "Give the heading, pitch, distance and focal length as numbers.";
+            var view = _eye.forward;
+            var yaw = Mathf.Atan2(view.x, view.z) * Mathf.Rad2Deg + numbers[0];
+            var look = Quaternion.Euler(Mathf.Clamp(numbers[1], -89f, 89f), yaw, 0) * Vector3.forward;
+            var distance = Mathf.Clamp(numbers[2], 0.1f, PhotoCamera.Reach);
+            _rig.Place(subject - look * distance, look);
+            if (!float.IsNaN(numbers[3])) Settings.Focal = Mathf.Clamp(numbers[3], PhotoLens.MinFocal, PhotoLens.MaxFocal);
+            Screen?.Repaint();
+            return string.Format(CultureInfo.InvariantCulture, "Framing {0} from {1:0.00} m.", what, distance);
         }
 
         private static string Status()

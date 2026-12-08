@@ -15,12 +15,17 @@ namespace Modstoke.Loader
     internal sealed class PhotoScreen : SettingsScreen
     {
         private const float KeyDelay = 0.25f;
-        private readonly PhotoSession _session;
+        // Built once and kept between visits, hidden when photo mode closes: building it took 3-6 ms of each opening.
+        private static PhotoScreen _kept;
+        private PhotoSession _session;
+        private (bool Online, string World, bool Sheltered, int Grain) _shape;
         private KeyCode _key = KeyCode.None;
         private float _openedAt;
-        private bool _hidden, _busy, _leaving;
+        private bool _hidden, _busy, _leaving, _reshape;
 
-        private PhotoScreen(PhotoSession session) : base(0) => _session = session;
+        private PhotoScreen() : base(0) { }
+
+        internal override bool Kept => true;
 
         /// <summary>
         /// Sets photo mode up and shows its panel; false, with the reason on the pause screen, when it could not.
@@ -28,31 +33,75 @@ namespace Modstoke.Loader
         /// </summary>
         internal static bool Open(bool fromWorld)
         {
-            var session = PhotoSession.Begin(fromWorld, out var reason);
+            // Named parts for captures: opening once held its frame for 213 ms.
+            PhotoSession session;
+            string reason;
+            using (Timings.MeasureCapture("Photo.Open.Session")) session = PhotoSession.Begin(fromWorld, out reason);
             if (session == null)
             {
                 PauseScreen.Notice(reason);
                 MenuSound.Play(MenuCue.Back);
                 return false;
             }
-            var screen = new PhotoScreen(session);
+            var screen = _kept ??= new PhotoScreen();
+            screen.Bind(session);
             session.Screen = screen;
             try
             {
-                FrontEnd.Push(screen);
+                using (Timings.MeasureCapture("Photo.Open.Screen")) FrontEnd.Push(screen);
                 return true;
             }
             catch (Exception error)
             {
-                if (screen.Root != null && screen.Root) UnityEngine.Object.Destroy(screen.Root.gameObject);
+                Release();
                 session.Fail(error);
                 return false;
             }
         }
 
+        /// <summary>
+        /// Builds the panel ahead, under the first world's loading screen, on a visit that never opens: its first opening
+        /// built it and took 30-34 ms.
+        /// </summary>
+        internal static void Prepare(PhotoSession standIn)
+        {
+            var screen = _kept ??= new PhotoScreen();
+            screen._session = standIn;
+            FrontEnd.Prepare(screen);
+        }
+
+        /// <summary>Lets the kept panel go, with the front end or after a fault.</summary>
+        internal static void Release()
+        {
+            var screen = _kept;
+            _kept = null;
+            if (screen?.Root != null && screen.Root) UnityEngine.Object.Destroy(screen.Root.gameObject);
+        }
+
+        // A new visit: the rows read it from now on, and the heading and a tab it shapes differently are made again when
+        // it shows.
+        private void Bind(PhotoSession session)
+        {
+            _session = session;
+            _hidden = _busy = _leaving = false;
+            var shape = PhotoCatalog.Shape(session);
+            _reshape = shape.Online != _shape.Online || TabIds[TabIndex] switch
+            {
+                "world" => shape.World != _shape.World || shape.Sheltered != _shape.Sheltered,
+                "look" => shape.Grain != _shape.Grain,
+                _ => false
+            };
+        }
+
         protected override SettingsLayout Layout => SettingsLayout.Docked;
         protected override IReadOnlyList<string> TabIds => PhotoCatalog.TabIds;
-        protected override OptionTab BuildTab(string id) => PhotoCatalog.Tab(id, _session);
+
+        protected override OptionTab BuildTab(string id)
+        {
+            _shape = PhotoCatalog.Shape(_session);
+            _reshape = false;
+            return PhotoCatalog.Tab(id, () => _session);
+        }
         // Online is all the heading has room for; the overlay's hint says the world keeps going.
         protected override string Heading => _session.Online ? Text["photo.title"] + "  ·  " + Text["photo.onlineShort"] : Text["photo.title"];
         protected override string TabName(string id) => Text["photo.tab." + id];
@@ -99,6 +148,15 @@ namespace Modstoke.Loader
 
         internal override void Opened()
         {
+            // Kept from the last visit, the panel shows this one's values, and its heading and rows again where this
+            // visit shapes them otherwise.
+            if (_reshape)
+            {
+                Rebuild();
+                Retext();
+            }
+            else Refresh();
+            RefreshPrimary();
             base.Opened();
             _openedAt = Time.unscaledTime;
             // Built again at a new screen size, the panel stays hidden if it was.
@@ -140,10 +198,12 @@ namespace Modstoke.Loader
             base.Tick();
             if (_session.Ended)
             {
-                // Ended from elsewhere (the pause closing, a fault): back to the pause screen.
+                // Ended from elsewhere (the pause closing, a fault): back to the pause screen, or to play for a visit
+                // from the world, which has none under it.
                 if (_leaving) return;
                 _leaving = true;
-                FrontEnd.Pop(true);
+                if (_session.FromWorld) Resume();
+                else FrontEnd.Pop(true);
                 return;
             }
             if (_key != KeyCode.None && Time.unscaledTime - _openedAt > KeyDelay && UnityEngine.Input.GetKeyDown(_key))
@@ -167,9 +227,15 @@ namespace Modstoke.Loader
             _leaving = true;
             var fromWorld = _session.FromWorld;
             _session.EndNow("closed by the player");
-            MenuSound.Play(MenuCue.Back);
-            if (fromWorld) PauseHost.Resume();
+            using (Timings.MeasureCapture("Photo.Close.Sound")) MenuSound.Play(MenuCue.Back);
+            if (fromWorld) Resume();
             else FrontEnd.Pop(true);
+        }
+
+        // The game's own pause menu closing, named apart in captures from photo mode's own work.
+        private static void Resume()
+        {
+            using (Timings.MeasureCapture("Photo.Resume")) PauseHost.Resume();
         }
 
         // One photo at a time: while one develops the button already says so, and a press is simply refused.

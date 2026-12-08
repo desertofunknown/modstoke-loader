@@ -122,7 +122,8 @@ public static partial class CompanionJobs
     {
         if (_thread == 0 || Environment.CurrentManagedThreadId != _thread
             || State.Status != CompanionHookStatus.Installed) return false;
-        try { return BoltNetwork.isRunning && BoltNetwork.isServer; }
+        // Any authority: a server, or single player, which runs without Bolt and keys companions by component.
+        try { return Gameplay.GameplayAuthority.IsAuthority; }
         catch (Exception error) { Report(error); return false; }
     }
 

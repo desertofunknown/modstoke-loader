@@ -22,6 +22,8 @@ namespace Modstoke.Sons
         private const int GameCallFrames = 2;
         private static int _pressFrame = -1;
         private static bool _interactUnreadable;
+        private static InputAction _interact;
+        private static IntPtr _interactMapping;
 
         // The game hands each press of its InteractWithItem (the left button, or the left trigger on a pad, as the player
         // binds it) to every group through a per-group call, and the bindings answer that call. A pad's trigger was seen
@@ -33,8 +35,10 @@ namespace Modstoke.Sons
             var frame = Time.frameCount;
             try
             {
-                if (global::Sons.Input.InputSystem.InputMapping is { } mapping && mapping.Inventory.InteractWithItem is { } action
-                    && action.WasPressedThisFrame())
+                // Only the open inventory has groups to press. Each read allocates on the game's heap, and an allocation
+                // there can run the game's 3 ms collection step in this tick.
+                if (TryGetCurrentInventory(out var inventory, out _) && inventory._currentView == PlayerInventory.PlayerViews.Inventory
+                    && InteractAction() is { } action && action.WasPressedThisFrame())
                 {
                     _pressFrame = frame;
                     var live = 0;
@@ -57,6 +61,19 @@ namespace Modstoke.Sons
             if (handed > 0)
                 RuntimeEntryPoint.LogSource?.LogInfo("Inventory interact press reached no bound item through the game's call; "
                     + "handed it to " + handed + ".");
+        }
+
+        // The action lasts as long as its mapping; the group the game hands it back in is a new box each time.
+        private static InputAction InteractAction()
+        {
+            var mapping = global::Sons.Input.InputSystem.InputMapping;
+            if (mapping == null) return null;
+            if (mapping.Pointer != _interactMapping || _interact == null)
+            {
+                _interact = mapping.Inventory.InteractWithItem;
+                _interactMapping = mapping.Pointer;
+            }
+            return _interact;
         }
 
         /// <summary>Replaces primary input for one caller-owned inventory group on the Unity lifecycle thread.</summary>
@@ -208,7 +225,7 @@ namespace Modstoke.Sons
             return Live(owner) && owner.Pointer == _inventory.Pointer
                 && (_group.transform.IsChildOf(_inventory.transform)
                     || Inventory.MatContainer(_inventory) is { } mat && _group.transform.IsChildOf(mat)
-                    || Inventory.GearRoot(_inventory) is { } gear && _group.transform.IsChildOf(gear))
+                    || Inventory.OnModPage(_inventory, _group.transform))
                 && Live(definition) && definition.Pointer == _definition.Pointer
                 && cache is not null && !cache.WasCollected
                 && cache.TryGetValue(ItemId, out var published) && Live(published)

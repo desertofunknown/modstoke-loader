@@ -5,6 +5,7 @@ using System;
 using System.Collections.Generic;
 using System.Globalization;
 using System.Linq;
+using System.Text.RegularExpressions;
 using System.Threading.Tasks;
 using Modstoke.Localization;
 using Modstoke.Sons;
@@ -67,6 +68,7 @@ namespace Modstoke.Loader
         private TextMeshProUGUI _saveTitle, _saveLine, _saveWhen, _newTitle, _newHint, _modeAbout, _continueLabel, _deleteLabel, _earlierLabel;
         private RectTransform _savePane, _newPane, _scrollThumb, _holdFill;
         private RawImage _bigThumbnail;
+        private float _lineTop;
         private Focusable _delete;
         // Row 0 is the new game; saves follow.
         private int _top, _selected, _lastClickSlot = -1;
@@ -160,11 +162,14 @@ namespace Modstoke.Loader
             _bigThumbnail.raycastTarget = false;
             var y = U(22) + height + U(16);
             _saveTitle = MenuKit.Text(_savePane, "Title", "", U(28), true, MenuKit.Ink, TextAlignmentOptions.MidlineLeft, true);
-            _saveTitle.rectTransform.Strip(y, U(40), 0, 0);
+            // Tall enough for the fallback font's line: the "·" in "Custom · Day 0" comes from it, and a line too tall
+            // for its box was cut off at that point as if it ran too long.
+            _saveTitle.rectTransform.Strip(y - U(6), U(52), 0, 0);
             _saveLine = MenuKit.Text(_savePane, "Line", "", U(16), false, MenuKit.Soft);
-            _saveLine.rectTransform.Strip(y + U(42), U(24), 0, 0);
+            _lineTop = y + U(42);
+            _saveLine.rectTransform.Strip(_lineTop, U(24), 0, 0);
             _saveWhen = MenuKit.Text(_savePane, "When", "", U(15), false, MenuKit.Muted);
-            _saveWhen.rectTransform.Strip(y + U(66), U(22), 0, 0);
+            _saveWhen.rectTransform.Strip(_lineTop + U(24), U(22), 0, 0);
 
             var earlier = MenuKit.Box(_savePane, "Earlier").Place(0, 0, 1, 0, 0, U(132), 0, -U(172));
             _earlierLabel = MenuKit.Text(earlier, "Label", "", U(14), true, MenuKit.Muted, TextAlignmentOptions.Center);
@@ -247,6 +252,8 @@ namespace Modstoke.Loader
             if (!_listed) ListSaves();
             FocusSelectedRow();
         }
+
+        internal override string SpokenTitle => _section.text + ", " + _title.text;
 
         internal override void Closed()
         {
@@ -407,8 +414,8 @@ namespace Modstoke.Loader
                     save.Unreadable = true;
                     return;
                 }
-                save.Name = (data.GameName ?? "").Trim();
                 save.Mode = data.GameType ?? "";
+                save.Name = ChosenName(data.GameName, save.Mode);
                 save.GameId = data.GameId ?? "";
                 save.Days = data.GameDays;
                 save.Hours = data.GameHours;
@@ -724,7 +731,9 @@ namespace Modstoke.Loader
                 // is elsewhere.
                 view.Highlight.enabled = _top + i == _selected && !focused;
                 view.Title.color = view.Plus.color = focused ? MenuKit.OnPlate : MenuKit.Ink;
-                view.Detail.color = focused ? MenuKit.OnPlateMuted : MenuKit.Muted;
+                view.Detail.color = focused ? MenuKit.OnPlateSoft : MenuKit.Muted;
+                MenuKit.PlateFace(view.Title, focused);
+                MenuKit.PlateFace(view.Detail, focused);
             }
             _rowMark.Follow();
         }
@@ -740,8 +749,10 @@ namespace Modstoke.Loader
             _bigThumbnail.texture = texture;
             _bigThumbnail.color = texture != null ? Color.white : MenuKit.Cell;
             _saveTitle.text = TitleOf(save);
-            _saveLine.text = Flagged(save, save.Read ? ModeAndDay(save) : "");
+            // Mode and day stand under a save's own name; a save known by them already has them as its title.
+            _saveLine.text = Flagged(save, save.Read && save.Name.Length > 0 ? ModeAndDay(save) : "");
             _saveWhen.text = WhenOf(save);
+            _saveWhen.rectTransform.Strip(_lineTop + (_saveLine.text.Length > 0 ? U(24) : 0), U(22), 0, 0);
             PaintDelete();
         }
 
@@ -753,6 +764,19 @@ namespace Modstoke.Loader
             _deleteLabel.text = Text["games.deleteHold"].ToUpper(Languages.CultureOf(Languages.Current));
             _deleteLabel.color = holding ? MenuKit.Red : ReferenceEquals(Focused, _delete) ? MenuKit.Ink : MenuKit.Muted;
         }
+
+        /// <summary>
+        /// A save's name when someone chose it, such as the name a game was hosted under; empty for the name the game
+        /// makes up itself ("HardSurvival 9 Days 17:07:12"), so such a save is titled by mode and day like the rest.
+        /// </summary>
+        internal static string ChosenName(string name, string mode)
+        {
+            name = (name ?? "").Trim();
+            if (mode.Length == 0 || !name.StartsWith(mode + " ", StringComparison.Ordinal)) return name;
+            return MadeUpName.IsMatch(name.Substring(mode.Length + 1)) ? "" : name;
+        }
+
+        private static readonly Regex MadeUpName = new(@"^\d+ Days \d{1,2}:\d{2}:\d{2}$", RegexOptions.CultureInvariant);
 
         // A hosted game carries the name it was hosted under; other saves are known by mode and day.
         private static string TitleOf(Save save)

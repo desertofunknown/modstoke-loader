@@ -182,7 +182,7 @@ namespace Modstoke.Sons
         }
 
         /// <summary>
-        /// Spawns a native pickup at an explicit world pose, offline or on the host only.
+        /// Spawns a native pickup at an explicit world pose, offline, on the host or on a dedicated server.
         /// It does not debit inventory or authorize a remote request. The game owns pickup
         /// pooling/network lifetime. A non-null result is not proof of delivery to other peers.
         /// No loop, placement search, global scan or automatic retry is performed.
@@ -208,11 +208,13 @@ namespace Modstoke.Sons
             _executingMutation = true;
             try
             {
-                if (!GameBuild.IsRecognized || !GameRuntime.IsGameScene
+                // On a server SpawnItemPickup with autoAttach is the game's own drop route: the pickup is a Bolt
+                // entity every client is sent.
+                if (!GameBuild.SupportsServerCore || !GameRuntime.IsGameScene
                     || BoltNetwork.isRunning && !BoltNetwork.isServer
                     || !BoltNetwork.isRunning && !LocalPlayer.IsInWorld)
                 {
-                    result = result.WithDetail("Native pickup spawning requires a recognized offline world or running host; remote clients are not authorized by this API.");
+                    result = result.WithDetail("Native pickup spawning requires a recognized offline world, host or dedicated server; remote clients are not authorized by this API.");
                     return false;
                 }
                 var pools = PoolManager.Pools;
@@ -256,6 +258,20 @@ namespace Modstoke.Sons
             finally
             {
                 _executingMutation = false;
+            }
+        }
+
+        // The pickup factory takes two Nullable<Vector3>, whose storage the interop runtime binds to this process's
+        // GameAssembly on first use: bound at start, not in the frame of the first spawn.
+        private static void BindSpawnStorage()
+        {
+            try
+            {
+                _ = new Il2CppSystem.Nullable<Vector3>();
+            }
+            catch (Exception error)
+            {
+                RuntimeEntryPoint.LogSource?.LogWarning("Native pickups cannot be spawned in this process: " + error.Message);
             }
         }
 

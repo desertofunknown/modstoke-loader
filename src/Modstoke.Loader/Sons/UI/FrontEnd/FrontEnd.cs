@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Linq;
 using Modstoke.Localization;
 using Sons.Gui;
 using Sons.Save;
@@ -41,8 +42,10 @@ namespace Modstoke.Loader
         private static readonly List<PromptView> PromptViews = new();
         private static GameObject _root;
         private static RectTransform _rect, _prompts;
+        // What the prompt bar was built for: its prompts, its place and the language.
+        private static string _promptBar;
         private static int _width, _height, _stackLayout;
-        private static bool _failed, _pad, _retext, _subscribed, _promptsDirty, _shown, _hostWanted;
+        private static bool _failed, _pad, _retext, _subscribed, _promptsDirty, _shown, _hostWanted, _overPauseAlone;
         private static long _nextSettingRead;
         private static bool _classic, _plainFonts;
         private static float _asideUntil, _hostWantedAt, _overPauseAt, _fontWaitStart = -1;
@@ -95,13 +98,31 @@ namespace Modstoke.Loader
             // A full screen arrives once the one it replaces has faded, so the two are never seen through each other;
             // a dialog comes straight in over the screen it belongs to.
             var replacing = Stack.Count > 0 && !screen.Overlay && _shown;
-            screen.Create(canvas);
+            using (Timings.MeasureCapture("Sons.FrontEnd.Push.Build"))
+            {
+                if (screen.Kept && screen.CanShowAgain) screen.Root.SetAsLastSibling();
+                else
+                {
+                    if (screen.Root != null && screen.Root) Object.Destroy(screen.Root.gameObject);
+                    screen.Create(canvas);
+                }
+            }
             Stack.Add(screen);
             ApplyVisibility(true);
-            screen.Opened();
+            using (Timings.MeasureCapture("Sons.FrontEnd.Push.Opened")) screen.Opened();
             screen.Appear(replacing ? Fading.Seconds : 0f);
+            Narration.Arrived(screen);
             FrontInput.Pause();
             _promptsDirty = true;
+        }
+
+        /// <summary>Builds a kept screen ahead, hidden, so that its first opening only shows it.</summary>
+        internal static void Prepare(FrontScreen screen)
+        {
+            if (_failed || !Enabled || screen.CanShowAgain) return;
+            if (screen.Root != null && screen.Root) Object.Destroy(screen.Root.gameObject);
+            screen.Create(Canvas());
+            screen.Stow();
         }
 
         /// <summary>Closes the top screen; <paramref name="quiet"/> when the caller has played a sound of its own.</summary>
@@ -117,6 +138,7 @@ namespace Modstoke.Loader
             top.DeviceChanged();
             // Under a dialog the screen never left, so it does not arrive again.
             if (!overlay) top.Appear(Fading.Seconds);
+            Narration.Arrived(top);
             FrontInput.Pause(0.15f);
             _promptsDirty = true;
         }
@@ -132,6 +154,7 @@ namespace Modstoke.Loader
 
         private static void ReadScale()
         {
+            Access.Read();
             var text = RuntimePreferences.ReadText("menuScale", "1");
             _scale = float.TryParse(text, System.Globalization.NumberStyles.Float, System.Globalization.CultureInfo.InvariantCulture, out var value)
                 ? Mathf.Clamp(value, 0.8f, 1.3f)
@@ -219,9 +242,14 @@ namespace Modstoke.Loader
         /// do, in the same frame, so the pause screen itself is never seen. A request the pause menu never picks up
         /// lapses after a second.
         /// </summary>
-        internal static void OverPause(Action open)
+        /// <param name="alone">
+        /// The screen stands on the paused world with no pause screen under it, for one whose every way out returns to
+        /// play, as photo mode from the world does; building the pause screen for it took 5 ms of that frame.
+        /// </param>
+        internal static void OverPause(Action open, bool alone = false)
         {
             _overPause = open;
+            _overPauseAlone = alone;
             _overPauseAt = Time.unscaledTime;
         }
 
@@ -251,16 +279,11 @@ namespace Modstoke.Loader
         {
             if (_failed || !Enabled) return false;
             if (_place == Place.None)
-            {
-                OverPause(() =>
+                return OverPauseMenu(_ =>
                 {
                     MenuSound.Play(MenuCue.Forward);
                     Push(new ModsScreen(fromWorld: true));
                 });
-                if (PauseHost.TryOpen()) return true;
-                _overPause = null;
-                return false;
-            }
             if (!_shown || Stack.Count == 0 || _place != Place.Title && _place != Place.Pause) return false;
             var top = Stack[Stack.Count - 1];
             // Photo mode keeps the screen to itself and a question waits for its answer; the key does nothing there.
@@ -276,6 +299,45 @@ namespace Modstoke.Loader
             return true;
         }
 
+        /// <summary>
+        /// Opens screens over the pause menu: at once while it shows, or from the world by bringing it up as its key would,
+        /// as the Mods key does. <paramref name="open"/> is told which, for a screen whose Back returns to play. False where
+        /// the pause menu can't take a screen now, as in a cutscene, a seat or photo mode.
+        /// </summary>
+        /// <param name="alone">From the world, the screen stands on the paused world with no pause screen under it (see
+        /// <see cref="OverPause"/>).</param>
+        internal static bool OverPauseMenu(Action<bool> open, bool alone = false)
+        {
+            if (_failed || !Enabled) return false;
+            if (_place == Place.None)
+            {
+                OverPause(() => open(true), alone);
+                if (PauseHost.TryOpen()) return true;
+                _overPause = null;
+                return false;
+            }
+            if (_place != Place.Pause || !_shown || Stack.Count == 0) return false;
+            var top = Stack[Stack.Count - 1];
+            if (top is PhotoScreen || top.Overlay) return false;
+            open(false);
+            return true;
+        }
+
+        /// <summary>The screen on top while these menus show, or null.</summary>
+        internal static FrontScreen Top => _shown && Stack.Count > 0 ? Stack[Stack.Count - 1] : null;
+
+        /// <summary>The open screen of a kind, or null; for a screen that its own key closes again.</summary>
+        internal static T Showing<T>() where T : FrontScreen => _shown ? Stack.Find(screen => screen is T) as T : null;
+
+        /// <summary>Closes a screen and every screen opened over it, back to the one it was opened from.</summary>
+        internal static void Close(FrontScreen screen)
+        {
+            var index = Stack.IndexOf(screen);
+            if (index < 1) return;
+            for (var i = Stack.Count - 1; i > index; i--) Remove(i);
+            Pop(true);
+        }
+
         // Back to play for a Mods screen opened from the world, otherwise to the screen it was opened over.
         private static void CloseMods(int index)
         {
@@ -287,6 +349,13 @@ namespace Modstoke.Loader
             }
             for (var i = Stack.Count - 1; i > index; i--) Remove(i);
             Pop();
+        }
+
+        /// <summary>The game showed its choices after a final death; Modstoke's game-over screen takes their place.</summary>
+        internal static void GameOverAvailable(global::Sons.Gui.DeadScreen.DeadScreenMenu menu)
+        {
+            if (GameBuild.IsDedicatedServer || _failed || !Enabled) return;
+            GameOverHost.Adopt(menu);
         }
 
         /// <summary>The game's pause menu was created; its button bar is made invisible before it is ever opened.</summary>
@@ -322,12 +391,19 @@ namespace Modstoke.Loader
             if (GameBuild.IsDedicatedServer || _failed) return;
             try
             {
+                // Named parts for captures: the front end once took 3.1 ms in play with no screen open.
+                var part = Timings.MeasureCapture("Sons.FrontEnd.Moving");
                 Moving.TickAll();
                 WorldBlur.Want(false);
+                part.Dispose(); part = Timings.MeasureCapture("Sons.FrontEnd.Keys");
                 // Before the menus run, so the key that closes photo mode does not open it again in the same frame.
-                PhotoGate.PollHotkey();
+                using (Timings.MeasureCapture("Sons.FrontEnd.Keys.Photo")) PhotoGate.PollHotkey();
+                using (Timings.MeasureCapture("Sons.FrontEnd.Keys.Hub")) SurvivorHub.PollKey();
+                part.Dispose(); part = Timings.MeasureCapture("Sons.FrontEnd.Run");
                 Run();
+                part.Dispose(); part = Timings.MeasureCapture("Sons.FrontEnd.Blur");
                 WorldBlur.Tick();
+                part.Dispose();
             }
             catch (Exception error)
             {
@@ -337,10 +413,12 @@ namespace Modstoke.Loader
                 Shutdown();
             }
             // A photo still developing finishes and is filed after photo mode closes.
+            var photo = Timings.MeasureCapture("Sons.FrontEnd.Photo");
             PhotoSession.TickCapture();
             try
             {
                 PhotoLibrary.Tick();
+                photo.Dispose();
             }
             catch (Exception error)
             {
@@ -350,7 +428,9 @@ namespace Modstoke.Loader
 
         private static void Run()
         {
+            var bind = Timings.MeasureCapture("Sons.FrontEnd.Run.Bind");
             var title = GameMenus.Bind();
+            bind.Dispose();
             if (!Enabled)
             {
                 if (Stack.Count > 0 || _shown) Shutdown();
@@ -362,12 +442,19 @@ namespace Modstoke.Loader
                 _subscribed = true;
                 Languages.Changed += () => _retext = true;
             }
+            var measure = Timings.MeasureCapture("Sons.FrontEnd.Run.Measure");
             Measure();
             _fontsSettled = FontsSettled();
+            measure.Dispose();
+            var dialogs = Timings.MeasureCapture("Sons.FrontEnd.Run.Dialogs");
             // Before the screens, which stand still under a dialog this frame rather than take its input.
             SystemDialogs.Tick(_fontsSettled);
+            dialogs.Dispose();
             // A lobby can open while the title scene is still loaded underneath, and comes first.
-            var place = LobbyHost.Open ? Place.Lobby : title ? Place.Title : PauseHost.Open ? Place.Pause : Place.None;
+            var placing = Timings.MeasureCapture("Sons.FrontEnd.Run.Place");
+            var place = LobbyHost.Open ? Place.Lobby : title ? Place.Title : PauseHost.Open ? Place.Pause
+                : GameOverHost.Open ? Place.GameOver : Place.None;
+            placing.Dispose();
             if (place != _place)
             {
                 // Each place has its own screens; leaving it closes them. The game's own lobby and pause bar stay
@@ -375,6 +462,7 @@ namespace Modstoke.Loader
                 if (Stack.Count > 0) Clear();
                 if (_place == Place.Pause) PauseHost.HoldEscape(false);
                 _place = place;
+                _placeFrame = Time.frameCount;
                 _asideUntil = 0;
             }
             if (place == Place.Title && _quitAtTitle)
@@ -385,24 +473,44 @@ namespace Modstoke.Loader
             switch (place)
             {
                 case Place.Title:
-                    RunTitle();
+                    using (Timings.MeasureCapture("Sons.FrontEnd.Run.Title")) RunTitle();
                     break;
                 case Place.None:
-                    Show(false);
+                    using (Timings.MeasureCapture("Sons.FrontEnd.Run.Hide")) Show(false);
+                    // Under the game's own loading scene too: a load can come without Modstoke's screen over it.
+                    if (LoadingScreen.Covering || Modstoke.Sons.GameRuntime.IsLoadingScene)
+                    {
+                        if (!_pauseWarmed) WarmPause();
+                        else if (MenuKit.FontsReady)
+                            using (Timings.MeasureCapture("Sons.FrontEnd.Warm.Pages")) Pages.Warm();
+                    }
                     break;
                 default:
-                    RunElsewhere(place);
+                    using (Timings.MeasureCapture(place == Place.Pause ? "Sons.FrontEnd.Run.Pause"
+                        : place == Place.GameOver ? "Sons.FrontEnd.Run.GameOver" : "Sons.FrontEnd.Run.Lobby"))
+                        RunElsewhere(place);
                     break;
             }
             // Photo mode lives only while its screen is on top of the pause menu and no game dialog is up.
-            PhotoSession.Watch(place == Place.Pause && Stack.Count > 0 && Stack[Stack.Count - 1] is PhotoScreen && !ModalOpen());
-            PaintBusy();
+            using (Timings.MeasureCapture("Sons.FrontEnd.Run.Photo"))
+                PhotoSession.Watch(place == Place.Pause && Stack.Count > 0 && Stack[Stack.Count - 1] is PhotoScreen && !ModalOpen());
+            using (Timings.MeasureCapture("Sons.FrontEnd.Run.Busy")) PaintBusy();
         }
 
-        private enum Place { None, Title, Lobby, Pause }
+        private enum Place { None, Title, Lobby, Pause, GameOver }
 
         private static Place _place;
-        private static bool _quitAtTitle, _fontsSettled, _hungShown;
+        private static int _placeFrame;
+        private static bool _quitAtTitle, _fontsSettled, _hungShown, _pauseWarmed;
+
+        // Under the first world's loading screen: the pause screen and a mod's page over it, which the first pause of a
+        // run compiled in its frame (19 to 23 ms when a page opened itself from the world).
+        private static void WarmPause()
+        {
+            _pauseWarmed = true;
+            using (Timings.MeasureCapture("Sons.FrontEnd.Warm"))
+                Modstoke.Sons.Warmup.Prepare(typeof(PauseScreen), typeof(PageScreen), typeof(SettingsScreen), typeof(ItemRow), typeof(OptionRow));
+        }
 
         // Screens are not built in Unity's plain font while the game's own is a moment away. If it never comes they
         // are built anyway, and built again in the game's font once it does.
@@ -440,8 +548,10 @@ namespace Modstoke.Loader
         // Away from the title, the layer shows for the lobby and while the game is paused.
         private static void RunElsewhere(Place place)
         {
-            // Over the pause screen, Escape steps back to it, or answers a dialog, rather than closing the game's whole menu.
-            if (place == Place.Pause) PauseHost.HoldEscape(Stack.Count > 1 || SystemDialogs.Holding);
+            // Over the pause screen, Escape steps back to it, or answers a dialog, rather than closing the game's whole menu;
+            // a screen standing alone on the paused world takes it too.
+            if (place == Place.Pause) PauseHost.HoldEscape(Stack.Count > 1 || Stack.Count == 1 && Stack[0] is not PauseScreen
+                || SystemDialogs.Holding);
             if (UnderLoadingScreen()) return;
             if (SystemDialogs.GameStyleOpen || Time.unscaledTime < _asideUntil)
             {
@@ -452,24 +562,29 @@ namespace Modstoke.Loader
             if (!ReadyToBuild()) return;
             Canvas();
             if (Stack.Count > 0 && _stackLayout != LayoutVersion) Rebuild();
-            if (Stack.Count == 0) Push(place == Place.Lobby ? new LobbyScreen() : new PauseScreen());
-            if (_overPause != null && place == Place.Pause)
+            var fresh = _overPause != null && place == Place.Pause && Time.unscaledTime - _overPauseAt < 1f;
+            var under = fresh && _overPauseAlone ? 0 : 1;
+            if (Stack.Count == 0 && under == 1)
+                Push(place == Place.Lobby ? new LobbyScreen() : place == Place.GameOver ? new GameOverScreen() : new PauseScreen());
+            // A screen alone on the paused world opens the frame after the game's pause menu came up, which took up to
+            // 10 ms of the frame it came up in; that one frame shows the paused world alone.
+            if (_overPause != null && place == Place.Pause && !(under == 0 && Time.frameCount == _placeFrame))
             {
                 var open = _overPause;
-                var fresh = Time.unscaledTime - _overPauseAt < 1f;
                 _overPause = null;
-                if (fresh && Stack.Count == 1)
+                if (fresh && Stack.Count == under)
                 {
-                    open();
+                    using (Timings.MeasureCapture("Sons.FrontEnd.Run.Open")) open();
                     // From this first frame Escape steps back on the new screen, not out of the game's whole menu.
-                    if (Stack.Count > 1) PauseHost.HoldEscape(true);
+                    if (Stack.Count > under) PauseHost.HoldEscape(true);
                 }
             }
             if (place == Place.Lobby) LobbyHost.HideNative();
+            else if (place == Place.GameOver) GameOverHost.HideNative();
             else PauseHost.HideNative();
-            if (CoveredByModsMenu()) return;
-            Show(true);
-            Drive();
+            if (CoveredByModsMenu() || Stack.Count == 0) return;
+            using (Timings.MeasureCapture("Sons.FrontEnd.Run.Show")) Show(true);
+            using (Timings.MeasureCapture("Sons.FrontEnd.Run.Drive")) Drive();
         }
 
         private static void RunTitle()
@@ -571,7 +686,11 @@ namespace Modstoke.Loader
             }
             FrontInput.Read();
             if (!PromptInput()) top.HandleInput();
-            if (Stack.Count > 0) Stack[Stack.Count - 1].Tick();
+            if (Stack.Count > 0)
+            {
+                Stack[Stack.Count - 1].Tick();
+                Narration.Tick(Stack[Stack.Count - 1]);
+            }
         }
 
         private static bool ModalOpen()
@@ -612,6 +731,7 @@ namespace Modstoke.Loader
             top.Root.gameObject.SetActive(true);
             // Focus goes back where the screen keeps it.
             top.Opened();
+            Narration.Rebuilt(top);
             ApplyVisibility();
             if (_prompts != null && _prompts) Object.Destroy(_prompts.gameObject);
             _prompts = null;
@@ -630,6 +750,7 @@ namespace Modstoke.Loader
             if (shown && Stack.Count > 0) Stack[Stack.Count - 1].Appear();
             if (_prompts != null && _prompts) _prompts.gameObject.SetActive(shown);
             if (shown) FrontInput.Pause();
+            else Narration.Silence();
         }
 
         private static void Remove(int index, bool animate = false)
@@ -638,7 +759,8 @@ namespace Modstoke.Loader
             Stack.RemoveAt(index);
             try { screen.Closed(); }
             catch (Exception error) { RuntimeEntryPoint.LogSource?.LogWarning("A menu screen did not close cleanly: " + error.Message); }
-            if (animate) screen.Leave(true);
+            if (screen.Kept) screen.Stow();
+            else if (animate) screen.Leave(true);
             else if (screen.Root != null && screen.Root) Object.Destroy(screen.Root.gameObject);
         }
 
@@ -669,6 +791,7 @@ namespace Modstoke.Loader
                 LobbyHost.Release();
                 PauseHost.HoldEscape(false);
                 PauseHost.Release();
+                GameOverHost.Release();
             }
             catch (Exception)
             {
@@ -680,9 +803,6 @@ namespace Modstoke.Loader
         private static void BuildPrompts(FrontScreen top)
         {
             _promptsDirty = false;
-            if (_prompts != null && _prompts) Object.Destroy(_prompts.gameObject);
-            PromptViews.Clear();
-            _hoverPrompt = null;
             // On the line the game's own choices sat on, and clear of its logo where the logo shows.
             float left = U(60), right = U(60), middle = U(52);
             if (GameMenus.TryBar(out _, out var barMiddle) && barMiddle > U(30) && barMiddle < U(150)) middle = barMiddle;
@@ -691,11 +811,26 @@ namespace Modstoke.Loader
                 if ((logoLeft + logoRight) / 2f > _width / 2f) right = Mathf.Max(right, _width - logoLeft + U(30));
                 else left = Mathf.Max(left, logoRight + U(30));
             }
+            // The same bar again, as for photo mode opened over and over, only takes the new screen's actions.
+            var specs = top.Prompts;
+            var bar = string.Join("\n", specs.Select(spec => spec.Label + "\t" + (_pad ? spec.Pad : spec.Key)))
+                + "\n" + left + " " + right + " " + middle + " " + LayoutVersion + " " + Languages.Current;
+            if (_prompts != null && _prompts && bar == _promptBar)
+            {
+                var shown = specs.Where(spec => (_pad ? spec.Pad : spec.Key) != null).ToList();
+                for (var i = 0; i < PromptViews.Count && i < shown.Count; i++) PromptViews[i].Spec = shown[i];
+                _prompts.gameObject.SetActive(_shown);
+                return;
+            }
+            _promptBar = bar;
+            if (_prompts != null && _prompts) Object.Destroy(_prompts.gameObject);
+            PromptViews.Clear();
+            _hoverPrompt = null;
             var bottom = middle - U(PromptHeight) / 2f;
             _prompts = MenuKit.Box(_rect, "Prompts").Place(0, 0, 1, 0, left, bottom, right, -(bottom + U(PromptHeight)));
             _prompts.gameObject.SetActive(_shown);
             float fromLeft = 0, fromRight = 0;
-            foreach (var spec in top.Prompts)
+            foreach (var spec in specs)
             {
                 var key = _pad ? spec.Pad : spec.Key;
                 // A prompt with no button on this device is not shown.

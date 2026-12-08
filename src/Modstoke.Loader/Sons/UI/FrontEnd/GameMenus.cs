@@ -262,6 +262,8 @@ namespace Modstoke.Loader
         /// </summary>
         internal static void NewGame(SaveGameType type, string mode)
         {
+            // A custom game's page starts its held Modstoke rules again; any other new game must not inherit them.
+            global::Modstoke.Sons.Gameplay.RuleValues.ForgetCreation();
             var single = type == SaveGameType.SinglePlayer;
             ApplyType(type);
             var newGame = Button(single ? "SinglePlayerTypeDialog" : "MultiPlayerTypeDialog", "NewGameButton");

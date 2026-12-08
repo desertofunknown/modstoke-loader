@@ -110,6 +110,13 @@ namespace Modstoke.Sons
         internal static bool AllowsVanilla => RuntimePreferences.ReadBoolean(AllowVanillaKey, false);
 
         /// <summary>
+        /// Whether this server turns away players without Modstoke: in a session, whether it holds their gameplay until
+        /// they are admitted; before one, whether its content will.
+        /// </summary>
+        internal static bool RefusesVanilla => ClientEnrollment.GameplayGateSelected
+            || !BoltNetwork.isRunning && HasContent && !AllowsVanilla;
+
+        /// <summary>
         /// Whether every player in this session is known to have this process's content: the check runs, and the
         /// server refuses clients that don't take part, vanilla ones included. False outside a session. Fixed once
         /// known for the session.

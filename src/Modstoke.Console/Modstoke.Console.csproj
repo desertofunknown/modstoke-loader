@@ -20,5 +20,7 @@
   <ItemGroup>
     <!-- Console origins are assigned only by the Loader's own views. -->
     <InternalsVisibleTo Include="Modstoke.Loader" />
+    <!-- The Preloader's log file and native console write through the shared log writer. -->
+    <InternalsVisibleTo Include="Modstoke.Preloader" />
   </ItemGroup>
 </Project>

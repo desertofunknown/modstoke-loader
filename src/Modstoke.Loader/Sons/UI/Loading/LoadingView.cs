@@ -536,11 +536,12 @@ namespace Modstoke.Loader
         // The controls row at the right margin, or moved right by shift.
         private void PlaceRow(float shift) => _row.anchoredPosition = new Vector2(-U(Side) + shift, U(RowMiddle) - U(TagHeight) * 0.75f);
 
-        // The picture grows 6 % over 24 s around its focal point, kept inside the picture at every step.
+        // The picture grows 6 % over 24 s around its focal point, kept inside the picture at every step; with reduce
+        // motion on it holds still.
         private void PushIn(float t)
         {
             if (_picture?.Texture == null) return;
-            var scale = 1f + Push * Mathf.Clamp01(t / PushSeconds);
+            var scale = Moving.Reduced ? 1f : 1f + Push * Mathf.Clamp01(t / PushSeconds);
             if (Mathf.Abs(scale - _lastPush) < 0.00002f) return;
             _lastPush = scale;
             var w = _fit.x / scale;
@@ -551,7 +552,7 @@ namespace Modstoke.Loader
             _art.uvRect = _picture.TopDown ? new Rect(x, y + h, w, -h) : new Rect(x, 1 - y - h, w, h);
         }
 
-        // The fill follows the bar; a soft sheen crosses the filled part every 2.6 s, clipped to it.
+        // The fill follows the bar; a soft sheen crosses the filled part every 2.6 s, clipped to it, unless motion is reduced.
         private void PaintBar(float now, float shown)
         {
             if (Mathf.Abs(shown - _lastFill) >= 0.0005f)
@@ -559,6 +560,8 @@ namespace Modstoke.Loader
                 _lastFill = shown;
                 _fill.anchorMax = new Vector2(shown, 1);
             }
+            if (_sheen.gameObject.activeSelf == Moving.Reduced) _sheen.gameObject.SetActive(!Moving.Reduced);
+            if (Moving.Reduced) return;
             var filled = _trackWidth * shown;
             var band = Mathf.Max(filled * 0.16f, U(60));
             var p = now % SheenSeconds / SheenSeconds;

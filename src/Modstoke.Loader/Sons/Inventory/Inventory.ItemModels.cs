@@ -36,9 +36,10 @@ namespace Modstoke.Sons
         {
             if (_ownerThreadId == 0 || Environment.CurrentManagedThreadId != _ownerThreadId) return;
             // The gear page also carries layouts mods build themselves, so it follows the inventory either way.
-            TickGearPage();
-            TickPrimaryActions();
+            using (Timings.MeasureCapture("Inventory.GearPage")) TickGearPage();
+            using (Timings.MeasureCapture("Inventory.PrimaryActions")) TickPrimaryActions();
             if (MatModels.Count == 0) return;
+            using var timing = Timings.MeasureCapture("Inventory.MatModels");
             try
             {
                 if (!TryGetCurrentInventory(out var inventory, out _))
@@ -211,6 +212,8 @@ namespace Modstoke.Sons
                     if (!mayBuild || !TryCreate(inventory)) return false;
                     built = true;
                 }
+                // The mat is only seen in the inventory, so its count is read there; the game boxes each answer on its heap.
+                if (!built && inventory._currentView != PlayerInventory.PlayerViews.Inventory) return false;
                 var count = inventory._itemInstanceManager.GetItemCount(_item._id);
                 if (count == _count) return built;
                 if (!_layout.TryRefresh(out var status))

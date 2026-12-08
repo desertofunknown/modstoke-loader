@@ -25,13 +25,16 @@ namespace Modstoke.Sons
         WeaponPart,
         Tool,
         Consumable,
-        Other
+        Other,
+        /// <summary>A weapon of a mod's own, or its ammunition. These lie on the weapons pages, apart from other mod gear.</summary>
+        Weapon
     }
 
     // The mod gear page: the roll bag with the game's own items put away and mod items laid out in their
     // place. The game's inventory mode key steps through the pages: the game's items, mod gear while the
-    // player carries any, then the game's building materials while creative mode is on. The crafting mat
-    // stays put between the first two, so a mod item can combine with one of the game's.
+    // player carries any, a weapons page for each bagful of mod weapons carried (Inventory.WeaponPages), then
+    // the game's building materials while creative mode is on. The crafting mat stays put on all but the
+    // last, so a mod item can combine with one of the game's.
     public static partial class Inventory
     {
         private const int GearDonorItemId = 412;
@@ -92,8 +95,11 @@ namespace Modstoke.Sons
 
         private static readonly Dictionary<int, GearPlace> GearPlaces = new();
         private static readonly Dictionary<IntPtr, GearPage> GearPages = new();
-        private static bool _gearHookAttempted, _gearHookInstalled, _gearShown, _gearOpen, _gearPrompt;
-        private static bool _gearFailureLogged, _gearFullLogged;
+        private static readonly List<GearGuest> GearGuests = new();
+        private static bool _gearHookAttempted, _gearHookInstalled, _gearOpen, _gearPrompt;
+        private static bool _gearFailureLogged, _gearFullLogged, _gearArrangePending;
+        // The page the open inventory shows: 0 the game's own, 1 mod gear, 2 and up the weapons pages.
+        private static int _matPage;
 
         /// <summary>Creates an inactive counted inventory group on the mod gear page, in a place the SDK picks.</summary>
         /// <remarks>
@@ -146,6 +152,42 @@ namespace Modstoke.Sons
             return TryCreateLayout(definition, donor, true, out layout, out status);
         }
 
+        /// <summary>
+        /// A holder for a group the SDK did not build: a weapon item's copy of its donor's mat group. It waits out of
+        /// sight until the guest has a place; a weapons page then holds, places and turns the holder as the gear page
+        /// does a layout's root.
+        /// </summary>
+        internal static bool TryAddGearGuest(PlayerInventory inventory, Transform container, int itemId, string name,
+            WeaponShelf shelf, Func<PlayerInventory, bool> carried, out Transform holder, out string status)
+        {
+            holder = null;
+            if (!TryGetGearPage(inventory, container, out var page, out status)) return false;
+            GearGuests.RemoveAll(guest => !InventoryLayout.Live(guest.Holder) || guest.Inventory == inventory.Pointer && guest.ItemId == itemId);
+            var place = new GameObject(name + " gear place");
+            place.layer = page.Root.layer;
+            place.transform.SetParent(page.Waiting.transform, false);
+            holder = place.transform;
+            GearGuests.Add(new GearGuest(inventory.Pointer, itemId, holder, shelf, carried));
+            return true;
+        }
+
+        /// <summary>The footprint of a guest as it lies in its holder, middle on the holder; a weapons page then places it.</summary>
+        internal static void SetGearGuestPlace(int itemId, Vector2 footprint, float height)
+        {
+            var shelf = WeaponShelf.Thrown;
+            foreach (var guest in GearGuests)
+            {
+                if (guest.ItemId != itemId) continue;
+                shelf = guest.Shelf;
+                guest.Placed = true;
+            }
+            // This comes from inside the row's own model call, and a place moves the row to a page that is switched
+            // off; the pages are arranged on the next tick instead.
+            if (!GearPlaces.TryGetValue(itemId, out var place) || place.Size != footprint || place.Height != height || place.Shelf != shelf)
+                GearPlaces[itemId] = new GearPlace(itemId, MatCategory.Weapon, footprint, Vector2.zero, height, shelf);
+            _gearArrangePending = true;
+        }
+
         /// <summary>The gear page's root for an inventory whose mat groups live under the container.</summary>
         private static bool TryGetGearPage(PlayerInventory inventory, Transform container, out GearPage page, out string status)
         {
@@ -154,7 +196,7 @@ namespace Modstoke.Sons
             if (GearPages.TryGetValue(inventory.Pointer, out page))
             {
                 if (InventoryLayout.Live(page.Root) && InventoryLayout.Same(page.Container, container)) return true;
-                if (InventoryLayout.Live(page.Root)) Object.Destroy(page.Root);
+                page.Destroy();
                 GearPages.Remove(inventory.Pointer);
                 page = null;
             }
@@ -173,8 +215,18 @@ namespace Modstoke.Sons
             root.transform.localPosition = container.localPosition;
             root.transform.localRotation = container.localRotation;
             root.transform.localScale = container.localScale;
-            page = new GearPage(root, container, cutscene);
+            // Where a weapon's mat row loads its first model, which says how large it lies. Always on, far off to
+            // the side and below the ground, so nothing of it is seen or comes under the cursor.
+            var waiting = new GameObject("Mod weapons waiting for a place");
+            waiting.layer = root.layer;
+            waiting.transform.SetParent(system, false);
+            waiting.transform.localPosition = container.localPosition + container.localRotation * WaitingOffset;
+            waiting.transform.localRotation = container.localRotation;
+            waiting.transform.localScale = container.localScale;
+            page = new GearPage(root, waiting, container, cutscene);
             GearPages[inventory.Pointer] = page;
+            // Here, while the world loads, rather than in the frame the inventory first opens.
+            EnsurePageKeybinds();
             return true;
         }
 
@@ -183,15 +235,16 @@ namespace Modstoke.Sons
             => inventory is not null && GearPages.TryGetValue(inventory.Pointer, out var page)
                 && InventoryLayout.Live(page.Root) ? page.Root.transform : null;
 
-        private static void SetGearPlace(int itemId, MatCategory category, Vector2 size, Vector2 centre, float height)
+        private static void SetGearPlace(int itemId, MatCategory category, Vector2 size, Vector2 centre, float height,
+            WeaponShelf shelf = default)
         {
             if (GearPlaces.TryGetValue(itemId, out var place) && place.Category == category && place.Size == size
-                && place.Centre == centre && place.Height == height)
+                && place.Centre == centre && place.Height == height && place.Shelf == shelf)
             {
                 MoveToGearPlace(itemId);
                 return;
             }
-            GearPlaces[itemId] = new GearPlace(itemId, category, size, centre, height);
+            GearPlaces[itemId] = new GearPlace(itemId, category, size, centre, height, shelf);
             ArrangeGearPage();
         }
 
@@ -199,10 +252,19 @@ namespace Modstoke.Sons
         private static void ArrangeGearPage()
         {
             foreach (var pocket in GearPockets) pocket.Clear();
+            foreach (var pockets in WeaponPagePockets)
+                foreach (var pocket in pockets) pocket.Clear();
             var places = new List<GearPlace>(GearPlaces.Values);
-            places.Sort((a, b) => a.Category != b.Category ? a.Category.CompareTo(b.Category) : a.ItemId.CompareTo(b.ItemId));
+            places.Sort((a, b) => a.Category != b.Category ? a.Category.CompareTo(b.Category)
+                : a.Shelf != b.Shelf ? a.Shelf.CompareTo(b.Shelf) : a.ItemId.CompareTo(b.ItemId));
             foreach (var place in places)
             {
+                place.Page = 0;
+                if (place.Category == MatCategory.Weapon)
+                {
+                    TakeWeaponPocket(place);
+                    continue;
+                }
                 if (TakeGearPocket(place)) continue;
                 place.Turned = false;
                 place.Position = Array.Find(GearPockets, pocket => pocket.Category == place.Category).Middle;
@@ -212,8 +274,11 @@ namespace Modstoke.Sons
                     + "; it and any after it overlap the first items of their category.");
             }
             foreach (var pocket in GearPockets) pocket.Settle();
+            foreach (var pockets in WeaponPagePockets)
+                foreach (var pocket in pockets) pocket.Settle();
             foreach (var layout in LayoutOwners.Values)
                 if (layout.OnGearPage) MoveToGearPlace(layout);
+            foreach (var guest in GearGuests) MoveToGearPlace(guest);
         }
 
         // Its category's pockets, then the flaps, then whatever another category has left.
@@ -232,6 +297,21 @@ namespace Modstoke.Sons
         {
             foreach (var layout in LayoutOwners.Values)
                 if (layout.OnGearPage && layout.ItemId == itemId) MoveToGearPlace(layout);
+            foreach (var guest in GearGuests)
+                if (guest.ItemId == itemId) MoveToGearPlace(guest);
+        }
+
+        private static void MoveToGearPlace(GearGuest guest)
+        {
+            // Until its row has shown a model the guest waits where that row can load one.
+            if (!guest.Placed || !GearPlaces.TryGetValue(guest.ItemId, out var place) || place.Page == 0
+                || !InventoryLayout.Live(guest.Holder) || !GearPages.TryGetValue(guest.Inventory, out var page)
+                || !InventoryLayout.Live(page.Root))
+                return;
+            var root = WeaponsRoot(page, place.Page).transform;
+            if (!InventoryLayout.Same(guest.Holder.parent, root)) guest.Holder.SetParent(root, false);
+            guest.Holder.localPosition = new Vector3(place.Position.x, 0, place.Position.y);
+            guest.Holder.localRotation = place.Turned ? GearTurn : Quaternion.identity;
         }
 
         private static void MoveToGearPlace(InventoryLayout layout)
@@ -281,10 +361,19 @@ namespace Modstoke.Sons
 
         // The game keeps the building page in the player's saved state and reopens on it without asking whether
         // creative mode is still on, where its own mode key no longer acts. Forget the page before it is read.
-        private static void BeforeInventoryOpens()
+        // The roll-out also switches the game's own items back on, so a mod page left showing would show beside
+        // them: the inventory always opens on the game's page.
+        private static void BeforeInventoryOpens(InventoryCutscene __instance)
         {
             try
             {
+                foreach (var gear in GearPages.Values)
+                    if (InventoryLayout.Same(gear.Cutscene, __instance) && InventoryLayout.Live(gear.Root)
+                        && InventoryLayout.Live(gear.Container))
+                    {
+                        ShowMatPage(gear, 0);
+                        _gearOpen = false;
+                    }
                 if (!Building.TryReadCreativeMode(out var creative) || creative
                     || !SavedPlayerState.TryGetInstance(out var state)) return;
                 var page = InventoryCutscene.InCreativeInventoryMode;
@@ -316,15 +405,16 @@ namespace Modstoke.Sons
                     || !InventoryLayout.Live(page.Root) || !InventoryLayout.Live(page.Container)
                     || !InventoryLayout.Same(page.Cutscene, __instance))
                     return true;
-                if (_gearShown)
+                var next = NextMatPage(inventory, _matPage, 1);
+                if (next > 0)
                 {
-                    ShowGearPage(page, false);
-                    // The building page comes next while creative mode is on; otherwise this was the last page.
-                    return __instance._allowConstructionMaterialMode;
+                    ShowMatPage(page, next);
+                    return false;
                 }
-                if (!CarriesGear(inventory)) return true;
-                ShowGearPage(page, true);
-                return false;
+                if (_matPage == 0) return true;
+                ShowMatPage(page, 0);
+                // The building page comes next while creative mode is on; otherwise this was the last page.
+                return __instance._allowConstructionMaterialMode;
             }
             catch (Exception error)
             {
@@ -334,30 +424,36 @@ namespace Modstoke.Sons
         }
 
         /// <summary>Turns the open inventory to the mod gear page or back, as the mode key does; false when it has none.</summary>
-        internal static bool TrySetGearPage(bool show)
+        internal static bool TrySetGearPage(bool show) => TrySetMatPage(show ? 1 : 0);
+
+        private static void ShowMatPage(GearPage page, int shown)
         {
-            if (!TryGetCurrentInventory(out var inventory, out _) || !GearPages.TryGetValue(inventory.Pointer, out var page)
-                || !InventoryLayout.Live(page.Root) || !InventoryLayout.Live(page.Container))
+            page.Container.gameObject.SetActive(shown == 0);
+            page.Root.SetActive(shown == 1);
+            for (var index = 0; index < page.Weapons.Count; index++)
+                if (InventoryLayout.Live(page.Weapons[index])) page.Weapons[index].SetActive(shown == index + 2);
+            _matPage = shown;
+        }
+
+        // Page 1 is carried while a mod layout on it shows; a weapons page while a weapon lying on it is carried.
+        private static bool CarriesOnPage(PlayerInventory inventory, int matPage)
+        {
+            if (matPage == 1)
+            {
+                foreach (var entry in LayoutOwners)
+                    if (entry.Key.Inventory == inventory.Pointer && entry.Value.OnGearPage
+                        && InventoryLayout.Live(entry.Value.Root) && entry.Value.Root.activeSelf)
+                        return true;
                 return false;
-            if (_gearShown != show) ShowGearPage(page, show);
-            return true;
-        }
-
-        private static void ShowGearPage(GearPage page, bool show)
-        {
-            page.Container.gameObject.SetActive(!show);
-            page.Root.SetActive(show);
-            _gearShown = show;
-        }
-
-        private static bool CarriesGear(PlayerInventory inventory)
-        {
-            foreach (var entry in LayoutOwners)
-                if (entry.Key.Inventory == inventory.Pointer && entry.Value.OnGearPage
-                    && InventoryLayout.Live(entry.Value.Root) && entry.Value.Root.activeSelf)
+            }
+            foreach (var guest in GearGuests)
+                if (guest.Inventory == inventory.Pointer && guest.Placed && InventoryLayout.Live(guest.Holder)
+                    && GearPlaces.TryGetValue(guest.ItemId, out var place) && place.Page == matPage - 1 && guest.Carried(inventory))
                     return true;
             return false;
         }
+
+        private static bool CarriesGear(PlayerInventory inventory) => NextMatPage(inventory, 0, 1) > 0;
 
         /// <summary>Opens the inventory on the game's page each time and keeps the mode key's prompt honest.</summary>
         private static void TickGearPage()
@@ -365,25 +461,36 @@ namespace Modstoke.Sons
             if (GearPages.Count == 0) return;
             try
             {
+                if (_gearArrangePending)
+                {
+                    _gearArrangePending = false;
+                    ArrangeGearPage();
+                }
                 if (!TryGetCurrentInventory(out var inventory, out _) || !GearPages.TryGetValue(inventory.Pointer, out var page))
                 {
-                    _gearShown = _gearOpen = false;
+                    _matPage = 0;
+                    _gearOpen = false;
                     return;
                 }
                 if (!InventoryLayout.Live(page.Root) || !InventoryLayout.Live(page.Container) || !InventoryLayout.Live(page.Cutscene))
                 {
+                    page.Destroy();
                     GearPages.Remove(inventory.Pointer);
-                    _gearShown = _gearOpen = false;
+                    _matPage = 0;
+                    _gearOpen = false;
                     return;
                 }
                 if (inventory._currentView != PlayerInventory.PlayerViews.Inventory)
                 {
                     if (!_gearOpen) return;
                     _gearOpen = false;
-                    if (_gearShown) ShowGearPage(page, false);
+                    if (_matPage != 0) ShowMatPage(page, 0);
                     SetModePrompt(false);
+                    CountModePages(inventory, null);
                     return;
                 }
+                // The game opens on its own page; a page turned to while the inventory was shut would show with it.
+                if (!_gearOpen && _matPage != 0) ShowMatPage(page, 0);
                 _gearOpen = true;
                 var cutscene = page.Cutscene;
                 if (!_gearHookInstalled)
@@ -395,12 +502,28 @@ namespace Modstoke.Sons
                 // The game shows the prompt itself while creative mode is on.
                 if (!cutscene._allowConstructionMaterialMode)
                     SetModePrompt(!LocalPlayer.IsInMidAction
-                        && (_gearShown || cutscene._inConstructionMaterialMode || CarriesGear(inventory)));
+                        && (_matPage != 0 || cutscene._inConstructionMaterialMode || CarriesGear(inventory)));
+                if (!cutscene._inConstructionMaterialMode) KeepPageShown(page);
+                TickPageKeys(inventory, page);
+                CountModePages(inventory, page);
+                // The Armory dresses a weapon's mat model once its page shows, which changes how large it lies.
+                if (_matPage >= 2 && _matPage - 2 < page.Weapons.Count && InventoryLayout.Live(page.Weapons[_matPage - 2]))
+                    WeaponItems.ReseatShown(page.Weapons[_matPage - 2].transform);
             }
             catch (Exception error)
             {
                 ReportGearPageFailure(error);
             }
+        }
+
+        // The game switches its own items on again when it replays a roll-out, which a mod page then shows beside.
+        // Only reads while all is as it should be.
+        private static void KeepPageShown(GearPage page)
+        {
+            var wrong = _matPage != 0 && page.Container.gameObject.activeSelf || page.Root.activeSelf != (_matPage == 1);
+            for (var index = 0; !wrong && index < page.Weapons.Count; index++)
+                wrong = InventoryLayout.Live(page.Weapons[index]) && page.Weapons[index].activeSelf != (_matPage == index + 2);
+            if (wrong) ShowMatPage(page, _matPage);
         }
 
         private static void SetModePrompt(bool shown)
@@ -419,15 +542,46 @@ namespace Modstoke.Sons
 
         private sealed class GearPage
         {
-            internal readonly GameObject Root;
+            internal readonly GameObject Root, Waiting;
             internal readonly Transform Container;
             internal readonly InventoryCutscene Cutscene;
+            // One root per weapons page, made when a weapon is first placed on it.
+            internal readonly List<GameObject> Weapons = new();
 
-            internal GearPage(GameObject root, Transform container, InventoryCutscene cutscene)
+            internal GearPage(GameObject root, GameObject waiting, Transform container, InventoryCutscene cutscene)
             {
                 Root = root;
+                Waiting = waiting;
                 Container = container;
                 Cutscene = cutscene;
+            }
+
+            internal void Destroy()
+            {
+                if (InventoryLayout.Live(Root)) Object.Destroy(Root);
+                if (InventoryLayout.Live(Waiting)) Object.Destroy(Waiting);
+                foreach (var root in Weapons)
+                    if (InventoryLayout.Live(root)) Object.Destroy(root);
+            }
+        }
+
+        private sealed class GearGuest
+        {
+            internal readonly IntPtr Inventory;
+            internal readonly int ItemId;
+            internal readonly Transform Holder;
+            internal readonly WeaponShelf Shelf;
+            internal readonly Func<PlayerInventory, bool> Carried;
+            // Set once the guest's row has shown a model and said how large it lies.
+            internal bool Placed;
+
+            internal GearGuest(IntPtr inventory, int itemId, Transform holder, WeaponShelf shelf, Func<PlayerInventory, bool> carried)
+            {
+                Inventory = inventory;
+                ItemId = itemId;
+                Holder = holder;
+                Shelf = shelf;
+                Carried = carried;
             }
         }
 
@@ -439,16 +593,20 @@ namespace Modstoke.Sons
             internal readonly Vector2 Size, Centre;
             // How far it stands above the mat; zero where the mod gave a footprint alone.
             internal readonly float Height;
+            // Where a weapon is sorted among the weapons, and the weapons page it lies on, from 1; 0 for other gear.
+            internal readonly WeaponShelf Shelf;
+            internal int Page;
             internal Vector2 Position;
             internal bool Turned;
 
-            internal GearPlace(int itemId, MatCategory category, Vector2 size, Vector2 centre, float height)
+            internal GearPlace(int itemId, MatCategory category, Vector2 size, Vector2 centre, float height, WeaponShelf shelf)
             {
                 ItemId = itemId;
                 Category = category;
                 Size = size;
                 Centre = centre;
                 Height = height;
+                Shelf = shelf;
             }
 
             internal Vector2 Lying => Turned ? new Vector2(Size.y, Size.x) : Size;
@@ -462,9 +620,19 @@ namespace Modstoke.Sons
             private readonly float _left, _right, _near, _far;
             // In a pocket much longer than it is wide, long items lie along it, as the game's axes and spears do.
             private readonly bool _lengthwise;
+            // A weapons lane: rows start at the far end, so the muzzles make a line; an item alone in its row may
+            // lie this far over the zip strips beside the lane; and the first row may run past the lane's near end
+            // as far as the reach, as the game lets its own long weapons hang over the bag's edge.
+            private readonly bool _fromFar;
+            private readonly float _spill, _reach;
             private readonly List<GearRow> _rows = new();
 
             internal GearPocket(MatCategory? category, float left, float right, float near, float far)
+                : this(category, left, right, near, far, -1, near)
+            {
+            }
+
+            internal GearPocket(MatCategory? category, float left, float right, float near, float far, float spill, float reach)
             {
                 Category = category;
                 _left = left;
@@ -472,6 +640,9 @@ namespace Modstoke.Sons
                 _near = near;
                 _far = far;
                 _lengthwise = far - near >= 1.5f * (right - left);
+                _fromFar = spill >= 0;
+                _spill = Math.Max(spill, 0);
+                _reach = Math.Min(reach, near);
             }
 
             internal Vector2 Middle => new((_left + _right) / 2, (_near + _far) / 2);
@@ -484,7 +655,9 @@ namespace Modstoke.Sons
                 var size = place.Size;
                 var turned = _lengthwise ? size.x > size.y : size.x > width && size.y <= width;
                 if (turned) size = new Vector2(size.y, size.x);
-                if (size.x > width || size.y > depth) return false;
+                // Only the first row may use the reach.
+                if (_rows.Count <= 1) depth = _far - _reach + 0.001f;
+                if (size.x > width + _spill || size.y > depth) return false;
                 var rows = 0f;
                 foreach (var row in _rows) rows += row.Depth + GearRowGap;
                 var last = _rows.Count > 0 ? _rows[^1] : null;
@@ -496,7 +669,7 @@ namespace Modstoke.Sons
                 }
                 else
                 {
-                    if (rows + size.y > depth) return false;
+                    if (rows + size.y > (_rows.Count == 0 ? depth : _far - _near + 0.001f)) return false;
                     last = new GearRow { Width = size.x, Depth = size.y };
                     _rows.Add(last);
                 }
@@ -515,10 +688,11 @@ namespace Modstoke.Sons
                     height = Math.Max(height, row.Height);
                 }
                 var middle = Middle;
-                var far = middle.y + rows / 2 - Lean(height, middle.y - GearEye.z, (_far - _near - rows) / 2);
+                var far = _fromFar ? _far : middle.y + rows / 2 - Lean(height, middle.y - GearEye.z, (_far - _near - rows) / 2);
                 foreach (var row in _rows)
                 {
-                    var x = middle.x - row.Width / 2 - Lean(row.Height, middle.x - GearEye.x, (_right - _left - row.Width) / 2);
+                    var x = middle.x - row.Width / 2
+                        - (_fromFar ? 0 : Lean(row.Height, middle.x - GearEye.x, (_right - _left - row.Width) / 2));
                     foreach (var place in row.Places)
                     {
                         var size = place.Lying;

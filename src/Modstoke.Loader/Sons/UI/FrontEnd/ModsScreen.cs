@@ -131,7 +131,7 @@ namespace Modstoke.Loader
                 lines.Add("<color=" + MenuKit.Html(MenuText.EntryTone(entry) == MenuTone.Bad ? MenuKit.Red : MenuKit.Amber) + ">"
                     + entry.Issue.Trim() + "</color>");
             else lines.Add(Text[StatusAboutKey(entry)]);
-            lines.Add(Text["mods.openHint"]);
+            lines.Add(Text[entry.LiveSettingsAvailable || entry.HasConfig ? "mods.openHint" : "mods.openDetailsHint"]);
             var path = entry.PackagePath ?? entry.AssemblyPath;
             if (!string.IsNullOrWhiteSpace(path)) lines.Add("<size=80%><color=" + MenuKit.Html(MenuKit.Faint) + ">" + path + "</color></size>");
             return string.Join("\n\n", lines);
@@ -286,20 +286,23 @@ namespace Modstoke.Loader
             return word.Length > 1 ? char.ToUpperInvariant(word[0]) + word.Substring(1, 1).ToLowerInvariant() : word.ToUpperInvariant();
         }
 
-        /// <summary>A deep tone for a mod's tile by its kind, warmer for one that has a problem; the letters stay ink.</summary>
+        /// <summary>
+        /// A deep tone for a mod's tile by its kind, warmer for one that has a problem; the letters stay ink. Solid, so
+        /// the tile keeps its color on the bright focus plate rather than washing out to pink.
+        /// </summary>
         internal static Color KindColor(ModInventoryEntry entry)
         {
             switch (MenuText.EntryTone(entry))
             {
-                case MenuTone.Bad: return MenuKit.Hex(0x7A2A1E, 0.9f);
-                case MenuTone.Warn: return MenuKit.Hex(0x6E5418, 0.9f);
+                case MenuTone.Bad: return MenuKit.Hex(0x7A2A1E);
+                case MenuTone.Warn: return MenuKit.Hex(0x6E5418);
             }
             return KindKey(entry) switch
             {
-                "mods.kind.modstoke" => MenuKit.Hex(0x6E1F24, 0.9f),
-                "mods.kind.bepinex" => MenuKit.Hex(0x24465E, 0.9f),
-                "mods.kind.redloader" => MenuKit.Hex(0x5E4420, 0.9f),
-                _ => MenuKit.Faded(0.1f)
+                "mods.kind.modstoke" => MenuKit.Hex(0x6E1F24),
+                "mods.kind.bepinex" => MenuKit.Hex(0x24465E),
+                "mods.kind.redloader" => MenuKit.Hex(0x5E4420),
+                _ => MenuKit.Hex(0x3A3935)
             };
         }
 

@@ -172,7 +172,7 @@ public static partial class WorldRecords
             {
                 if (GameSetupManager.GameLoadedFromSave())
                     throw new InvalidOperationException("This world's load was not observed; reload before saving its records.");
-                // Native world saves also include single player. Public mutations still require a server.
+                // Native world saves also include single player.
                 _manager = manager.Pointer;
                 _current = new WorldRecordContext(Guid.NewGuid(), _generation);
             }

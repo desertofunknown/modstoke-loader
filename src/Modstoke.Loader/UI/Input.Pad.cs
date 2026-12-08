@@ -252,11 +252,12 @@ namespace Modstoke.Loader
             foreach (var keybind in Keybinds.Values)
                 padWanted |= !keybind.Pad.IsNone;
             ReadPadNoLock(padWanted);
+            RefreshPartnersNoLock();
             var now = Time.unscaledTime;
             foreach (var keybind in Keybinds.Values)
             {
                 if (!Tracks.TryGetValue(keybind.Id, out var track))
-                    Tracks[keybind.Id] = track = new Track();
+                    Tracks[keybind.Id] = track = new Track { Partners = Partners.GetValueOrDefault(keybind.Id) };
                 track.Advance(keybind, frame, now, _padBits);
             }
         }
@@ -297,10 +298,13 @@ namespace Modstoke.Loader
         private sealed class Track
         {
             private int _frame = -1;
-            private float _since;
-            private bool _keyHeld, _padHeld, _fired;
+            private float _since, _padDownAt;
+            private bool _keyHeld, _padHeld, _fired, _rawPad, _waiting, _silenced, _tapped;
 
             internal InputBindingState State { get; private set; }
+
+            /// <summary>The chords sharing this one-button pad bind's button, or null; set on every keybind change.</summary>
+            internal ChordPartner[] Partners { get; set; }
 
             // A keybind first seen this frame, or one that missed frames, starts from what is held now: a key held
             // before it was registered does nothing until it is let go.
@@ -310,7 +314,8 @@ namespace Modstoke.Loader
                 _frame = frame;
                 var keyHeld = keybind.Enabled && keybind.Key != KeyCode.None && KeyHeld(keybind.Key);
                 var mask = keybind.Pad.Mask;
-                var padHeld = keybind.Enabled && mask != 0 && (padBits & mask) == mask;
+                var rawPad = keybind.Enabled && mask != 0 && (padBits & mask) == mask;
+                var padHeld = Arbitrate(rawPad, fresh, frame, now, padBits, out var pressedAt);
                 var wasKey = fresh ? keyHeld : _keyHeld;
                 var wasPad = fresh ? padHeld : _padHeld;
                 _keyHeld = keyHeld;
@@ -323,7 +328,8 @@ namespace Modstoke.Loader
                 var down = held && !was || keyDown && !wasPad && !padHeld;
                 if (down)
                 {
-                    _since = now;
+                    // A press that waited for a chord counts its hold from when the button really went down.
+                    _since = padHeld && !keyHeld ? pressedAt ?? now : now;
                     _fired = false;
                 }
                 else if (fresh && held)
@@ -348,6 +354,63 @@ namespace Modstoke.Loader
                     : State.Device;
                 State = new InputBindingState(keyHeld, keyDown, !keyHeld && (wasKey || keyDown), padHeld, padHeld && !wasPad,
                     !padHeld && wasPad, pressed, !held && (was || keyDown), progress, device);
+            }
+
+            // The pad side as this bind should see it. A one-button bind whose button a chord shares waits while that
+            // chord could answer; pressedAt is the real press when the press then fires late. No allocation.
+            private bool Arbitrate(bool rawPad, bool fresh, int frame, float now, int padBits, out float? pressedAt)
+            {
+                pressedAt = null;
+                var wasRaw = _rawPad;
+                _rawPad = rawPad;
+                var partners = Partners;
+                if (partners == null || fresh)
+                {
+                    _waiting = _silenced = _tapped = false;
+                    return rawPad;
+                }
+                if (_tapped)
+                {
+                    // A tap inside the window fired last frame; now it is let go.
+                    _tapped = false;
+                    return false;
+                }
+                if (_silenced)
+                {
+                    // The chord took this press; the single stays quiet until its button is released.
+                    if (!rawPad) _silenced = false;
+                    return false;
+                }
+                if (_waiting)
+                {
+                    if (AnyHeld(partners, padBits))
+                    {
+                        _waiting = false;
+                        _silenced = rawPad;
+                        _held++;
+                        return false;
+                    }
+                    if (rawPad && now - _padDownAt < ChordWindowSeconds) return false;
+                    _waiting = false;
+                    _tapped = !rawPad;
+                    _late++;
+                    pressedAt = _padDownAt;
+                    return true;
+                }
+                if (rawPad && !wasRaw && AnyAllowed(partners, frame))
+                {
+                    if (AnyHeld(partners, padBits))
+                    {
+                        _silenced = true;
+                        _held++;
+                        return false;
+                    }
+                    _waiting = true;
+                    _padDownAt = now;
+                    _waits++;
+                    return false;
+                }
+                return rawPad;
             }
 
             // The legacy keyboard can be unavailable, as on a dedicated server; a key there is never held.

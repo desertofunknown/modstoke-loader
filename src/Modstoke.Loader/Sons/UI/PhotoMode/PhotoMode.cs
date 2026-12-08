@@ -28,6 +28,13 @@ namespace Modstoke.Sons
         /// </summary>
         public static bool WorldFrozen { get; private set; }
 
+        /// <summary>
+        /// True while photo mode's capture renders the main camera for a photo, several times within one frame. A pose
+        /// put back once the main camera has drawn stays on until the frame's own draw then, or the photo's later renders
+        /// would show the game's pose under it.
+        /// </summary>
+        public static bool Capturing { get; internal set; }
+
         /// <summary>Raised on the game thread when photo mode opens (true) and once everything is back (false).</summary>
         public static event Action<bool> Changed;
 
@@ -109,8 +116,9 @@ namespace Modstoke.Loader
                     RuntimeEntryPoint.LogSource?.LogInfo("Photo mode did not open: " + FrontEnd.Text[key]);
                     return;
                 }
-                FrontEnd.OverPause(() => PhotoScreen.Open(fromWorld: true));
-                menu.Open();
+                FrontEnd.OverPause(() => PhotoScreen.Open(fromWorld: true), alone: true);
+                // The game's own pause menu opening, named apart in captures from photo mode's own work.
+                using (Timings.MeasureCapture("Photo.PauseMenu")) menu.Open();
             }
             catch (Exception error)
             {

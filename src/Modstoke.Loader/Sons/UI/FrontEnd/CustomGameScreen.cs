@@ -4,14 +4,15 @@
 using System;
 using System.Collections.Generic;
 using System.Linq;
+using Modstoke.Sons.Gameplay;
 using Sons.Save;
 
 namespace Modstoke.Loader
 {
     /// <summary>
-    /// The rules of a custom game, in place of the game's own custom game page: the world, survival, enemies,
-    /// and for a hosted game the multiplayer rules. The game starts through that page's own start handler, so
-    /// it begins exactly as it would from there; a hosted game goes on to the host's setup first.
+    /// The rules of a custom game, in place of the game's own custom game page: the world, survival, enemies, for a
+    /// hosted game the multiplayer rules, and the Modstoke preset and rules. The game starts through that page's own
+    /// start handler, so it begins exactly as it would from there; a hosted game goes on to the host's setup first.
     /// </summary>
     internal sealed class CustomGameScreen : SettingsScreen
     {
@@ -23,6 +24,8 @@ namespace Modstoke.Loader
         {
             _single = type == SaveGameType.SinglePlayer;
             var creative = GameMenus.OfferedModes(type, new[] { "Creative" }).Length > 0;
+            // Modstoke rules are held from here until the world starts, beginning at the native mode's preset.
+            RuleValues.BeginCreation();
             _tabs = CustomGameCatalog.Tabs(!_single, creative);
             _tabIds = _tabs.Select(tab => tab.Id).ToArray();
         }
@@ -31,9 +34,15 @@ namespace Modstoke.Loader
         protected override OptionTab BuildTab(string id) => _tabs.First(tab => tab.Id == id);
         protected override string Heading => Text["custom.heading"];
         protected override string TabName(string id) => Text["custom.tab." + id];
-        protected override string SectionName(string id) => Text["custom.section." + id];
-        protected override string ItemName(OptionRow row) => Text["custom.item." + row.Id + ".name"];
-        protected override string ItemAbout(OptionRow row) => Text["custom.item." + row.Id + ".about"];
+
+        protected override string SectionName(string id) => id.StartsWith(RulesCatalog.ModulePrefix, StringComparison.Ordinal)
+            ? RulesCatalog.SectionName(id) : Text["custom.section." + id];
+
+        protected override string ItemName(OptionRow row) => row.Name != null ? row.Name() : Text["custom.item." + row.Id + ".name"];
+
+        protected override string ItemAbout(OptionRow row) => row is PresetRow
+            ? Text["rules.presetAbout." + WorldRules.Preset.ToString().ToLowerInvariant()]
+            : row.About != null ? row.About() : Text["custom.item." + row.Id + ".about"];
         protected override string PrimaryLabel => Text[_single ? "custom.start" : "common.next"];
 
         protected override string Summary
@@ -59,6 +68,7 @@ namespace Modstoke.Loader
         {
             try
             {
+                RuleValues.StartingCustomGame();
                 GameMenus.StartCustomGame();
                 RuntimeEntryPoint.LogSource?.LogInfo("The menu started a custom " + (_single ? "single player" : "hosted") + " game.");
                 // A hosted game opens the host's setup next; a single player game is now loading.

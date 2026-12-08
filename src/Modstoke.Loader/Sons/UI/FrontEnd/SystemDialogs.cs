@@ -203,6 +203,8 @@ namespace Modstoke.Loader
             _dismissedFrame = Time.frameCount;
             _screen?.Leave(true);
             _screen = null;
+            // Narration starts again from the screen the dialog stood over.
+            Narration.Silence();
             FrontInput.Captured = false;
             // The press that answered must not act on the screen under the dialog as well.
             FrontInput.Pause(0.15f);
@@ -219,6 +221,7 @@ namespace Modstoke.Loader
                 _screen = new DialogScreen(dialog);
                 Build();
                 _screen.Appear();
+                Narration.Arrived(_screen);
             }
             else if (_layout != FrontEnd.LayoutVersion || changed && dialog.Shape != _screen.Shape) Build();
             else if (changed || Languages.Current != _language)
@@ -243,7 +246,11 @@ namespace Modstoke.Loader
             GameMenus.ClearSelection();
             FrontInput.Read();
             if (!screen.PromptInput()) screen.HandleInput();
-            if (ReferenceEquals(screen, _screen)) screen.Tick();
+            if (ReferenceEquals(screen, _screen))
+            {
+                screen.Tick();
+                Narration.Tick(screen);
+            }
         }
 
         // Built again for a new screen size or when the dialog gains or loses a part, keeping its arrival fade going.

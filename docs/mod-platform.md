@@ -2733,6 +2733,347 @@ It does not reverse predicted effects, refund weapon costs or send a denial
 message. Normal and rejected hits, status effects and replicated actor state
 still require multiplayer acceptance.
 
+### NPC Thought Policy And Actions
+
+`NpcThoughtPolicy` and `NpcActions` (`Modstoke.Sons.Npc`) let a server-side mod shape what the game's NPCs do with the
+game's own behaviours. A policy subscribes by the game's group name and may defer or redirect a thought the game has
+already accepted, for everyone, one family or one NPC; with no subscription the hook is one test per thought. An action
+starts a group the NPC's own controller lists (flee, withdraw, go home, search a place, throw, a search party toward a
+place) and answers with a status and a reason. Both run on the authority only, in single player too, and ride the
+game's replication, so vanilla clients stay admitted and see ordinary NPCs. Nothing is added to the save, and stat
+writes stay inside the game's ranges. `ai.inspect`, `ai.act` and `ai.policy` show and exercise them. Details are in
+[the SDK notes](sdk.md#npc-thought-policy-and-actions).
+
+Modstoke Wilds uses them for the world rule `wilds.answers` (Native, Wary, Cunning, Relentless; the Vanilla preset and
+older worlds stay Native, new worlds on the normal mode start on Cunning). When a family's hunters cannot reach a
+player who is on or in the water, the throwers among them throw from the shore, from Cunning up with a longer reach and
+a refilled pack, the rest run back out of sight, and a search party sets out for that player's camp once night falls.
+A thrower throws from dry ground only and backs out of the water between throws, and throws at most four times from
+one place before the game's own run back takes it to the next; a member in the water with nothing to throw (a heavy,
+the faceless) runs back with the rest at once. The family remembers the stand-off
+with that player: while they stay on the water nobody is drawn back to the shore, a member who is hit and comes back
+anyway heads home the second time, and for three minutes after they leave the water the family answers at once.
+On Native nothing runs and no policy is subscribed. `wilds.answers` on the console shows the families, the stand-offs,
+the camps known and the parties owed.
+
+**The family ledger.** From Wary up, each village family also learns from what its members witnessed, kept in the
+world save (`modstoke.wilds` / `ledger`, keyed by the family's `NpcFamilies` key: the number the game saves with its
+people and one of them, so a number the game gives a new family later starts clean) and owned by the server. What a
+family learned stays with its people: when the world simulation hands their village to another family, the newcomers
+start a ledger of their own. A ledger saved before the keys keeps a family's record when a family of that number lives
+in the world it loads into, and drops it with a log line otherwise.
+
+- A deed is something the SDK's facts show: a hit or a kill on a member (`NpcHurt`, `NpcKilled`) with where the player
+  stood and what they held (`ServerPlayerEnvironment`), or the same approach seen again. Its witnesses are the members
+  who had that player in sight then or within ten seconds (`NpcAwareness`, Alerted or Engaged).
+- It becomes a lesson only when a witness gets away: alive with that player off its mind for twenty seconds and back
+  within 50 m of home or 60 m clear of them, or gone back to the offscreen simulation alive. When every witness is
+  dead the family learns nothing, and says so in the log.
+- Lessons: `ranged` (hit from beyond their throw), `water` (hit from the water or a raft), `walls` (hit from a room of
+  the player's base, from something built they cannot walk onto, or from behind a wall or palisade that shuts the
+  family's way to them), `fire` (a member set alight by a fire that player started: a molotov they threw, a torch held
+  to them, their lighter, or flames spread from one of those, as `NpcFire` reads it; a fire nobody can be named for
+  teaches nothing), `path` (the player came the same way again; places within 25 m count as one), `nightlight` (hit at
+  night by a player holding a light).
+- Each has a weight and a stage. A witness home adds 0.5 on Wary, 1 on Cunning, 2 on Relentless; a family is **wary**
+  at 1 and has an **answer** at 3. A lesson not repeated for a game day loses 1, 0.5 or 0.25 a day by the same
+  settings, and a stage is lost only well under the weight that earned it.
+- Answers, all the game's own behaviours started through `NpcActions`:
+  - `water`: wary families answer a player on the water in half the time, answered ones at once, and a member with
+    spears is posted where that player usually takes to the water (the game's search of an area, at a place the family
+    itself saw used twice; the mark is the family's, so others of it may follow the one posted).
+  - `ranged`: with the player on land beyond the game's 20 m throw, the family's spear carriers throw long from where
+    they stand; answered, every member who can carry spears takes a full pack and the rest come in from the sides
+    (`CombatFlankPlayer`, `FlankRun`) instead of standing.
+  - Darts: a family with an answer to `water` or `ranged` makes atlatls and darts (kept in its record when the lessons
+    fade) and its spear carriers throw darts from then on, out to 35 m from Cunning up: 35 damage at 45 m/s against the
+    spear's 30 at 40 m/s, with a third of its drag, thrown with the spear's own throw (`NpcLoad`). The game's flight
+    slows a throw by the square of its speed, so no aim carries a spear much past 25 m and a spear is thrown out to
+    23 m at most, on any setting: past that a spear carrier pulls back from the shore, or on land comes in from the
+    sides once its family has the answer. A dart still hits a standing player at 35 m (11 of 18 throws at 25 to 35 m
+    in a test, the misses mostly to one side). Until the DART and ATLATL models are in a bundle a dart looks like the
+    spear. A muddy's long throw is a sling stone on its own rock throw (18 at 45 m/s against the rock's 1).
+  - `walls`: wary, the family tests a player's walls; answered, it comes at them together (see "Over the wall"
+    below). Answered, each new showing also owes that player a night party with fire, and at night the family's
+    hunters and that party's take torches (three a family).
+  - `path`: answered, two members wait where that player usually comes in.
+  - `fire`: answered, members within 12 m of a burning one step back. `nightlight`: answered, a hunter who sees the
+    light comes roused.
+- It spreads: when members of two families stand within 12 m with no player on their minds, what one family saw for
+  itself and acts on passes to the other at half its weight, once a game day for each pair. Hearsay is not passed on.
+- It dies with the family: the world's NPC list is walked a page a step, and a family none of whose members is alive
+  in two walks running is dropped with its lessons.
+- The player reads it two ways. The codex gets a section of Wilds' own in the Journal, "What they have learned", with
+  an entry per lesson: its first note when a family grows wary because of that player, its second when the family has
+  an answer. And the player the family learned from is sent a line naming the family by its village ("The village on
+  the north shore has started watching the shore."), shown as a toast in their language. Each of the 49 villages has a
+  name of its own from what a survivor would see there (the shore, a lake, a river, the snow), worked out from the
+  village's number in the scene, which every machine shares; a family with no village is "a band from the north" and
+  the like. The line travels as a few numbers (with a version byte) under the Owner-scope key `modstoke.wilds` /
+  `lessons`; vanilla players receive nothing. `wilds.names` lists the villages with their names and checks every
+  language for missing or repeated ones.
+- On Native nothing is learned, faded or passed on. `wilds.ledger` on the console shows every family's lessons, weights
+  and places, the deeds still waiting on a witness and what the answers did; its `teach`, `deed`, `forget`, `meet`,
+  `days` and `post` forms are for tests.
+
+**Know-how by watching.** Families also learn what a player makes and uses, kept with each family's lessons in the
+ledger. A member who watches a player at a craft within 60 m (curious of him, or crouched watching as the game's own
+"I like to watch" has it) and gets away with it, by the same witness rule as the lessons, brings home a sighting; one
+killed before he is clear brings nothing.
+
+- What counts, read on the server with what the player holds: a tree felled with an axe or the chainsaw (the stone
+  axe); a fight with an axe, a blade, a club or a spear (stone axe, flint knife, war club, stone spear); a bow or
+  crossbow shot (reaching far, the atlatl); logs laid into a wall, a palisade or a gate, or a blueprint finished (log
+  walls). Firearms teach nothing. A tool the player dropped, or a wall seen going up in his hands that session that
+  came down, is salvage: the first member to come within 3 m of it is its witness.
+- A falling tree is heard further than the player is seen. A member within about 60 m of the fall (half that
+  through a wall or over a rise) turns to the sound and goes a few steps toward it, as the game's own "What was that
+  sound?" does, and one who then sees the tree down or the player within 10 s is a watcher of that fell.
+- One sighting is Seen, two are Understood, and Understood is the gate what a family makes and builds reads. A
+  sighting stays with the member who brought it home until he sits at his family's fire of an evening and tells it;
+  if he dies first it is lost, and the family's stage falls with it.
+- Each stage reached adds a note to the player's codex ("What they learned by watching"), and the telling sends him
+  a line naming the village ("The village on the north shore is talking at its fire about your axe.") under the
+  Owner-scope key `modstoke.wilds` / `told`.
+- Joined players count too: the server reads their felling and building itself and their held item from its own copy
+  of them; their shots and drops come as claims from a modded client, so a vanilla player's are not seen. Nothing
+  fades or passes to another family yet.
+- `wilds.knowhow` shows each family's crafts, the sightings still untold and what lies about to be looked over;
+  `gate <family> <craft>`, `deed <craft>` and `see <family> <craft>` are for tests.
+
+**Standing and the truce.** The world rule `wilds.truce` (Off, Slow, Normal; the Vanilla preset and older worlds are
+Off) sits on top of `wilds.answers`: with the answers on Native it does nothing whatever it says. With it on, each
+village family keeps a standing with each player, from -100 to 100, in the world save (`modstoke.wilds` / `standing`,
+keyed by the family's key, as the ledger is, and Steam id) and owned by the server.
+
+- What moves it, each from a fact the SDK reports:
+
+  | Deed | Points | Fact |
+  |---|---|---|
+  | A member killed | -15 | `NpcKilled` on a cannibal with a family |
+  | A member wounded | -2, once in three seconds | `NpcHurt` |
+  | Something taken from the village | -6 | `ItemPickedUp` inside a village (`NpcVillages`) with a living member within 60 m; sticks, rocks and leaves are anyone's, and so is what that player laid down there themselves (picked up within 4 m of where it was dropped, inside 15 minutes) |
+  | A hut or effigy smashed | -12 | a break from `NpcVillages.ObjectChanged`, charged to the nearest player within 35 m |
+  | A mark at the edge of their land smashed | -12 | `StructureEvents` destroying one of the family's marks with a living member within 45 m, charged to the nearest player within 35 m |
+  | Walking among the huts while they watch | -2 every twenty seconds | the player within the inner 45 % of the village (at least 12 m) with a member Alerted to them |
+  | One of their dead cut up | -4 | a severed head, arm or leg picked up with a living cannibal within 30 m |
+  | A member set alight | -2, once in three seconds, as a wound | `NpcFire` naming that player as the fire's source (a molotov, a torch held to them, their lighter, or flames spread from one) |
+  | One of their dead set burning | -4, as their dead cut up | `NpcFire` naming that player, with a living member within 45 m; it also takes away the +2 for their dead left alone |
+  | A mutant killed where a member can see | +10, +15 beside them | `NpcKilled` on a mutant with a living member within 45 m (within 20 m is "beside") |
+  | A mutant fought where a member can see | +0.5, once in two seconds | `NpcHurt` on a mutant, the same |
+  | A frightened member let go | +5, once a game day per member | a member in the game's own fright within 40 m of the player gets 60 m clear, or off their mind, or back to the offscreen simulation alive, with nobody of its family struck meanwhile |
+  | An offering at the village effigy | +1 to +6, at most 12 a game day | `ItemDropped` of meat, fish, a skull, a bone, a hide, a mutant's skin or armour or a head of game within 12 m of an effigy of the village or one of its marks (within 18 m of its centre where it has none), while the family is not hunting that player |
+  | Their dead left alone | +2 | a member dies by something else within 25 m of the player, and two minutes later no part of it was taken and a living member is within 45 m |
+
+  "Where a member can see" is distance to a living member: the game keeps no record of what each one saw of a fight
+  between others. The game has no way to carry a wounded cannibal, so that deed is not here. Nor does it burn a hut:
+  what it calls a village object burning is the object's fire pit being lit, which the family does itself at dusk, so
+  a lit fire is not charged to anyone, and neither is a pyre the family lays for its own dead. Harm counts in full on
+  every setting; good deeds count half on Slow.
+- It drifts back: after a game day without a deed, four points a day toward nothing. A truce does not drift.
+- Bands: hated at -50, hostile at -15, regarded at 25, respected at 50. A hunter of a family that hates its player
+  comes roused (Anger raised to 50, once), and from Cunning up a party is owed to that player's camp when the family
+  first comes to hate them. The island's own anger is never lowered: it stays the floor under every cannibal.
+- **Parley.** A family whose standing with a player reaches 50 (15 more after each parley thrown back at it, 95 at
+  most) sends one member to them, by day (06:00 to 19:30), when that player is within 70 m of one of its members, is
+  not on the water, six game hours after the last parley (a day after a refused one),
+  and never while the family remembers a broken truce. The envoy puts away what it holds (`NpcActions.Stash`), walks up
+  and stops some 25 m off (`Approach`: the game's `CombatGetCloser`), stands and watches (`Watch`: `CombatWatchEnemy`),
+  backs off when crowded (`StepBack`), with its Anger held under what the game's attacks need (`Calm`). The rest of
+  the family passes over that player meanwhile (`NpcTruce`, the envoy exempt). No new animation is used.
+  - Accepted: an offering laid within 25 m of the envoy and no weapon in hand (`PlayerEnvironment.Armed`), with no shot
+    fired since it came. The truce starts.
+  - Refused: a shot (`WeaponFired`), a hit on any member, a theft or a smashed hut, or walking more than 60 m away
+    with a weapon in hand. Standing falls by 20 and the family asks 15 more next time.
+  - Lapsed: no answer in two minutes, walking away empty-handed, or the envoy unable to come near. Nothing is lost.
+- **The truce.** The family passes over that player as a target (`NpcTruce.Hold`), so its members walk past them and
+  its hunters do not answer them; night parties owed to that player are called off. A member that glances at the
+  holder reads as Curious at most, and the way they came is not learned as a path. A truce read from the save is held
+  on the step the save is read, and whoever took the holder for an enemy as the world came up is calmed. When a mutant
+  comes within 45 m of the holder (one the family keeps tied up in its village does not count), the family's members
+  within 90 m that are not badly frightened (Fear under 60) are sent to it (`Search` at the mutant, Anger raised to
+  40) every twenty seconds while it lasts; the fight is the game's own. It is not honoured, without being broken, in three
+  cases: at night (20:30 to 05:00) on the family's land (its village radius and 20 m); after a minute and a half among
+  the huts by day; and while the holder stands within 25 m of a player the family is hostile to (a family treats a group
+  by its worst member). It holds again once the holder is off the land or out of that company.
+- **Breaking it.** A member killed, something taken from the village, or a hut or effigy smashed ends it at once:
+  standing drops by 60, to -40 at best; every member near is roused (Anger 70); from Cunning up a night party is owed;
+  and the ledger is taught `brokenfaith` straight to its answered stage, with no witness needed. While that lesson
+  lasts the family's hunters come roused at that player (Anger 65) and no envoy is sent. A standing that sinks below
+  10 by smaller harms wears the truce away quietly instead.
+- The player reads it in the Journal's section "Standing and truces" (entries for their regard, the envoy, the truce,
+  a truce broken and bad blood, each granted by the server when it happens to that player), in the ledger's entry
+  "Broken faith", and in a line for each change naming the village ("The village on the north shore has sent someone
+  to you unarmed. Put your weapon away and leave them an offering."), sent to that player alone under the Owner-scope key
+  `modstoke.wilds` / `standing` and worded on their machine in their language.
+- On a server a joined Modstoke player's shots and drops arrive as claims (`WeaponFired` at most 90 a minute,
+  `ItemDropped` 12), offered by Wilds on every machine; their hits and kills the server sees itself. Seen on a dedicated
+  server: a joined player's shot refused a parley (-20), a skull laid at the effigy counted (+4), their shots wounded
+  and killed a member (-2, -15) and broke a hut, which broke their truce. A vanilla player's shots and drops never
+  reach it, so they can refuse a parley only by a hit, a theft or walking away armed, and cannot accept one. A new
+  ranged weapon a mod adds does not read as a weapon in a joined player's hand.
+- `wilds.standing` on the console shows the rule, every standing with its band, the envoys out and the truces in
+  force; its `give`, `parley`, `truce`, `break`, `days` and `forget` forms are for tests and act on this machine's
+  player, or on a joined one named by Steam id as the last word (a dedicated server has no player of its own).
+
+**Marks at the edge of their land.** From Wary up, each village family marks the line where its land begins for the
+truce (its village radius and 20 m): heads on stakes and, from Cunning up, the game's own totems (seven that ship
+switched off), built with the game's NPC build call (`NpcBuild`) as ordinary saved structures every client sees.
+
+- A village's marks have its own look: a head by its number, and two of the six totems by its number. It wants one
+  mark, two from game day 3, and one more for each lesson it has an answer for (Cunning and up), at most a third of its
+  people plus one (two to four); and the great totem once it has an answer for anything. Totems are built only while
+  every player in the session has Wilds (alone, or `ContentAgreement.Sharing` Shared); with vanilla players allowed in,
+  families plant heads only and say so in the log.
+- Where: 24 bearings round the village on that line, toward places the family has seen people come from (its ledger
+  places) and toward its neighbours, away from its own marks; never within 20 m of another mark, 25 m of a player, or on
+  another family's land. Each faces outward.
+- When: at most one a village a game day, at an hour of its own between 08:00 and 17:00, and two on their way island
+  wide. A broken mark is replanted a day after it broke; a spot broken three times moves to the next best bearing. In a
+  world the marks have never seen, each village's first head is built unseen, one every two seconds, wherever no player
+  is within 150 m. Eight bearings are tried a step, best first; a village whose best are water or cliff goes on from
+  there the next time.
+- Seen or counted: with a player within 150 m (or the family's members out as real actors) the nearest free male walks
+  out with the game's own `PlaceEffigy` walk (`NpcBuild.Plant`) and the mark goes up as he arrives; with nobody near it
+  is built after the time the walk would have taken, and if someone has come near the spot by then the family tries
+  again two game hours later.
+- Smashing a mark where a member can see is a deed (-12) and breaks a truce like a smashed hut; unseen, the family finds
+  it broken on its next pass and blames nobody. A gift left within 12 m of a mark is a gift at the village's effigy.
+- The player reads them: near a head the codex entry "Marks at the edge" (section "Standing and truces") gets its first
+  note, near a totem its second. At night under a truce, "its land" ends at the marks.
+- Kept in the world save (`modstoke.wilds` / `marks`, keyed by village number, since marks belong to the land); after a
+  load the saved marks are checked against the standing effigies in one pass, and one not found by its key is looked
+  for where it stood, one every two seconds. `wilds.marks` on the console shows them; its `plant`, `great`, `clear` and
+  `seed` forms are for tests (`seed` starts the unseen first heads over, for every village that has none).
+
+**Over the wall.** When a player's wall or palisade stands between a family's hunters and the player (`NpcActions`'
+barrier read: the family's own navigation finds no way, and the first thing built in the line between them), what the
+family does depends on its `walls` lesson:
+
+- Not learned: nothing. The game's own milling, bump-bash and occasional vault stay.
+- Wary, "they test": after six seconds blocked (three on Relentless), one regular or named male climbs with the game's
+  own climb, the one whose own read shows a window or else the lowest piece he can clear, and one heavy or fat member
+  breaks at the wall with its own bash. The game's swing lands on whatever is in front of him, so he breaks the piece
+  in his way, or the gate or the weakest piece when he stands within 3 m of it. At most one test every twenty seconds.
+- Answered, "they come together": two climbers (three on Relentless) at spots at least 4 m apart, every heavy and fat
+  member at one piece (the gate first where they stand at it, else the piece in each one's way), the women breaking at
+  it with the regular male's bash where their bodies have its animation and holding outside otherwise, muddies
+  throwing, the rest waiting 6 m outside; at night the torches go with the breakers. A member whose climb or bash the
+  game refused is left alone for ten seconds.
+- Only males climb, and only where the game's vault clears the wall in one go (2.8 m, measured on player walls: five to
+  seven logs are climbed, and so is a palisade of full logs, 2.3 to 2.6 m, as seen at its gate) and the posts are not
+  sharpened; a male facing a
+  wall too tall or spiked breaks at it like the others. No breaking while the game's Structure Damage is
+  off. A climber still outside eight seconds after his vault was asked steps back and that piece is not tried again for
+  ten minutes; a bash that hurts nothing in twenty seconds is dropped; after four minutes with nobody over and nothing
+  broken the family's hunters go home and the walls are counted as having held.
+- What happened is kept per player once a member who took part lives to tell it (`Ways` in the ledger, four players at
+  most): came over, died trying, broke through, held. A family that loses two more men on the wall top than it gets over
+  bashes there instead; one the walls held twice comes only at night with fire. The first time a family comes over or
+  breaks through on a game day the player is told ("The village on the north shore has come over your wall.").
+- `wilds.walls` on the console shows the families at a player's walls, who climbs, who breaks and what each has
+  learned; `way <family> climb|bash|round` overrides a family's choice for tests.
+
+**Cover from a rifle.** A cannibal a player shoots from further than it can throw (20 m) goes to ground at the nearest
+place within 12 m that his eyes do not reach (behind a tree, a hut, a rock) and crouches there; the men borrow the women's
+own cover run, the muddies hide with their own. In the open middle of a village there is often no such place, and then
+the game's own fight goes on. Who goes with him follows the family's `ranged` lesson: those within 8 m of the one hit
+at first, everyone within 25 m once Wary, within 40 m once Answered. A hit from within reach, from the water or under a
+truce is the game's own fight. `wilds.cover` on the console shows who went and how soon the shooter lost sight of them; `wilds.cover <npc>`
+sends one to cover from this machine's player, for tests, and `wilds.cover <npc> <steam id>` from the player named (on a dedicated server,
+which has none of its own).
+
+**Answers to the mutants.** What a family learned from its fights with the mutants (the ledger's Mutants block, from
+fights a member got home from) shapes the next ones; a family that has learned nothing fights as the game has it.
+
+- `reach`: a member within 4 m of an Armsy, Legsy or Holey runs back from it instead of circling inside its reach; once
+  Answered, its spear carriers throw from 12 to 20 m, with one full pack each.
+- `fire`: by night, with Puffies near, its men take up torches that give off light the AI sees, and the Puffies run from
+  them as from a player's. No other kind cares, so nothing is lit for them.
+- `fall back`: its women, and anyone under about a third of their health, go home.
+- `focus`: a mutant beaten to under 30 % of its health with three of the family within 10 m of it is routed.
+- `bring them home`: the nearest of its men drags a dying member clear.
+- `wilds.ledger mutants <family> <reach|fire|fallback|focus|bringhome> [times]` teaches one for tests.
+
+**Mourning and the pyre.** From Wary up, when a member dies near a player his kin within 80 m come to him: the women
+kneel and wail over him, the men crouch to look at him (the game's own `MournLovedOne`, `WorldMournBody` and
+`CombatMournBody`, run at the body). Nobody eats or beats one of their own dead, or a body another family is mourning,
+and the family's hunt stops for three to six minutes: no search parties, no hunting, nobody running to a fight. Once
+kin have come, the death goes into the ledger as grief against whoever killed him, a player or a kind of mutant; it
+fades over the days, and while it lasts a member who sees that player, or fights that kind, comes at them angrier.
+Once none of them is fighting near him they pray at a spot placed 5 m beside him; once none still kneels by him (40 s
+at most), a man who mourned him lays the game's own campfire at his chest, and the body burns to bones in about 35 s
+while they pray; then the prayer ends and the fire is put out, leaving a burnt-out fire. Kin who die within 15 m go on
+the same pyre, or once the body is found to have no pyre, each has a rite of his own. A family has one prayer spot,
+so a second rite of the same family waits for the first one's prayer to end, and kin at the first come to the second
+once it lets them go: its body burned, or with no pyre, its prayer over. Heavies and the faceless carry nothing the
+game mourns at, so their rite is the prayer and the fire alone. The fire is nobody's: no deed or lesson comes of it.
+The fire and the prayer spot stand only on the game's own clear ground outside bases, with nothing built within 6 m
+(the prayer spot tries four sides of the body): a member killed by a player's walls is mourned and prayed for, but no
+fire is laid and he is left where he lies, about 45 s of prayer in place of the burn. The burnt-out pyre stays in the
+world save until the first dawn at least six game hours on; then, once no player is within 50 m, the game's own destroy
+takes it away, charged to nobody, so saves do not collect them. A pyre a save caught burning is put out after the load,
+and one a player lights again stays while it burns. `wilds.ledger` shows each family's grief, the rites under way and
+the pyres left to clear away; `wilds.ledger pyres [hours]` ages them by a day, or the hours named, for tests.
+
+**Evenings at the fire.** From Wary up, a family near a player keeps an evening at its village fire through
+`NpcGatherings`: from 17:00 its members sit at the fire, after dark one woman dances there (two where there are four
+women or more, always the same ones), and 25 s after it forms two men are sent into the village's fighting ring
+together; once both have stood there a few seconds, one the game has not counted in is taken in, and the game's own
+fight follows. Members within 10 m of a dancer or a fighter clap for them. The first alarm (a member
+alerted to a player, in a fight or hurt) breaks the evening up; it may form again after two minutes of quiet, three
+times an evening at most, and it ends at 22:00. A family mourning one of its dead keeps no evening. Every part is one of
+the game's own groups (`WorldSitByFire`, `DanceInVillage`, `FightClub`, `ClapForFriend`). `wilds.round` lists the
+evenings; `wilds.round gather <family> [night]` and `wilds.round end <family>` start and end one for tests.
+
+**The working day.** From Wary up, between 07:00 and 17:00 a family near a player works. One that has understood the
+stone axe (see know-how above) sends a man out to a tree 30-80 m from its village on the side its nearest player is
+on, one tree every four minutes at most: he walks up with an axe in his hand, faces the trunk and strikes it six times,
+and it falls the game's way, trunk, logs, stump and regrowth all the game's own. A tree falls only where a player can
+see it; one he can't see keeps standing while he is near and is a stump the next time he comes by. A woman of the
+family then drags its logs home one by one to the huts round the village fire and lets go of each there; a log she
+can't get to or that will not come, caught on a rock or a hut, is left where it lies and nobody is sent for it
+again, and one that stopped against the huts counts as home, as does one brought home that rolled a little. A family without the axe fells
+nothing: it gathers deadfall, counted, and drags home only logs a player left lying out by the village, from his
+fells or his piles. Now and then a man goes to a berry bush near the player, crouches at it, walks home and crouches
+at the fire, and a handful of the game's berries lies there for anyone to take, on a dedicated server too. Nobody
+works while the family mourns, keeps its evening or fights; a man with a war
+club puts it down for the axe while he fells and takes it up again after; work stops when the worker is alerted to a
+player, hurt or killed, and a killed woodcutter's tree stays standing. Away from every player (none within 300 m of
+the village) the felling is counted instead: once a game day a tree 30-80 m out becomes its stump, which the game
+saves and regrows like any other. A Modstoke player sees the swing and the family's stone axe in his hand (the stone
+tools below); a vanilla player sees him knock at the trunk with one arm, his bone club in the other
+hand. `wilds.work` shows each family's woodcutter, hauler and forager, the deadfall and
+the stumps counted; `fell`, `haul`, `forage` and `count <family>` are for tests.
+
+**War clubs.** From Wary up, a family that has understood the war club (two sightings of a player fighting with a
+club, see know-how above) makes its own. A man of the family near a player becomes its maker; a club takes him six
+game hours, counted whether or not anyone is near once he has begun, and near a player from 07:00 until the evening
+at 17:00 he sits at the village fire at it (`WorldSitByFire`, in a gathering of his own that holds only his wanders,
+so the rest of the family goes about its day). Killing him loses the club in hand. A finished club goes into the hand
+of a man of the family near a player who has none and is not out felling or picking, else onto a weapon rack by the
+fire: the game's own rack, put down and filled the way Kelvin fills a blueprint and hung a club a hook the way a
+player hangs one, so it is a saved structure every client sees and a player can take the clubs from. The family stops
+once its men near a player are armed and its rack holds four. A war club is the game's crafted club (477, the skull on
+a haft) in his left hand in place of the bone club (`NpcWeapons`): 40 damage to the bone club's 35, before the world's
+enemy damage setting, and a blow heavy enough (weight 4.5) to knock a player down unless he blocks, once in ten
+seconds from the same man. He keeps it until he dies, offscreen and back and across saves, and puts it down only
+for the axe while he fells (`modstoke.wilds` / `loadout`, by the family's key). A Modstoke player, single or joined, sees the club and
+takes its blow; a vanilla player sees the bone club and takes the bone club's blow; and the game's save holds nothing
+of it but the rack. `wilds.loadout` shows who makes and carries clubs, each maker's hours and place and each rack;
+`give <npc>`, `make <family> [hours]`, `rack <family>` and `spot <family>` are for tests.
+
+The families' stone tools are Wilds' own models, from the `modstoke-wilds-tools` bundle beside the mod: a woodcutter
+fells with the family's stone axe, every man of a family that has understood the flint knife carries one (28
+damage) unless he carries a war club, and the heavy of a family that has understood the club swings a stone maul
+(52-58) in his right hand in place of his club. The axe and the maul come in three makes, crude, good and fine, by how often the family has seen the
+craft done (up to three sightings, four to six, seven and more). The first time a family's maker sits down to work,
+its work spot is laid out round one of the fire's own seats, and from then on its maker sits at that seat whenever
+he is at his work (waiting while someone else sits there), his tools about him: the seat log just behind him, anvil stone, hammerstones, antler billet,
+flakes, shavings, half-made hafts and roughouts and a finished maul leaning on the log, as the art's ground plan has
+them, kept with the family's loadout. Modstoke players near it see it; vanilla players see the bone clubs, the
+heavy's club and no spot.
+
 ### Server Dismember-Hit Policy
 
 `ServerDismemberHits.Receiving` exposes `DismemberHitEvent` before
@@ -3792,6 +4133,100 @@ database, with ID checks and publication readback. This does not author layouts,
 register arbitrary network prefabs or establish multiplayer acceptance. See
 [native runtime actions](SOTF_RUNTIME_ACTIONS.md) for execution and asset ownership.
 
+### Saved items whose mod has not registered yet
+
+The game reads a save once, as the world loads, and passes over every item
+whose id is not in the item database at that moment; the next save then loses
+it. An id inside a range an installed mod reserved (`ItemIds.TryReserve`) is
+that mod's before it registers, so such an item is kept instead:
+
+- What the inventory carries and every other item manager read from the save
+  (each storage slot of a structure or rack, the bag a dead player leaves, what
+  a companion carries), and items lying in the world, wait where they were
+  read. One saved in the hands waits among the carried items, since the game
+  cannot put an item it does not know in a hand; a quick-select slot or hotkey
+  keeps the id.
+- Every save made meanwhile writes them as they were read.
+- Once the id registers through `ItemRegistration` they go back through the
+  game's own calls within a frame: a unique item is read with its modules as a
+  load reads it, a stored one shows on its rack, one lying in the world is laid
+  out again, and a slot or hotkey takes the id back unless the player has
+  filled it since. What does not go back (the game's read makes nothing of
+  it) waits on there for the next registration, and saves keep it. Under
+  strict inventory this waits until it is no longer armed.
+- They go back one saved block a frame, then one item lying in the world a
+  frame, so a late registration is not read back in one frame. A weapon item
+  registered late is first given its places on the mat, the crafting mat and
+  the racks, one a frame; until then nothing goes back, as a rack could not
+  show it.
+- On a multiplayer client only the player's own inventory and the bag it left
+  where it died wait; the host keeps the world's containers. One that waits
+  among the carried items when the player dies stays with the player rather
+  than going into the bag, and comes back into the inventory.
+- An id no installed mod reserved is left out as before.
+
+The inventory is read within frames of the item database coming up, so a mod
+registers its items in the first frame `ItemRegistration.RuntimeRegistrationReady`
+is true, trying every frame until then, and its items load as the game's do.
+
+### Mod items lying in the world
+
+The game keeps no loose pickup in a save, its own dropped weapons included:
+only a pickup with a `WorldItemSaver` (the radio, the hang glider, the Knight V)
+goes into `WorldItemManager`'s part of the save, and on load the game lays that
+item's pickup where it lay and saves it again until somebody takes it. A
+registered mod item (any id an installed mod owns) that comes to lie in the
+world gets one from the world's authority, so it lasts as long as the world:
+
+- In single player and on a host, as `PlayerInventory.DropItemInternal`
+  spawns its pickup. Every drop ends there: from the inventory mat, from the
+  hands, an item the pack had no room for, and the SDK's own drops.
+- On a server, as `CoopServerCallbacks.OnEvent(DropItem)` spawns the pickup a
+  client's drop asked for (`ServerItemDrops.Handled`).
+- Where a thrown weapon item lands (weapon items, above).
+
+Each save writes the pickup's item instance (ammunition, attachments) and a
+bundle's count into the `modstoke:dropped-items` world record under the saver's
+name, and a taken one leaves it. The load lays the pickup still where it lay, as
+placements are laid, and gives it that instance through the game's own read of a
+unique item: one laid falling could drop through ground not streamed in yet and
+be gone. A pickup with a lifetime keeps lying (`CancelDespawn`). A weapon
+that replaces its donor is saved as the donor and read back as itself where it
+replaces it, as carried ones are, so a world opened without its mod shows the
+game's weapon. Where not every player has the content (an
+`allowVanillaClients` server) nothing new is kept and a saved one stays in the
+save without being laid, as placements are not laid there. Placements are laid
+by `ItemPlacements` on every load until taken and get no saver.
+
+A client writes its own player save, and only where the game has it do so: at
+a shelter or bed it saves at, on the game's queued client autosave and on the
+console's `saveplayer` (the only callers of `CoopSaveUtils.SavePlayerData`). A
+dedicated server's autosave writes the world alone and a host's save menu the
+world and the host; neither asks the clients. So an item a client drops is
+still in that client's save until it saves again, and after a rejoin it was
+carried and lying both. The server therefore asks a Modstoke client to save
+after each drop or throw of its that the server spawns and a duplicate matters
+for (a mod's item, a game item whose pickup has its own saver, one unique to
+its instance, anything a player carries one of; not resources, food or
+ammunition), and after it takes a pickup the world save keeps (the Owner key
+`modstoke/drops.save`). The game's player save takes 7-16 ms in one frame, so
+the client saves as its pause menu opens or its inventory closes, or at once
+when the server hurries it (`modstoke/drops.now`: another player wants the
+drop, or the world is saving), and answers with the intent
+`modstoke/drops.saved` once a save of its own went through. Until then the
+drop stays out of the world save and no other player can take it: Modstoke
+clients get the waiting drops (`modstoke/drops.held`), refuse a take with a
+toast and ask the server to hurry the owner (`modstoke/drops.wanted`). If the
+client leaves first its dropped pickups go, since its save still holds them.
+Vanilla clients take part in none of it: their drops are the game's, and a
+take of theirs only hurries the owner.
+
+`PlayerInventory.DropItemFromInventory` only spawns the pickup: the mat's drop
+(`InventoryLayoutItemGroup.OnDropItemFromInventory`) calls it, or `DropItem` for
+a one-to-one group, and then `RemoveItem`. A mod calling it alone leaves the
+item carried and a pickup beside it; use `Inventory.TryDropStoredItem` or
+`TryDropCountedItem`.
+
 ### Items with their own model
 
 `ExecuteItemRegistration(CustomItemDefinition, ItemModel)` authors a counted item
@@ -3861,8 +4296,11 @@ never equipped and none of its scripts run.
   ("Modstoke held <id>") for its lifetime, as the donors' own controllers do,
   and drops it once the hand has lowered the item.
 - With `AnimatorId = Donor` (the default) the hand's animator item id reads as
-  the donor's while held and is cleared on unequip, so animations keyed on the
-  donor's id play and no pose is left behind. `Own` keeps the item's id. The
+  the donor's while held, so animations keyed on the donor's id play. On
+  unequip the game clears that id and switches the item's pose variables off
+  only while the hand still reads the item's own id, and does neither
+  otherwise, so the SDK hands the own id back just before that call and no pose
+  is left behind. `Own` keeps the item's id. The
   GPS tracker, walkie-talkie, radio and action camera have no animator
   variables at all: their poses are chosen by that id alone, so they need
   `Donor`.
@@ -3932,6 +4370,294 @@ be installed, held mod items are refused in such sessions instead. The
 agreement digests networked id reservations, not donors, so two versions of a
 mod with different donors agree but show different poses.
 
+#### Weapon items
+
+`ItemRegistration.ExecuteWeaponRegistration(definition, new WeaponItem {
+DonorItemId = 355 })` registers a weapon as an item of its own, started from
+one of the game's weapons (the donor). It is the only path that takes a weapon
+as donor; modeled items still refuse weapon types.
+
+- The item gets a copy of the donor's item data and copies of its held prefab
+  and pickup, with the new id written wherever a component carried the donor's:
+  the held item's identity, the ranged weapon or axe controller, the hit data,
+  the model loader and the pickup. The game then equips, aims, fires, reloads,
+  swings, drops and saves it as its own, with the donor's ammunition,
+  attachments, blood and plating. Its instances get their modules as the
+  donor's do, when the weapon first comes into the hand.
+- The definition is a `CustomItem` without asset references, with an id from
+  1000 up in a range the mod reserved. Its base item, when given, is the donor.
+  Item type, spawning and hotkeys are the donor's whatever the definition says.
+  The donor is one of the game's own weapons held in one hand slot (`Weapon`,
+  `RangedWeapon` or `Axe`, and `Equippable`); anything else is refused with
+  `weapon-donor-unavailable`.
+- Name and description go into the game's Items table for the current locale.
+  `Description` left null keeps the donor's text, `Icon` left null its icon.
+- The pickup keeps the donor's Bolt entity under prefab id
+  `33000 + itemId - 1000`, as a modeled item's does.
+- A weapon the game throws as its own round (the crafted spear, whose held
+  weapon loads the spear itself) gets round data of its own. A throw flies
+  the projectile the held weapon's round data names and lands it as that
+  data's impact object, which for the spear is its pickup, so a copy thrown
+  with the donor's data came back as the donor. The item's projectile is a
+  copy with its id in it that keeps the donor's Bolt entity, so another
+  player is sent the donor's projectile in flight; it carries the thrown
+  item's instance, and `WeaponModels` announces the model a donor's
+  projectile loads as that item's when it does. It lands as a copy of the
+  item's pickup with the pickup's prefab id, named apart because the impact
+  pool (`Pool_Particles`) keys its prefabs by name, so where it lands is the
+  item's own pickup.
+- A thrown weapon item lying in the world is kept in the save as a dropped mod
+  item is (below). The world's authority gives a landing its saver: single
+  player and a host when the impact plays
+  (`ProjectileImpactObject.PlayParticles`), a server when a client's landing
+  reaches it as an entity that client owns (so it goes when that client
+  leaves, as the game's own does).
+- Each player's props get the weapon's hand definition the first time the game
+  looks for it, from the donor's locator. While held, the hand's animator item
+  id reads as the donor's, so the donor's draw, aim, reload and swing
+  animations play, and it is handed back before the game clears the pose, as
+  for held items.
+- Register in the first frame `RuntimeRegistrationReady` is true, and retry on
+  `registration-busy` and `*-not-ready`: a loading save names its weapons a few
+  seconds after the item database is up, and the load fails on an equipped item
+  the game does not know.
+- In multiplayer a weapon item follows the held item rules above: a networked
+  id, the publication gate, and no equip on a client under strict inventory
+  yet. None of this has run in a multiplayer session.
+
+A weapon's meshes, animator and attachment slots are not in its held prefab.
+The game loads the item's model into each held instance, pickup and mat row
+when it appears. `WeaponModels.Ready` is raised on the Unity thread once for
+every model instance the game loads for a weapon item, after the game's own
+setup of it, with the item id, the loaded model (`Root`), the held item,
+pickup or mat row it was loaded into (`Owner`), what it is for (`Use`: `Held`,
+`Pickup`, `Mat` or `Other`) and whether it is the local player's (`Local`).
+That is where a mod gives the weapon its own look, for
+example by binding its meshes to the model's parts. A weapon lying on a rack
+or on the plating station is announced with `Use` `Other`, and its `Owner` is
+the model itself. Subscribe before
+registering. The game loads a new instance on every equip, for every pickup and
+each time the inventory or the backpack opens, and now and then twice for one
+mat row, so prepare each instance as it is announced and keep mod state outside
+it. A handler that throws is logged once per item and the other handlers still
+run. A dedicated server loads no models and raises nothing.
+
+`WeaponModels.Watch(itemId)` does the same for one of the game's own items
+that a mod names without registering or replacing it, such as the arrow a
+remastered bow shoots or the crossbow's bolt: every model instance the game
+loads for it raises `Ready` with that item's own id. Call it at startup beside
+the subscription; a model loaded before the call is not announced afterwards.
+Watching an item twice, or a weapon item, changes nothing, and a watched donor
+is still announced under its replacement's id. The hook runs for every item
+model the game loads, and one that nobody named leaves after one lookup.
+
+The game gives an arrow or a bolt a model of its own each time it shows one,
+through the same step, so each of these is announced:
+
+- Loaded on the bow or the crossbow: on equip and after each reload the
+  weapon's controller (`RangedWeaponController.UpdateLoadedAmmoVisuals`) puts
+  the ammunition's projectile prefab under the weapon's
+  `ProjectileVisualTransform`, and its renderable loads the model. `Use` is
+  `Other` and `Owner` the model itself; it sits a few objects below the
+  weapon's model. Setting an arrow's upgrade reloads it.
+- In flight: `RangedWeapon.Shoot` takes a projectile from the ballistics pool
+  (`Ballistics.Weapon.Shoot`, `PoolingManager.Get`), which loads a new model
+  (`Other`).
+- Stuck in a tree or the ground: on impact
+  `Ballistics.BulletHandler.surfaceImpact` puts the ammunition's pickup there,
+  from the `Pool_Particles` spawn pool or instantiated, and it loads its model
+  (`Pickup`). The game stops the model with its middle at the surface: a
+  carbon arrow 0.49 m in, a crossbow bolt 0.43 m. A hit on a body takes the
+  same pickup, held to the target (`ProjectileImpactObject._stickToTarget`,
+  `ProjectileNetworkProxy.StickToTarget`); that was read from the game's code
+  and not seen in a world.
+- Lying in the world as a pickup, placed by the world or dropped (`Pickup`).
+- The rows in the inventory mat's weapon crate, which the mat draws at 0.55
+  (arrows) and 0.5 (bolts) (`Mat`).
+
+Every shot and impact in the tests loaded a new model. An arrow's upgrades
+(fire, shock, poison, explosive) are children of the same model beside its
+`TacticalBowAmmo` renderer and are switched by the game there, so a mod that
+gives that renderer another mesh keeps them. Not announced as the
+ammunition: the still bolt that the crossbow's own model carries
+(`ProjectileVisualTransform/CrossbowAmmoBolt`, inactive in every dump), which
+comes with the crossbow's model, and the crossbow's quiver of three bolts,
+which is part of the crossbow's mesh. The player carries no quiver on the
+body.
+
+`ReplacesDonor = true` puts the weapon in the donor's place for the local
+player in single player:
+
+- `PlayerInventory.AddItem`, `Owns`, `AmountOf` and `TryEquip` called with the
+  donor's id act on the replacement, so pickups, loot, crafting results, story
+  grants and `game give` hand out the replacement. A donor's own instance, such
+  as a world pickup's, becomes the replacement's and keeps its modules.
+- When a player object appears, the donor's per-id data becomes the
+  replacement's: its place and row on the inventory mat, its backpack
+  quick-select row and placements, its places on the crafting mat, every
+  recipe that takes or makes it (each keeps its weapon mod), the item
+  plating station's list, the places the weapon rack, the wall rack and the
+  plating station keep for it, and the player's vital item list and default
+  weapon. The rack places are changed in the loaded structure prefabs, so
+  every rack built or read from a save afterwards takes the replacement, shows
+  it and hands it out. Recipes the SDK builds for mods are written with the
+  session's ids as they go onto the mat, so a mod's recipe names the game's
+  weapon and takes whichever stands for it.
+- The game's inventory check on load counts items past those calls. While it
+  runs, a carried replacement counts as its donor too, so the check neither
+  hands the emergency pack back to a player who has the replaced tactical axe
+  nor adds a second axe.
+- A donor's model loaded anywhere, such as a pickup not yet taken, raises
+  `WeaponModels.Ready` with the replacement's id.
+- Saves keep the donor's id. Wherever a save names an item, the replacement is
+  written with the donor's id and read back as the replacement, with its module
+  records untouched: the player's quick-select slots and equipped items, every
+  item manager (the inventory, each slot of a weapon rack or the plating
+  station, the bag a dead player leaves) and the hotkey table. So the world
+  opens without the mod and shows the game's weapon with its ammunition,
+  attachments and plating, on the rack it was left on and under the key it
+  was given. What a companion carries is written the same way and read back as
+  the game's weapon, since the game's code for companions names its own. State
+  of the mod's own belongs in the mod's save data.
+- The game also keeps a few flags per item in the player's state, by name:
+  first equip seen (`seenFirstTimeEquip_`), new in the inventory
+  (`isNewItemInInventory_`) and times crafted (`crafted.`). These stay under
+  the replacement's id. They are names, not item ids, and a game without the
+  mod never asks for them. The replacement gets its first-equip look once, as
+  a new weapon does, and the game's weapon gets its own once should the world
+  be opened without the mod; a crafted count starts again on either side.
+- One weapon replaces a donor; a second is refused with
+  `weapon-donor-replaced`.
+- In a network session replacements stand back for now, because the server's
+  inventories, recipes and grants still name the game's weapons. The donor
+  stays itself there: the four inventory calls answer the replacement's id
+  with the donor's, what a single player session re-keyed earlier in the same
+  run is given back, rack places included, and a saved donor is read as the
+  donor wherever it lies. Its models still
+  raise `WeaponModels.Ready` with the replacement's id, so the weapon looks
+  the same. Checked with one client on a dedicated server.
+- `ItemRegistration.TryGetReplacement(donorId, out itemId)` and
+  `TryGetWeaponItem(itemId, out weapon)` tell other mods. `TryGetReplacement`
+  answers for the current session: false where the donor stays itself.
+- Mods go on naming the game's weapons by the game's ids. What the SDK keeps
+  by item id follows by itself: `CraftingRecipeRegistration` recipes,
+  `WeaponAttachments` targets (a sight registered for the rifle mounts on the
+  rifle's replacement), `ItemCondition` records, which stay under the game's
+  id, and codex entries. A table of a mod's own that is keyed by the game's
+  item ids, such as handling profiles or a list of tools, is read with
+  `ItemRegistration.GameItemOf(itemId)`: the donor for a weapon item that
+  replaces it, and any other id unchanged. A weapon item that replaces
+  nothing keeps its own id there; a table that should cover it as the game
+  weapon it was made from, as Combat's handling does, reads
+  `TryGetWeaponItem(itemId, out weapon)` and the weapon's `DonorItemId`.
+  Events and item instances report the id the player really carries.
+
+Not replaced yet: the weapons the game hands to Virginia, the intro's axe, the
+plated weapons achievement and inventories a server keeps.
+
+A weapon item that replaces nothing (`ReplacesDonor` false) keeps its own id
+everywhere and has no donor's place to take. The game keeps one inventory mat
+group, one crafting mat place of each kind and one backpack row per item id, so
+the SDK gives the weapon copies of its donor's on every player object:
+
+- Inventory mat: a copy of the donor's `InventoryLayoutItemGroup`, taken from
+  the loaded player prefab (whose groups have never run), with the new id on
+  the group, its rows and their model loaders, the weapon's item data and the
+  live inventory. It is the game's own group, so the row loads the weapon's
+  model (`WeaponModels.Ready`, `Use` `Mat`), shows its attachments, equips on a
+  click and goes onto the crafting mat as the donor does.
+- `WeaponItem.MatOffset` chooses the page. Null, the default, is a weapons
+  page ([below](#the-weapons-pages)): the copy sits in a holder that the page
+  places, under `MatCategory.Weapon`. The footprint is measured from the first
+  model the row loads, which also centres the weapon on its holder and sets it
+  on the fabric; it lies turned and scaled as the donor lies in what holds it,
+  a weapon case for a firearm, and straight where the game lays the donor
+  askew. A weapon lies at its real size; only one longer than the longest lane
+  (1.48 m) is drawn smaller to fit. A value puts the copy on the game's own
+  page instead, that far from the donor's place (metres, along the axes of the
+  donor's parent). With every game weapon carried, the long guns fill the left
+  of that page and the axes, blades and clubs the right, their outlines
+  overlapping (measured in the test world), so a new weapon has no free row
+  there and an offset is picked by eye for one weapon.
+- Crafting mat: a copy of each place the donor has among the mat's own
+  ingredient and result groups, added to the mat's lists when it has already
+  set itself up. The game's own attachment recipes for the donor (each
+  `ApplyWeaponMod` recipe that takes it, and its dismantle recipe) are copied
+  for the weapon at the end of every recipe list, in item id order, so a
+  weapon started from the pistol takes the pistol's suppressor, laser,
+  flashlight and rail. Recipes a mod made for the donor are not copied: that
+  mod names the weapons it means. The game parks the places none of its own
+  recipes use beside the listed ones. A parked result place (the rifle's) is
+  copied into the listed places, where the parked one lies and switched off as
+  it is; the crafting mat switches it on for a mod recipe that makes the
+  weapon, so the recipe works for a player who has never carried one. A parked
+  ingredient place (the crafted club's) is left alone, because the game lays
+  an item on any place it lists whether or not a recipe takes it; such a
+  weapon gets a place from the SDK when a mod recipe takes it, as the game's
+  own tools do, which shows a copy of the model its inventory row has loaded.
+- Backpack: each backpack the game makes gets a copy of the donor's
+  quick-select row before it shows its slots, and the slot hooks' offset lists
+  get the donor's offsets under the new id.
+- Saves carry the weapon's own id: the world needs the mod. When a save names
+  an item no installed mod provides, the Loader takes the id out of the
+  player's hands, the quick-select slots and the hotkeys before the game reads
+  them and logs which items were left out. The game itself passes over such an
+  item among the carried ones but throws on one in the hands, which used to end
+  the inventory's load half way. The item is lost with its mod; the rest of the
+  inventory, the inventory check and the hand-backs run as usual. An id in a
+  range an installed mod reserved waits for its mod instead (Saved items whose
+  mod has not registered yet).
+- Racks and the plating station: a hook takes a held item only if one of its
+  place templates names the item, lays it at the offset the hook lists for
+  it, and the station also asks its list of what it plates. The weapon gets a
+  template copied from its donor's on every hook that takes the donor (the
+  weapon rack's four, the wall rack's, the station's), the donor's offset and
+  a line in the station's list: in the loaded structure prefabs, so whatever
+  is built or read from a save later has them, and on what already stands.
+  A weapon whose donor a hook does not take is not taken there either. The
+  stored weapon is saved under its own id with the structure, modules and all.
+
+`ItemRegistration.ExecuteAmmunitionRegistration(definition, new AmmunitionItem
+{ DonorItemId = ... })` registers ammunition of a new calibre from one of the
+game's ammunition items, by the same rules as a weapon item with nothing to
+hold: the donor's data (its ballistics among it), pickup and mat rows under the
+new id. `WeaponItem.AmmoItemId` then has a weapon that replaces nothing load it:
+the id is written into the weapon's own list of compatible ammunition and
+wherever its held prefab names the donor's round, so the reload takes the new
+item from the inventory and the weapon's saved module names it. The donor
+weapon has to load exactly one kind of round (`weapon-ammunition-unavailable`
+otherwise), and the ammunition is registered first. The game counts the boxes
+it shows on the mat by a rule written for its own calibres; a new one shows a
+row per round carried, up to the rows its donor's group has. Where the donor's
+rounds land as the donor's pickup (the bow's arrows), the new ammunition gets
+round data of its own as a thrown weapon does, so its rounds land and are
+picked up as the new item; they are not kept in saves, as the game's are not.
+
+Where new weapons come from:
+
+- Loot: `LootTables.TryAdd` takes a weapon item as it takes any mod item; the
+  pickup a container spawns is the weapon's own. `LootPouch` (what cannibals
+  carry) and `HangingBody` (the dead workers in the caves) name the body
+  tables. A rolled weapon is a whole weapon: give it a small weight and
+  `maxCount: 1`.
+- Fixed places: `ItemPlacements.TryAdd(modId, key, itemId, position, rotation,
+  out problem)` lays one pickup at a world position, lying still as placed. The
+  game does not keep loose pickups in a save, so the pickup is laid again each
+  time the world loads until somebody takes it; then the world save records
+  the key (`modstoke:placements` in the gameplay store) and it is never laid
+  again. `WasTaken(modId, key)` reads that on the authority. Single player, the
+  host or the dedicated server lays the pickups; in multiplayer only while
+  `ContentAgreement.CanUseNetworkedContent`. Single player and a host lay them
+  while the loading screen still covers the world, and the world fades in once
+  they are laid, so a mod that dresses a pickup as it comes does it unseen.
+  A pickup that disappears for
+  another reason counts as taken. Up to 256 placements; register at mod start
+  in every process.
+- Recipes and prints: `CraftingRecipeRegistration.TryRegister` with the weapon
+  as result, and `PrinterBlueprints.TryRegister`, which prints the weapon's
+  pickup.
+
+
 ### The mod gear page
 
 The game's roll bag has a place for each of its own items and no room left, so
@@ -3941,7 +4667,9 @@ pages:
 
 1. the game's items;
 2. mod gear, while the player carries at least one item that lies there;
-3. the game's building materials, while creative mode is on.
+3. one weapons page after another, each while the player carries a mod weapon
+   that lies on it ([below](#the-weapons-pages));
+4. the game's building materials, while creative mode is on.
 
 Creative mode is a game setting that can change during play, for example when
 an admin switches it, so the third page comes and goes with it; the game reads
@@ -3950,7 +4678,7 @@ the building page if the player closed it there and creative mode is still on.
 The game itself remembers that page whatever the setting and only lets a player
 leave it while creative mode is on, so the loader forgets the page when the
 inventory opens with creative mode off.
-The crafting mat keeps its contents between the first two pages, which is how a
+The crafting mat keeps its contents between all but the last, which is how a
 mod item combines with one of the game's. Entering or leaving the building page
 clears it, as the game always did.
 
@@ -3975,14 +4703,57 @@ position and turn, and the mod lifts and turns its visuals on the row.
 `TryCreateLayout` still places a group beside one of the game's on the first
 page.
 
-The page adds no bindings of its own. It steps on the game's inventory mode
-action and shows the game's prompt for it, and items take hover, clicks and the
-crafting mat through the game's inventory actions, so a controller and a
-player's rebinds work as they do for the game's items. A controller's cursor is
+The pages step on the game's inventory mode action and show the game's prompt
+for it, and items take hover, clicks and the crafting mat through the game's
+inventory actions, so a controller and a player's rebinds work as they do for
+the game's items. With more than two pages to step through, the prompt also
+says which is open ("Toggle Mode   2 / 4", counting the pages the key stops
+at). Two keybinds of the Loader's own, rebindable in the Mods menu, turn the
+pages both ways and pass the building page by: Previous inventory page (Page
+Up, left bumper) and Next inventory page (Page Down, right bumper); the
+bumpers are free in the game's inventory and turn pages in its menus. A controller's cursor is
 drawn to a snap anchor on the item under it; the SDK puts one at the middle of
 each gear place. The cursor takes it while it is over the part of the item that
 covers that middle, which for an item built from several colliders is not all
 of it.
+
+### The weapons pages
+
+The gear page's four long columns are shared with the mods' weapon parts and
+were full after four long weapons, and the game's own page has no free row. So
+the weapons mods add, and their ammunition, lie on pages of their own: the
+roll bag once more with everything else put away, laid out as a weapons roll.
+
+- A page is nine lanes: the five long columns right of the crafting mat, the
+  two pocket columns left of it, and two on the open panel beyond those. A
+  weapon lies along its lane at its real size, its far end in line with the
+  others at the top of the bag. A lane is 0.96 m of fabric. The first weapon
+  in it may run past the near end, as the game lets its own spear and bows
+  hang over the bag's edge: to 1.10 m in four of the right-hand columns, to
+  1.36 m in the first of them and the two pocket columns, and to 1.48 m in
+  the wider of the panel's two, where the fabric runs on. A weapon wider than the fabric between two
+  zip strips may lie up to 10 cm over them when it is alone in its row. What
+  is left of a lane's fabric behind a short weapon takes another, and two slim
+  ones lie side by side.
+- The flaps and the pockets above the crafting mat hold what is small (up to
+  0.3 m either way): sidearms, grenades, cartridges. A small weapon looks
+  there first and takes a lane when they are full.
+- Weapons are sorted ranged first, then what is swung, then the rest, then
+  ammunition, each by item id, and take the first page with room, so a set of
+  mods always lays out the same way. When a page is full the next weapon
+  starts another; there can be twelve. Nine long weapons to a page makes four
+  pages of thirty long guns; hand weapons under 0.45 m lie two to a lane.
+- A weapon's place comes from the first model its row shows, so a weapon
+  nobody has carried in this run has none yet, and the first of a kind picked
+  up moves the ones sorted after it along. Until then its row waits out of
+  sight, where it can load that model while the inventory is open on any
+  page; the weapon is on its page by the time the player turns to it.
+- The mode key passes over a page the player carries nothing of, and the
+  inventory never opens on a mod page: a page left open is put away when the
+  inventory closes.
+- Hover, click, the crafting mat and the controller's snap anchors are the
+  donor group's own, so a weapon on a lane answers the mouse and the pad as
+  the game's weapons do.
 
 The game greys out items that do not fit the recipe on the crafting mat with a
 shader that draws the base map alone. A colour kept in `_BaseColor` over a pale
@@ -4008,6 +4779,16 @@ The check rides on client enrollment (capability `1 << 61`); see
   says what to install, switch or turn off.
 - `allowVanillaClients=true` in `Modstoke/UserData/openacai-loader.settings.cfg`
   lets clients that don't take part join; Modstoke clients are still checked.
+- A player without Modstoke sees none of this in the game's own screens: its
+  server list shows only a server's name, and its kick popup drops the kick's
+  text. So a dedicated server that turns such players away lists as
+  `<name> [MODDED] needs Modstoke from Nexus` (the note in the server's
+  language) instead of `[MODDED] <name>`. `serverListNote = <text>` in the same
+  settings file sets the owner's own note, `serverListNote = off` none. Steam
+  keeps 63 bytes of a server's name; when the name and note take more, the
+  server lists as before and its log says how many bytes they take. A changed
+  note shows within a minute, without a restart. Modstoke's server lists leave
+  the note out.
 - A client takes part only with a host that said beforehand it runs the
   negotiation: a hosted game labels its Steam lobby, a dedicated server puts the
   same labels (`ms_content`, `ms_negotiation`) in its Steam rules, and the
@@ -4032,23 +4813,61 @@ The check rides on client enrollment (capability `1 << 61`); see
 ### Weapon attachments
 
 `WeaponAttachments.TryRegister(WeaponAttachmentSpec)` turns a registered item into
-a native weapon mod for one weapon item, on a slot (`OnTopRail` by default):
+a native weapon mod for one weapon item, on a slot (`OnTopRail` by default). An
+item that fits several weapons takes a spec for each, each with its own key:
 
 - The mod hash is the first four bytes (little-endian) of
   SHA-256(`modstoke.weaponmod/1\n` + mod id + `\n` + key). A collision is refused.
   Every peer, including dedicated servers, must register the same specs, since
   held-weapon replication and saves carry only the hash.
+- The game drops a saved hash it cannot find in its catalog as the weapon is
+  read. The SDK keeps such a hash with the weapon, and in its saves, and puts
+  the attachment on once its spec registers, so a mod may register its
+  attachments while the world loads. Under strict inventory the attachment goes
+  on only once strict inventory is no longer armed. A spec never registered
+  keeps the hash in the save for a later session with that mod.
 - `Model` returns a template; the game instantiates it on every weapon that
   carries the mod, at `Offset`/`Rotation` from the slot locator. `Hides` names
   weapon parts to hide while attached, such as the rifle's built-in red dot
-  (`RifleScopeModel`).
+  (`RifleScopeModel`), matched as parts of renderer names. A mod that draws
+  renderers of its own on a weapon model after the game has put its
+  attachments on (a model dressed a frame later) calls
+  `RefreshHidden(weapon)` once they exist, so a part an attachment takes the
+  place of stays hidden.
+- Each copy takes the layer of the slot it sits on, and its renderers draw as
+  the weapon part above that slot does: its light layers, shadows and motion
+  vectors. A weapon in hand writes no motion vectors (it moves with the
+  camera), so a copy left at the default would read as a dithered ghost. A part
+  the template draws without a shadow, such as glass, keeps none.
 - `OnAttached`/`OnDetached` run for local and remote weapon objects, and
   `OnDetached` also runs when the carrying weapon object is destroyed.
+  `IsLocalPlayer` is true for the weapon in the local player's hands and for
+  the copies their inventory shows; `InInventory` tells those copies (the mat,
+  a weapons page, a crafting result) apart, so a mod that draws its own part on
+  the held weapon in place of the attachment leaves the inventory's copy
+  showing.
+- `TryAddSlot(WeaponSlotSpec)` gives a weapon's model a slot it lacks, such as
+  a pistol's optic cut: a locator named as the game names its own
+  (`GripModLocator` for a `Grip` slot), under a named part of the model
+  (`Parent`, so it moves with a slide) at `Position`/`Rotation` in that part's
+  frame. `Elsewhere` lists other places tried in order on a copy without that
+  part: the mat's and a dropped copy are often one merged mesh, so the slot
+  rides a locator they share, such as the muzzle's. Every copy of the model,
+  held, remote, on the mat or dropped, takes it as an attachment first goes on
+  that slot. A slot the game's model already has is left alone, so pick a slot
+  type the model has no link for and none of its game mods use (the compact
+  pistol's `OnTopRail` is its laser sight's). A model with no slots at all
+  (no `WeaponMods`, as the game's revolver) gets the game's component when the
+  weapon's item module refreshes it, on the outermost object under the item's
+  that carries the slot's part, so a held weapon's loaded rig takes it along.
+  The mod that draws the weapon registers it; attachment specs then use the
+  slot as usual.
 - `TryAttach(itemId)` moves one item from the inventory onto the held, or else
-  first carried, weapon and returns any attachment it replaces. `TryDetach`
-  returns it. Both refuse under strict inventory. A change to the weapon in hand
-  goes into the owner's player state at once, and other players' games redraw
-  that rifle from it; a carried weapon shows its mods when next equipped.
+  first carried, weapon it fits and returns any attachment it replaces.
+  `TryDetach` returns it from the weapon carrying it. Both refuse under strict
+  inventory. A change to the weapon in hand goes into the owner's player state
+  at once, and other players' games redraw that rifle from it; a carried weapon
+  shows its mods when next equipped.
 - Other players see mod attachments only while
   `ContentAgreement.PeersShareContent`; otherwise the hashes are left out of
   the replicated list and the owner alone sees them.
@@ -4067,9 +4886,11 @@ one changes a list that every peer must hold identically, so mods register at
 start in every process, clients and dedicated servers alike, and the Loader
 applies the additions in a fixed order. None of them searches the loaded
 objects: a loot table gets its entries just before it rolls, a printer laptop
-its blueprints as it starts, and a crafting recipe database its recipes when the
-local crafting mat loads (checked once a second) or when strict inventory first
-reads a recipe from it, which is how a dedicated server's database is filled.
+its blueprints as it starts, and a crafting recipe database its recipes under a
+world's loading screen, from the player's crafting mat before the game sets it
+up on the inventory's first opening, when the local crafting mat loads (checked
+once a second), or when strict inventory first reads a recipe from it, which is
+how a dedicated server's database is filled.
 
 - `CraftingRecipeRegistration.TryRegister(CraftRecipeSpec)` adds a crafting mat
   recipe that combines ingredients (1 to 8 kinds, counts 1 to 99) into 1 to 4 of
@@ -4080,17 +4901,35 @@ reads a recipe from it, which is how a dedicated server's database is filled.
   checks a craft against the server's list by position and content, so every
   crafting recipe database in the process gets the same additions after the
   game's own: weapon attachment recipes first, then mod recipes sorted by mod id
-  and key. Dedicated servers get them too.
+  and within a mod as below, ties by key. Dedicated servers get them too.
 - The mat makes the first recipe all of whose ingredients lie on it, in at
   least each count; other items may lie there too and stay. Within a mod, the
-  recipes with more ingredient kinds come first, so a recipe whose ingredients
-  include another's wins when they are all there. A mod recipe is made only
+  recipes with more ingredient kinds come first, then those taking more items,
+  so a recipe whose ingredients include another's wins when they are all there
+  (two recipes with the same ingredients can't both be made, and the log says
+  which one never is). A mod recipe is made only
   while its results fit the inventory: a player who already carries the most of
   an item they may can't make another, and when the mat holds exactly one mod
   recipe's ingredients it makes that recipe or nothing. (The game alone would
   make the last recipe it found, its result left on the mat.) A mod recipe that
   an earlier recipe always beats, because that one takes only ingredients this
   one lays down, is logged as one that can never be made.
+- A recipe can keep items. `Reusable` names ingredients it uses rather than
+  uses up, such as a tool: each is laid once and comes back as the same
+  instance. `Transform` makes a recipe that works on an item instead of making
+  one: `ResultItemId` is one of the ingredients (any item, not only the mod's
+  own), laid once and given back as the same instance with its plating, blood
+  and other data, and the callback runs once the mat has finished. Both use the
+  game's own way of keeping an item, a result that is one of the ingredients, as
+  its recharge recipes do: the item moves to its result place on the mat, so a
+  recipe whose results have no place there is refused and logged. Only items
+  whose every instance is its own (tools, weapons) carry data through. The game
+  leaves the mat places of items none of its own recipes use switched off (its
+  axes and blades among them), so the Loader switches on the places of every
+  item a mod recipe lays or makes once the local mat is set up.
+  `Refusal` is asked as the cog turns: a reason refuses the recipe and shows on
+  the game's message line, so materials aren't spent for nothing. Modstoke
+  Workshop's field repairs are transform recipes.
 - Combinable modeled items lie on the crafting mat at the game's weapon mod
   spots, the next spot for each item registered, so the parts of a recipe lie
   apart.

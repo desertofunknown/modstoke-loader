@@ -320,6 +320,7 @@ namespace Modstoke.Loader
                     using (Timings.Measure("loader.inventory-enforcement", "harmony-install"))
                         PlayerInventoryEnforcement.InstallHarmonyPatches(_harmonySupportState, AddStartupWarning);
                     PlayerLifePresentation.Install(_harmonySupportState, AddStartupWarning);
+                    DeathWakeup.Install(_harmonySupportState, AddStartupWarning);
                     PlayerArmourSource.Install(_harmonySupportState, AddStartupWarning);
                     // Qualify cart exit bodies before client movement installs its shared exit hooks.
                     using (Timings.Measure("loader.cart-lifecycle", "harmony-install"))
@@ -358,6 +359,9 @@ namespace Modstoke.Loader
                 InstallHooks("sons-server-loot-spawns", ServerLootSpawns.InstallHarmonyPatches);
                 InstallHooks("sons-server-actor-items", ServerActorItems.InstallHarmonyPatches);
                 InstallHooks("sons-server-world-placements", ServerWorldPlacements.InstallHarmonyPatches);
+                InstallHooks("sons-missing-saved-items", MissingSavedItems.InstallHarmonyPatches);
+                InstallHooks("sons-dropped-items", DroppedItems.InstallHarmonyPatches);
+                InstallHooks("sons-weapon-attachment-saves", WeaponAttachments.InstallSaveHooks);
                 InstallHooks("sons-server-transports", ServerTransports.InstallHarmonyPatches);
                 InstallHooks("sons-server-interactions", ServerInteractions.InstallHarmonyPatches);
                 InstallHooks("sons-server-tree-spawns", ServerTreeSpawns.InstallHarmonyPatches);
@@ -385,6 +389,7 @@ namespace Modstoke.Loader
                 InstallHooks("sons-server-sleep", ServerSleep.InstallHarmonyPatches);
                 InstallHooks("sons-server-vail-hits", ServerVailHits.InstallHarmonyPatches);
                 InstallHooks("sons-server-melee-impacts", ServerMeleeImpacts.InstallHarmonyPatches);
+                InstallHooks("sons-gameplay", global::Modstoke.Sons.Gameplay.GameplayRuntime.Install);
                 InstallHooks("sons-server-dismember-hits", ServerDismemberHits.InstallHarmonyPatches);
                 InstallHooks("sons-server-notices", ServerNotices.InstallHarmonyPatches);
                 InstallHooks("sons-kick-reason", KickReason.InstallHarmonyPatches);
@@ -656,6 +661,8 @@ namespace Modstoke.Loader
             TryPatchSonsMenu("PauseMenu.Start", AccessTools.Method(typeof(PauseMenu), "Start"), nameof(SonsMenuPatches.AfterPauseMenuAvailable));
             TryPatchSonsMenu("PauseMenu.Open", AccessTools.Method(typeof(PauseMenu), nameof(PauseMenu.Open)), nameof(SonsMenuPatches.AfterPauseMenuAvailable));
             TryPatchSonsMenu("PauseMenu.SetActiveInternal", AccessTools.Method(typeof(PauseMenu), "SetActiveInternal"), nameof(SonsMenuPatches.AfterPauseMenuAvailable));
+            TryPatchSonsMenu("DeadScreenMenu.ShowContinueDialogGroup", AccessTools.Method(typeof(global::Sons.Gui.DeadScreen.DeadScreenMenu), "ShowContinueDialogGroup"),
+                nameof(SonsMenuPatches.AfterDeadScreenChoices));
         }
 
         private static void TryPatchSonsMenu(string label, MethodInfo target, string patchMethodName)

@@ -2,12 +2,14 @@
 // Copyright (C) 2026 Alex Cooper
 
 using System;
+using System.Collections.Generic;
 using Il2CppInterop.Runtime;
 using Modstoke.Localization;
 using Sons.Gui;
 using Sons.Gui.Input;
 using TMPro;
 using UnityEngine;
+using UnityEngine.InputSystem.LowLevel;
 using UnityEngine.UI;
 using Object = UnityEngine.Object;
 
@@ -16,7 +18,8 @@ namespace Modstoke.Loader
     /// <summary>
     /// One entry of the game's message list as a toast: the game's icon, its text and the key or button its prompt names,
     /// on a dark plate edged in the front end's red. It comes in when the game shows the entry and goes when the game starts
-    /// sliding it out, struck through first where the game strikes the entry out. Main thread only.
+    /// sliding it out, struck through first where the game strikes the entry out. A mod's own line is a toast with no
+    /// entry behind it, which leaves when its time is up. Main thread only.
     /// </summary>
     internal sealed class Toast
     {
@@ -28,8 +31,8 @@ namespace Modstoke.Loader
             KeyLetter = 14f, MaxText = 360f, MinHeight = 40f, Rise = 9f, Spacing = 8f, Arrive = 18f, Depart = 12f, Spill = 16f,
             Stroke = 1.5f;
         // A strike draws quickly and then holds, long enough to register before the toast leaves.
-        private const float InSeconds = 0.32f, OutSeconds = 0.24f, StrikeSeconds = 0.2f, StrikeHold = 0.4f, PunchSeconds = 0.25f;
-        private static readonly Color PlateColor = MenuKit.Hex(0x050606, 0.78f);
+        private const float InSeconds = 0.32f, OutSeconds = 0.24f, StrikeSeconds = 0.2f, StrikeHold = 0.4f, PunchSeconds = 0.25f,
+            ReadSettle = 0.3f;
         private static int _textOffset;
 
         private readonly GameObject _entry;
@@ -39,6 +42,7 @@ namespace Modstoke.Loader
         private readonly DynamicInputIcon[] _prompts;
         private readonly RectTransform _parent;
         private readonly Ease _slot = new(14f);
+        private string _keybind;
         private RectTransform _rect, _edge, _strike;
         private GameObject _rectObject;
         private Image _edgeImage;
@@ -49,8 +53,11 @@ namespace Modstoke.Loader
         private ControlKey _control;
         private IntPtr _shownText;
         private Phase _phase;
-        private float _u, _since, _from, _alpha = -1f, _x, _placedX = float.NaN, _placedY = float.NaN, _height, _textWidth, _punch = -1f;
-        private bool _pad, _empty, _visible = true, _pulsing, _stale;
+        // The words last shown and the words last handed to narration, kept here so no frame reads the text back.
+        private string _message, _words, _read;
+        private float _retextAt;
+        private float _u, _since, _from, _alpha = -1f, _x, _placedX = float.NaN, _placedY = float.NaN, _height, _textWidth, _punch = -1f, _until;
+        private bool _pad, _empty, _visible = true, _pulsing, _stale, _quiet;
 
         private Toast(RectTransform parent, Transform entry, AnimateSidebarElement motion, TMP_Text source, RawImage icon,
             RawImage badge, DynamicInputIcon[] prompts, float u, bool pad, float now)
@@ -74,11 +81,35 @@ namespace Modstoke.Loader
             Begin(Phase.In, now);
         }
 
-        /// <summary>The game's entry: a child of its message list.</summary>
+        private Toast(RectTransform parent, string message, float until, bool quiet, int order, string keybind, float u, bool pad, float now)
+        {
+            _prompts = Array.Empty<DynamicInputIcon>();
+            _parent = parent;
+            _message = message;
+            _until = until;
+            _quiet = quiet;
+            _keybind = keybind;
+            _pad = pad;
+            _control = Prompt(pad);
+            _u = u;
+            Sibling = order;
+            Build();
+            Retext();
+            _slot.Set(0f, true);
+            Begin(Phase.In, now);
+        }
+
+        /// <summary>The game's entry: a child of its message list; null for a mod's line.</summary>
         internal Transform Entry { get; }
 
         /// <summary>Where the entry stands in the game's list, the first at the top.</summary>
         internal int Sibling { get; private set; }
+
+        /// <summary>The key a mod's line was posted with, which a later line with the same key takes over.</summary>
+        internal string Key { get; init; }
+
+        /// <summary>A mod's line on a plate with the faint edge rather than the red.</summary>
+        internal bool Quiet => _quiet;
 
         /// <summary>A toast for one of the list's entries, animated by <paramref name="motion"/>; null for an entry not laid out as the game's are.</summary>
         internal static Toast Create(RectTransform parent, Transform entry, AnimateSidebarElement motion, float u, bool pad, float now)
@@ -95,19 +126,51 @@ namespace Modstoke.Loader
         }
 
         /// <summary>
+        /// A mod's line, shown for <paramref name="seconds"/>. A quiet one has a faint edge rather than the red; it stands at
+        /// <paramref name="order"/> in the stack, past every entry of the game's, and ends with <paramref name="keybind"/>'s
+        /// key when one is named.
+        /// </summary>
+        internal static Toast Message(RectTransform parent, string text, float seconds, bool quiet, int order, string key, string keybind,
+            float u, bool pad, float now)
+            => new(parent, text, now + seconds, quiet, order, keybind, u, pad, now) { Key = key };
+
+        /// <summary>
+        /// A newer line for this mod toast: its text, edge and key change in place and it stays up from now.
+        /// </summary>
+        internal void Replace(string text, float seconds, bool quiet, string keybind, bool pad, float now)
+        {
+            _message = text;
+            _until = now + seconds;
+            if (quiet != _quiet)
+            {
+                _quiet = quiet;
+                _edgeImage.color = quiet ? MenuKit.QuietEdge : MenuKit.Accent;
+            }
+            if (keybind != _keybind || pad != _pad)
+            {
+                _keybind = keybind;
+                _pad = pad;
+                _control = Prompt(pad);
+            }
+            Retext();
+            if (_phase == Phase.Shown) _punch = now;
+            else if (_phase == Phase.Out) Begin(Phase.In, now);
+        }
+
+        /// <summary>
         /// Follows the game's entry for a frame: in while the game has it in, out once the game slides it out, the text
         /// following the game's. False once the toast has gone and the game has put its entry away.
         /// </summary>
         internal bool Step(float now, float dt, bool pad)
         {
-            var showing = Alive(_entry) && Alive(_motion) && _entry.activeSelf;
+            var showing = _message != null ? now < _until : Alive(_entry) && Alive(_motion) && _entry.activeSelf;
             if (!showing)
             {
                 // Put away or destroyed without a slide of its own, as a world closing does; the toast leaves by itself.
                 // The game puts a struck entry away before a strike this long has been seen, so one begun plays out.
                 if (_phase < Phase.Struck) Begin(Phase.Out, now);
             }
-            else
+            else if (_message == null)
             {
                 Sibling = Entry.GetSiblingIndex();
                 // The game hides its whole list with the HUD or tutorials switched off, and in cutscenes.
@@ -128,7 +191,17 @@ namespace Modstoke.Loader
                 else if (_phase < Phase.Struck) Begin(_motion.UseStrikeout ? Phase.Struck : Phase.Out, now);
                 if (_phase != Phase.Out) Pulse(now, _motion.ShouldPulse);
             }
+            else if (_keybind != null && pad != _pad) Rekey(pad);
             if (_stale && _rectObject.activeInHierarchy) Layout();
+            // Read aloud once its words have held still a moment on screen, so a count going up reads its last number.
+            if (showing && _phase <= Phase.Shown && !_empty && now - _retextAt >= ReadSettle && _words != _read
+                && _rectObject.activeInHierarchy)
+            {
+                _read = _words;
+                Narration.Message(_control.Bound
+                    ? LocalizationStartup.Text.Get(_pad ? "hud.readButton" : "hud.readKey", ("message", _read.TrimEnd('.')), ("key", _control.Name))
+                    : _read);
+            }
             // A faded toast stays parked, taking no room, while the game still has its entry out: the game can slide
             // that entry back in (another pickup of the same item) without switching it on again.
             return Animate(now, dt) || showing;
@@ -146,7 +219,7 @@ namespace Modstoke.Loader
         internal void Rekey(bool pad)
         {
             _pad = pad;
-            if (_prompts.Length == 0) return;
+            if (_prompts.Length == 0 && _keybind == null) return;
             _control = Prompt(pad);
             Layout();
         }
@@ -154,6 +227,8 @@ namespace Modstoke.Loader
         /// <summary>Lays the toast out again at a new screen size.</summary>
         internal void Resize(float u)
         {
+            // A plate of the old scale is no use to the next toast.
+            _plate = null;
             Object.Destroy(_rect.gameObject);
             _u = u;
             _alpha = -1f;
@@ -177,7 +252,8 @@ namespace Modstoke.Loader
 
         internal void Destroy()
         {
-            if (_rect != null && _rect) Object.Destroy(_rect.gameObject);
+            if (_plate != null) Recycle();
+            else if (_rect != null && _rect) Object.Destroy(_rect.gameObject);
         }
 
         // Unity's own test for a destroyed object, without a call into the engine: destroying clears the native pointer.
@@ -202,29 +278,132 @@ namespace Modstoke.Loader
             return part != null ? part.GetComponent<RawImage>() : null;
         }
 
+        // A built plate: its objects, kept for the next toast once this one has gone. Building one (a dozen objects and
+        // two text meshes) took 4 ms in the frame a toast arrived.
+        private sealed class Plate
+        {
+            internal RectTransform Rect, Edge, Strike, Parent;
+            internal Image EdgeImage;
+            internal CanvasGroup Group, Content;
+            internal RawImage Icon, Badge;
+            internal TextMeshProUGUI Text;
+            internal KeyTag Key;
+            internal float U;
+            internal bool Contrast;
+        }
+
+        private const int SpareLimit = 6;
+        private static readonly Stack<Plate> Spares = new();
+        private Plate _plate;
+
+        /// <summary>Plates ready for the next toasts at this scale.</summary>
+        internal static int SpareCount(float u)
+        {
+            var count = 0;
+            foreach (var plate in Spares)
+                if (plate.U == u && plate.Contrast == MenuKit.Contrast) count++;
+            return count;
+        }
+
+        /// <summary>Builds one plate ahead of need, as while the loading screen covers the world.</summary>
+        internal static void Prewarm(RectTransform parent, float u)
+        {
+            if (Spares.Count >= SpareLimit) DropStale(parent, u);
+            if (Spares.Count >= SpareLimit) return;
+            var plate = NewPlate(parent, u);
+            plate.Rect.gameObject.SetActive(false);
+            Spares.Push(plate);
+        }
+
+        // Spares built for another scale, parent or contrast would never be taken again; they make room for these.
+        private static void DropStale(RectTransform parent, float u)
+        {
+            var keep = new List<Plate>(Spares.Count);
+            while (Spares.Count > 0)
+            {
+                var plate = Spares.Pop();
+                if (Fits(plate, parent, u)) keep.Add(plate);
+                else if (Alive(plate.Rect)) Object.Destroy(plate.Rect.gameObject);
+            }
+            for (var i = keep.Count - 1; i >= 0; i--) Spares.Push(keep[i]);
+        }
+
+        private static bool Fits(Plate plate, RectTransform parent, float u)
+            => Alive(plate.Rect) && plate.U == u && plate.Contrast == MenuKit.Contrast && ReferenceEquals(plate.Parent, parent);
+
+        private static Plate NewPlate(RectTransform parent, float u)
+        {
+            var plate = new Plate { Parent = parent, U = u, Contrast = MenuKit.Contrast };
+            var rect = plate.Rect = MenuKit.Box(parent, "Toast");
+            rect.anchorMin = rect.anchorMax = Vector2.zero;
+            rect.pivot = new Vector2(0f, 0.5f);
+            plate.Group = rect.gameObject.AddComponent<CanvasGroup>();
+            MenuKit.GlowBehind(rect, Spill * u, 0.45f);
+            MenuKit.Fill(MenuKit.Box(rect, "Plate").Place(0, 0, 1, 1), null, MenuKit.HudPlate);
+            plate.Edge = MenuKit.Box(rect, "Edge").Place(0, 0, 0, 1, 0, 0, -Math.Max(1f, Edge * u), 0);
+            plate.EdgeImage = MenuKit.Fill(plate.Edge, null, MenuKit.Accent);
+            var content = MenuKit.Box(rect, "Content").Place(0, 0, 1, 1);
+            plate.Content = content.gameObject.AddComponent<CanvasGroup>();
+            plate.Icon = IconImage(content, "Icon");
+            plate.Badge = IconImage(content, "Badge");
+            plate.Text = MenuKit.Text(content, "Text", "", TextSize * u, true, MenuKit.Ink);
+            plate.Key = new KeyTag(content, "Key", KeyHeight * u);
+            plate.Key.Label.fontSize = KeyLetter * u;
+            plate.Strike = MenuKit.Box(rect, "Strike");
+            MenuKit.Fill(plate.Strike, null, MenuKit.Ink);
+            return plate;
+        }
+
+        // A spare built for this parent at this scale and contrast, or null; spares that don't fit go.
+        private static Plate TakeSpare(RectTransform parent, float u)
+        {
+            while (Spares.Count > 0)
+            {
+                var plate = Spares.Pop();
+                if (Fits(plate, parent, u) && Alive(parent)) return plate;
+                if (Alive(plate.Rect)) Object.Destroy(plate.Rect.gameObject);
+            }
+            return null;
+        }
+
         private void Build()
         {
-            var u = _u;
-            _rect = MenuKit.Box(_parent, "Toast");
+            var plate = _plate = TakeSpare(_parent, _u) ?? NewPlate(_parent, _u);
+            _rect = plate.Rect;
             _rectObject = _rect.gameObject;
-            _rect.anchorMin = _rect.anchorMax = Vector2.zero;
-            _rect.pivot = new Vector2(0f, 0.5f);
-            _group = _rect.gameObject.AddComponent<CanvasGroup>();
+            _edge = plate.Edge;
+            _edgeImage = plate.EdgeImage;
+            _group = plate.Group;
+            _content = plate.Content;
+            _icon = plate.Icon;
+            _badge = plate.Badge;
+            _text = plate.Text;
+            _key = plate.Key;
+            _strike = plate.Strike;
+            // A reused plate carries the last toast's motion and colour; each starts as a new one would.
+            _rect.SetAsLastSibling();
+            _rect.localScale = Vector3.one;
+            _edge.localScale = Vector3.one;
             _group.alpha = 0f;
-            MenuKit.GlowBehind(_rect, Spill * u, 0.45f);
-            MenuKit.Fill(MenuKit.Box(_rect, "Plate").Place(0, 0, 1, 1), null, PlateColor);
-            _edge = MenuKit.Box(_rect, "Edge").Place(0, 0, 0, 1, 0, 0, -Math.Max(1f, Edge * u), 0);
-            _edgeImage = MenuKit.Fill(_edge, null, MenuKit.Accent);
-            var content = MenuKit.Box(_rect, "Content").Place(0, 0, 1, 1);
-            _content = content.gameObject.AddComponent<CanvasGroup>();
-            _icon = IconImage(content, "Icon");
-            _badge = IconImage(content, "Badge");
-            _text = MenuKit.Text(content, "Text", "", TextSize * u, true, MenuKit.Ink);
-            _key = new KeyTag(content, "Key", KeyHeight * u);
-            _key.Label.fontSize = KeyLetter * u;
-            _strike = MenuKit.Box(_rect, "Strike");
-            MenuKit.Fill(_strike, null, MenuKit.Ink);
+            _content.alpha = 1f;
+            _edgeImage.color = _quiet ? MenuKit.QuietEdge : MenuKit.Accent;
+            _rectObject.SetActive(true);
             ReadIcons();
+        }
+
+        // Back to the spares while there is room for it, otherwise gone.
+        private void Recycle()
+        {
+            var plate = _plate;
+            _plate = null;
+            if (plate == null || !Alive(plate.Rect)) return;
+            if (Spares.Count >= SpareLimit || !Alive(plate.Parent))
+            {
+                Object.Destroy(plate.Rect.gameObject);
+                return;
+            }
+            plate.Rect.gameObject.SetActive(false);
+            Spares.Push(plate);
         }
 
         private static RawImage IconImage(RectTransform parent, string name)
@@ -254,8 +433,15 @@ namespace Modstoke.Loader
         // device. The entries name game actions, as "GpsTracker", read through the bindings model so rebinds show.
         private ControlKey Prompt(bool pad)
         {
-            if (_prompts.Length == 0 || !GameBindings.Ready && !GameBindings.Load()) return default;
             var device = pad ? BindingDevice.Pad : BindingDevice.Keyboard;
+            if (_keybind != null)
+            {
+                if (!GameBindings.Ready && !GameBindings.Load()) return default;
+                var bound = ControlGlyphs.Keybind(_keybind, device);
+                // Without a button of its own on the pad, the way there is the pause menu, which leads to every Modstoke page.
+                return bound.Bound || !pad ? bound : new ControlKey("MENU", InputGlyphs.Name(GamepadButton.Start));
+            }
+            if (_prompts.Length == 0 || !GameBindings.Ready && !GameBindings.Load()) return default;
             ControlKey first = default;
             foreach (var prompt in _prompts)
             {
@@ -270,7 +456,9 @@ namespace Modstoke.Loader
 
         private void Retext()
         {
-            var text = _source.text?.Trim() ?? "";
+            var text = (_message ?? _source.text)?.Trim() ?? "";
+            if (text != _words) _retextAt = Time.unscaledTime;
+            _words = text;
             _text.text = text;
             _empty = text.Length == 0;
             Layout();

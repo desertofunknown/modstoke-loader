@@ -34622,19 +34622,23 @@ index c2f48fc..60114f4 100644
  [Flags]
 diff --git a/Il2CppInterop.Runtime/Runtime/NativeNullableAllocation.cs b/Il2CppInterop.Runtime/Runtime/NativeNullableAllocation.cs
 new file mode 100644
-index 0000000..42c091a
+index 0000000..fcb1150
 --- /dev/null
 +++ b/Il2CppInterop.Runtime/Runtime/NativeNullableAllocation.cs
-@@ -0,0 +1,144 @@
+@@ -0,0 +1,232 @@
 +// SPDX-License-Identifier: LGPL-3.0-only
 +using System;
 +using System.Collections.Concurrent;
-+using System.IO;
++using System.Collections.Generic;
++using System.Linq;
 +using System.Runtime.InteropServices;
-+using System.Security.Cryptography;
 +using System.Threading;
++using Iced.Intel;
++using Il2CppInterop.Common;
++using Il2CppInterop.Common.XrefScans;
 +using Il2CppInterop.Runtime.Injection;
 +using Il2CppInterop.Runtime.Startup;
++using Microsoft.Extensions.Logging;
 +using NativeClass = Il2CppInterop.Runtime.Runtime.VersionSpecific.Class.NativeClassStructHandler_29_1.Il2CppClass_29_1;
 +
 +namespace Il2CppInterop.Runtime.Runtime;
@@ -34695,13 +34699,14 @@ index 0000000..42c091a
 +        internal IntPtr Allocate()
 +        {
 +            binding.RequireCurrent();
-+            // These are the same collectable GC allocation kinds used by Object::New.
-+            var value = typed ? binding.Typed((nuint)size, klass) : binding.Raw((nuint)size, references ? 1 : 0);
++            // These are the same collectable GC allocations Object::New makes.
++            var value = typed ? binding.Typed((nuint)size, klass)
++                : references ? binding.Normal.Allocate(size) : binding.PointerFree.Allocate(size);
 +            if (value == IntPtr.Zero) throw new OutOfMemoryException("Native nullable storage allocation failed.");
 +            if (!typed) *(IntPtr*)value = klass;
 +            *(IntPtr*)(value + 8) = IntPtr.Zero;
 +            new Span<byte>((void*)(value + 16), size - 16).Clear();
-+            if (!typed) Interlocked.Increment(ref *(long*)binding.ObjectCount);
++            if (!typed || binding.CountsTyped) Interlocked.Increment(ref *(long*)binding.ObjectCount);
 +
 +            if ((Volatile.Read(ref *(int*)binding.ProfilerFlags) & 0x80) != 0)
 +            {
@@ -34721,12 +34726,20 @@ index 0000000..42c091a
 +    [UnmanagedFunctionPointer(CallingConvention.Cdecl)]
 +    private delegate void ProfileAllocation(IntPtr value, IntPtr klass);
 +
++    // An untyped allocation Object::New calls and the GC kind it passes in edx; a callee taking only the size ignores it.
++    private readonly record struct RawAllocation(RawAllocate Call, int Kind)
++    {
++        internal IntPtr Allocate(int size) => Call((nuint)size, Kind);
++    }
++
 +    private sealed class Binding
 +    {
 +        private readonly Il2CppInteropRuntime runtime;
 +        private readonly IntPtr domain;
-+        internal readonly RawAllocate Raw;
++        internal readonly RawAllocation PointerFree;
++        internal readonly RawAllocation Normal;
 +        internal readonly TypedAllocate Typed;
++        internal readonly bool CountsTyped;
 +        internal readonly ProfileAllocation Profile;
 +        internal readonly IntPtr ObjectCount;
 +        internal readonly IntPtr ProfilerFlags;
@@ -34740,27 +34753,47 @@ index 0000000..42c091a
 +                Marshal.OffsetOf<NativeClass>(nameof(NativeClass.instance_size)).ToInt32() != 0xF8 ||
 +                Marshal.OffsetOf<NativeClass>(nameof(NativeClass._bitfield0)).ToInt32() != 0x135)
 +                throw new PlatformNotSupportedException("Exact nullable storage requires the inspected Windows x64 Unity 2022.2.16 runtime.");
-+            var module = InjectorHelpers.Il2CppModule;
-+            if (string.IsNullOrEmpty(module.FileName)) throw new NotSupportedException("GameAssembly has no file identity.");
-+            using (var stream = File.OpenRead(module.FileName))
-+            using (var hash = SHA256.Create())
-+                if (Convert.ToHexString(hash.ComputeHash(stream)) !=
-+                    "9BEED2673A205A07F9CB00A6911CA7B3372F74F98F8AA05D90A021423980AA9B")
-+                    throw new NotSupportedException("GameAssembly does not match the nullable storage allocator.");
-+            Raw = Marshal.GetDelegateForFunctionPointer<RawAllocate>(Entry(0x49D290, "48895C24084889742410574883EC20"));
-+            Typed = Marshal.GetDelegateForFunctionPointer<TypedAllocate>(Entry(0x4C67C0, "48895C24105556574881ECD0060000"));
-+            Profile = Marshal.GetDelegateForFunctionPointer<ProfileAllocation>(module.BaseAddress + 0x531B20);
-+            ObjectCount = module.BaseAddress + 0x5B3E980;
-+            ProfilerFlags = module.BaseAddress + 0x5B3DC40;
 +
-+            IntPtr Entry(int rva, string expected)
-+            {
-+                var address = module.BaseAddress + rva;
-+                var bytes = Convert.FromHexString(expected);
-+                if (!new ReadOnlySpan<byte>((void*)address, bytes.Length).SequenceEqual(bytes))
-+                    throw new NotSupportedException("A native allocation entry differs from its inspected implementation.");
-+                return address;
-+            }
++            // Read from Object::New (il2cpp_object_new's first call) as the running GameAssembly compiled it: the player
++            // and the dedicated server build its allocations differently. After its Nullable<T> redirect it branches on
++            // has_references to the pointer-free allocation, then on gc_desc to the typed and the normal one, counts the
++            // object and reports it to an allocation profiler.
++            var module = InjectorHelpers.Il2CppModule;
++            var objectNew = XrefScannerLowLevel.JumpTargets(InjectorHelpers.GetIl2CppExport(nameof(IL2CPP.il2cpp_object_new))).First();
++            var code = Decode(objectNew);
++            var bits = Marshal.OffsetOf<NativeClass>(nameof(NativeClass._bitfield0)).ToInt32();
++            var descriptor = (ulong)Marshal.OffsetOf<NativeClass>(nameof(NativeClass.gc_desc)).ToInt32();
++            var redirect = Find(code, 0, i => BitTest(i, bits, NativeClass.Bitfield0.nullabletype), "Nullable<T> redirect");
++            var toReferences = Branch(code, Find(code, redirect + 1, i => BitTest(i, bits, NativeClass.Bitfield0.has_references),
++                "has_references test"), Mnemonic.Jne);
++            var toUntyped = Branch(code, Find(code, At(code, code[toReferences].NearBranchTarget), i => i.Mnemonic == Mnemonic.Cmp &&
++                i.Op0Kind == OpKind.Memory && i.MemoryBase != Register.RIP && i.MemoryDisplacement64 == descriptor &&
++                i.Op1Kind == OpKind.Immediate8to64 && i.Immediate8to64 == 0, "gc_desc test"), Mnemonic.Je);
++            var (pointerFree, pointerFreeKind) = Raw(code, toReferences + 1);
++            var typed = Call(code, toUntyped + 1);
++            var (normal, normalKind) = Raw(code, At(code, code[toUntyped].NearBranchTarget));
++            var count = Find(code, 0, i => i.Mnemonic == Mnemonic.Inc && i.HasLockPrefix && i.IsIPRelativeMemoryOperand, "object count");
++            // The player's typed allocation jumps past the count; the server's is counted.
++            CountsTyped = code[Find(code, typed + 1, i => i.FlowControl == FlowControl.UnconditionalBranch, "typed allocation exit")]
++                .NearBranchTarget <= code[count].IP;
++            var flags = Find(code, count + 1, i => i.Mnemonic == Mnemonic.Mov && i.IsIPRelativeMemoryOperand &&
++                i.MemorySize == MemorySize.UInt32, "profiler event flags");
++            var profile = Call(code, Branch(code, flags, Mnemonic.Je) + 1);
++
++            var addresses = new[] { (ulong)objectNew, pointerFree, code[typed].NearBranchTarget, normal, code[profile].NearBranchTarget,
++                code[count].IPRelativeMemoryAddress, code[flags].IPRelativeMemoryAddress };
++            var start = (ulong)module.BaseAddress;
++            if (addresses.Any(address => address < start || address >= start + (ulong)module.ModuleMemorySize))
++                throw new NotSupportedException("GameAssembly's Object::New allocates outside its own image.");
++            PointerFree = new RawAllocation(Marshal.GetDelegateForFunctionPointer<RawAllocate>((IntPtr)pointerFree), pointerFreeKind);
++            Normal = new RawAllocation(Marshal.GetDelegateForFunctionPointer<RawAllocate>((IntPtr)normal), normalKind);
++            Typed = Marshal.GetDelegateForFunctionPointer<TypedAllocate>((IntPtr)code[typed].NearBranchTarget);
++            Profile = Marshal.GetDelegateForFunctionPointer<ProfileAllocation>((IntPtr)code[profile].NearBranchTarget);
++            ObjectCount = (IntPtr)code[count].IPRelativeMemoryAddress;
++            ProfilerFlags = (IntPtr)code[flags].IPRelativeMemoryAddress;
++            Logger.Instance.LogInformation("Nullable<T> storage allocates as Object::New at GameAssembly+0x{ObjectNew:X} does: pointer-free " +
++                "+0x{PointerFree:X}, normal +0x{Normal:X}, typed +0x{Typed:X}", (ulong)objectNew - start, pointerFree - start,
++                normal - start, code[typed].NearBranchTarget - start);
 +        }
 +
 +        internal void RequireCurrent()
@@ -34768,6 +34801,61 @@ index 0000000..42c091a
 +            if (!ReferenceEquals(runtime, Il2CppInteropRuntime.Instance) || IL2CPP.il2cpp_domain_get() != domain)
 +                throw new NotSupportedException("Nullable storage allocation cannot survive native runtime or domain replacement.");
 +        }
++
++        private static List<Instruction> Decode(IntPtr start)
++        {
++            var decoder = XrefScanner.DecoderForAddress(start, 0x400);
++            var code = new List<Instruction>();
++            while (true)
++            {
++                decoder.Decode(out var instruction);
++                if (decoder.LastError != DecoderError.None) throw Refused("readable end");
++                code.Add(instruction);
++                if (instruction.FlowControl == FlowControl.Return) return code;
++            }
++        }
++
++        // The next call from a branch's start, and the kind that branch puts in edx before it.
++        private static (ulong Target, int Kind) Raw(List<Instruction> code, int from)
++        {
++            var call = Call(code, from);
++            for (var i = call - 1; i >= from; i--)
++            {
++                if (code[i].Op0Kind != OpKind.Register || code[i].Op0Register is not (Register.EDX or Register.RDX)) continue;
++                if (code[i].Mnemonic == Mnemonic.Xor && code[i].Op1Register == code[i].Op0Register) return (code[call].NearBranchTarget, 0);
++                if (code[i].Mnemonic == Mnemonic.Mov && code[i].Op1Kind == OpKind.Immediate32) return (code[call].NearBranchTarget, (int)code[i].Immediate32);
++                throw Refused("constant GC kind");
++            }
++            return (code[call].NearBranchTarget, 0);
++        }
++
++        private static int Call(List<Instruction> code, int from) =>
++            Find(code, from, i => i.Mnemonic == Mnemonic.Call && i.Op0Kind == OpKind.NearBranch64, "allocation call");
++
++        private static int Branch(List<Instruction> code, int from, Mnemonic expected)
++        {
++            var branch = Find(code, from + 1, i => i.FlowControl == FlowControl.ConditionalBranch, "branch");
++            return code[branch].Mnemonic == expected ? branch : throw Refused(expected + " branch");
++        }
++
++        private static int At(List<Instruction> code, ulong address)
++        {
++            var index = code.FindIndex(i => i.IP == address);
++            return index >= 0 ? index : throw Refused("branch target");
++        }
++
++        private static int Find(List<Instruction> code, int from, Predicate<Instruction> match, string what)
++        {
++            var index = code.FindIndex(from, match);
++            return index >= 0 ? index : throw Refused(what);
++        }
++
++        private static bool BitTest(in Instruction instruction, int offset, NativeClass.Bitfield0 bit) =>
++            instruction.Mnemonic == Mnemonic.Test && instruction.Op0Kind == OpKind.Memory && instruction.MemoryBase != Register.RIP &&
++            instruction.MemoryDisplacement64 == (ulong)offset && instruction.Op1Kind == OpKind.Immediate8 && instruction.Immediate8 == (byte)bit;
++
++        private static NotSupportedException Refused(string what) =>
++            new("GameAssembly's Object::New has no " + what + " where the nullable storage allocator expects one.");
 +    }
 +}
 diff --git a/Il2CppInterop.Runtime/Runtime/NativeValueReference.cs b/Il2CppInterop.Runtime/Runtime/NativeValueReference.cs

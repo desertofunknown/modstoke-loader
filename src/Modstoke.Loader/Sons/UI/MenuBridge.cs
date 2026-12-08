@@ -23,6 +23,9 @@ namespace Modstoke.Loader
         internal const string PauseButtonPath = "Panel/BottomMenuPanel/LeftPanel";
         private const string ButtonName = "OpenACAI_MODS";
         private static Button _titleTemplate;
+        // An inactive copy of the title's button, kept for the session: SUI's menu button is made from it when a world
+        // continued at once has taken the title away before SUI's prefabs are made.
+        private static GameObject _titleCopy;
         private static GameObject _titleButton;
         private static GameObject _pauseButton;
         private static int _titleSceneHandle;
@@ -84,6 +87,13 @@ namespace Modstoke.Loader
             return null;
         }
 
+        /// <summary>The title's menu button, or its kept copy once the title has gone.</summary>
+        internal static GameObject TitleButtonSource()
+        {
+            var live = FindTitleTemplate();
+            return live != null ? live.gameObject : _titleCopy;
+        }
+
         internal static void BindTitleScene(Scene scene)
         {
             if (!scene.IsValid() || !scene.isLoaded || scene.name != TitleSceneName)
@@ -98,6 +108,12 @@ namespace Modstoke.Loader
                 {
                     MenuBridgeState.MarkButtonSkipped(id, "Title scene button is not available yet.");
                     return;
+                }
+                if (_titleCopy == null)
+                {
+                    _titleCopy = CloneInactiveTemplate(source.gameObject, true);
+                    UnityEngine.Object.DontDestroyOnLoad(_titleCopy);
+                    _titleCopy.hideFlags = HideFlags.HideAndDontSave;
                 }
 
                 var parent = source.transform.parent;
@@ -277,6 +293,12 @@ namespace Modstoke.Loader
         internal static void AfterPauseMenuAvailable(PauseMenu __instance)
         {
             GameMenuBridge.OnPauseMenuAvailable(__instance);
+        }
+
+        internal static void AfterDeadScreenChoices(global::Sons.Gui.DeadScreen.DeadScreenMenu __instance)
+        {
+            if (RedLoader.Utils.LoaderEnvironment.IsDedicatedServer) return;
+            FrontEnd.GameOverAvailable(__instance);
         }
     }
 }

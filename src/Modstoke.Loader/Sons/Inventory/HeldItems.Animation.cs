@@ -16,33 +16,64 @@ namespace Modstoke.Sons
 {
     public static partial class HeldItems
     {
-        // The game writes the item's own id into the hand's animator id and clears it on unequip only while it
-        // still holds that id. Transitions keyed on the donor's id play when the hand reads as the donor, so the
-        // id is aliased while held and cleared here, leaving nothing behind.
-        private static void AfterApplyAnimVars(ItemData __0, bool __1, Animator __2, SlotOverride __3)
+        // The game writes the item's own id into the hand's animator id. Transitions keyed on the donor's id play
+        // when the hand reads as the donor, so the id is aliased while held. On unequip the game clears the id and
+        // the item's pose variables only while the hand still holds the item's own id, and returns early otherwise,
+        // so the own id is handed back just before that call.
+        private static void BeforeApplyAnimVars(ItemData __0, bool __1, Animator __2, SlotOverride __3)
         {
-            if (__0 == null || Profiles.Count == 0) return;
+            if (__1 || __0 == null) return;
             try
             {
-                var id = __0._id;
-                if (id < ItemIds.FirstModItemId || !Profiles.TryGetValue(id, out var profile)
-                    || profile.Model.AnimatorId == HeldAnimatorId.Own || !Live(__2)) return;
-                var slot = __3 != null && __3.HasValue ? __3.Value : profile.Slot;
-                if (slot is not (EquipmentSlot.LeftHand or EquipmentSlot.RightHand)) return;
+                if (!TryGetAlias(__0, __3, out var donorId, out var slot) || !Live(__2)) return;
                 var hash = slot == EquipmentSlot.LeftHand ? AnimationHashes.LeftHandHeldItemIdHash : AnimationHashes.RightHandHeldItemIdHash;
-                if (__1)
-                {
-                    __2.SetInteger(hash, profile.DonorId);
-                    if (slot == EquipmentSlot.RightHand) __2.SetFloat(AnimationHashes.RightHandHeldItemIdFloatHash, profile.DonorId);
-                    return;
-                }
-                var current = __2.GetInteger(hash);
-                if (current == profile.DonorId || current == id) __2.SetInteger(hash, -1);
+                if (__2.GetInteger(hash) == donorId) __2.SetInteger(hash, __0._id);
             }
             catch (Exception error)
             {
                 LogOnce("animator id", "The held item animator id could not be set: " + error.Message);
             }
+        }
+
+        private static void AfterApplyAnimVars(ItemData __0, bool __1, Animator __2, SlotOverride __3)
+        {
+            if (__0 == null) return;
+            try
+            {
+                if (!TryGetAlias(__0, __3, out var donorId, out var slot) || !Live(__2)) return;
+                var hash = slot == EquipmentSlot.LeftHand ? AnimationHashes.LeftHandHeldItemIdHash : AnimationHashes.RightHandHeldItemIdHash;
+                if (__1) __2.SetInteger(hash, donorId);
+                else if (__2.GetInteger(hash) == donorId) __2.SetInteger(hash, -1);
+                // The game leaves the right hand's float id at the item it held last, put away or not.
+                if (slot == EquipmentSlot.RightHand) __2.SetFloat(AnimationHashes.RightHandHeldItemIdFloatHash, donorId);
+            }
+            catch (Exception error)
+            {
+                LogOnce("animator id", "The held item animator id could not be set: " + error.Message);
+            }
+        }
+
+        // Whether the hand reads as a donor while this item is held, and which hand.
+        private static bool TryGetAlias(ItemData item, SlotOverride slotOverride, out int donorId, out EquipmentSlot slot)
+        {
+            var id = item._id;
+            donorId = -1;
+            slot = default;
+            if (id < ItemIds.FirstModItemId) return false;
+            if (Profiles.TryGetValue(id, out var profile))
+            {
+                if (profile.Model.AnimatorId == HeldAnimatorId.Own) return false;
+                donorId = profile.DonorId;
+                slot = profile.Slot;
+            }
+            else if (WeaponItems.TryGetEntry(id, out var weapon))
+            {
+                donorId = weapon.DonorId;
+                slot = weapon.Slot;
+            }
+            else return false;
+            if (slotOverride != null && slotOverride.HasValue) slot = slotOverride.Value;
+            return slot is EquipmentSlot.LeftHand or EquipmentSlot.RightHand;
         }
 
         /// <summary>One line on the local player's hands, held instances and left-hand pose layer, for test runs.</summary>

@@ -520,10 +520,31 @@ the installed runtime and release package; ownership is not runtime acceptance.
   on four heaps that are not pinned to cores, a fixed heap count and background
   collection; the default single-threaded collector paused the game thread 8-17 ms
   per gen-0 collection. The Loader also sets `SustainedLowLatency`, so the game
-  thread does not wait for a blocking full collection. `LoadingPerformance` widens Unity's
+  thread does not wait for a blocking full collection. Once a world is loaded it
+  collects the young generation itself every 4 MB allocated (`ManagedCollections`),
+  starting under the loading screen: left to the runtime, server collection let
+  150-800 MB build up and then paused the game thread 40-157 ms once every 5 to 13
+  minutes, since every interop wrapper has a finalizer and outlives its first
+  collection. The check runs last in the frame, so the frame that went over the
+  budget is the one that collects. Paced, a young collection takes about 1 ms (0.8 to
+  2.5 ms) every five seconds or so. A frame in which the game thread allocated 16 MB
+  or more was long already; its finalizers are run and generation 1 collected in it
+  too (about 1 ms per MB, 97-197 ms after console reports of 94-208 MB), since its
+  wrappers left in generation 1 came back as a 25-37 ms collection a few seconds
+  later. A save allocates under 2 MB of the managed heap and gets no more than a
+  paced collection. The runtime's own background collection of generation 2 can
+  still pause a frame (76-90 ms seen in the frame after such a burst).
+  `LoadingPerformance` widens Unity's
   background-integration and async-upload slices from the loading screen until the
   player is in the world, then restores the game's values. It also skips the world
-  loader's fixed 0.2 s and 1 s timers. The world loader asks for the game scene only
+  loader's fixed 0.2 s wait before it starts and cuts its 1 s wait before it closes
+  to 0.1 s. That second wait is never cut to nothing: the loader's listeners load the
+  save, and a synchronous asset read during the load makes Unity bring in every
+  waiting scene inside that call. With no wait the save loaded in the same frame,
+  before those scenes' spawners had started and registered for their saved state, so
+  each spawned its whole population again beside the saved one (the world simulation
+  went from about 2,170 actors to about 4,320). Any wait holds the listeners to a later
+  frame, after those scenes have started. The world loader asks for the game scene only
   after its shader warm-up has finished. That warm-up compiled a few variants and
   then waited frames before the next batch, so at the loading screen's 30 fps it
   held the load for over 4 s while every loading thread sat idle. It now compiles 64
@@ -1683,6 +1704,8 @@ product names and technical identifiers are retained verbatim.
   prepend the existing MODDED marker respectively. The original ConfiguredPatcher
   target resolution and prefix signatures remain. Standalone/upstream behavior
   keeps the SDK implementation, and errors do not fall back or add retries.
+  Since tribes M2c the server-name prefix asks ServerDetailsPublisher.ListedName,
+  which adds a note for players without Modstoke on servers that refuse them.
   Patch0062 below subsequently owns the player-limit scanner/NOP operation. Its
   instruction span and runtime safety are not proven by these migrations or
   their builds. No native memory operation was executed for verification, and

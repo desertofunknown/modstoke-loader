@@ -27,6 +27,11 @@ namespace Modstoke.Sons
         private const int MaxValueChars = 120;
         private const int MaxChunks = 16;
 
+        // How a Modstoke server's name reads in the game's server list: "[MODDED] name", or "name [MODDED] note" for one
+        // that turns away players without Modstoke. Every Loader finds a Modstoke server by the [MODDED] in its name.
+        internal const string Marked = "<color=red>[MODDED]</color> ";
+        internal const string NoteMark = " <#F00>[MODDED] ";
+
         internal sealed record Mod(string Id, string Version, string Client);
 
         internal string Loader { get; private init; } = "";
@@ -66,6 +71,13 @@ namespace Modstoke.Sons
             // The list is final once discovery finished; until then it is rebuilt on each call.
             if (inventory?.DiscoveryComplete == true) _localMods = mods;
             return mods;
+        }
+
+        /// <summary>A listed server name as Modstoke players see it: a note for players without Modstoke goes back to "[MODDED] name".</summary>
+        internal static string WithoutNote(string listed)
+        {
+            var note = listed?.IndexOf(NoteMark, StringComparison.Ordinal) ?? -1;
+            return note < 0 ? listed : Marked + listed.Substring(0, note);
         }
 
         internal static string ShortVersion(string version)
@@ -154,17 +166,62 @@ namespace Modstoke.Sons
         private static string Fit(string text) => text.Length <= MaxValueChars ? text : text.Substring(0, MaxValueChars);
     }
 
-    /// <summary>Publishes this dedicated server's <see cref="ServerDetails"/> as Steam server rules.</summary>
+    /// <summary>Publishes this dedicated server's <see cref="ServerDetails"/> as Steam server rules, and the name it lists under.</summary>
     internal static class ServerDetailsPublisher
     {
         private const double RepublishSeconds = 60;
+        // Steam keeps 63 bytes of a server's name (k_cbMaxGameServerName, less the terminator).
+        private const int NameBytes = 63;
+        private const string NoteKey = "serverListNote";
         private static double _next, _refresh;
         private static bool _published, _failed;
         private static int _errors;
-        private static string _negotiation;
+        private static string _negotiation, _gameName, _listedName, _tooLong;
         private static readonly HashSet<string> Keys = new(StringComparer.Ordinal);
 
         private static double Now => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
+
+        /// <summary>
+        /// The name this server lists under for the one the game sets. A server that turns away players without Modstoke
+        /// says so after its name, in the owner's words or the Loader's: the game's server list shows nothing else of a
+        /// server, and its kick popup never shows the reason a server gives.
+        /// </summary>
+        internal static string ListedName(string name)
+        {
+            _gameName = name;
+            string listed;
+            try
+            {
+                listed = Listed(name);
+            }
+            catch (Exception error)
+            {
+                // Inside the game's own call, which must still name the server.
+                listed = ServerDetails.Marked + name;
+                RuntimeEntryPoint.LogSource?.LogWarning("The server list can't say whether this server needs Modstoke: " + error.Message);
+            }
+            if (listed != _listedName)
+                RuntimeEntryPoint.LogSource?.LogInfo("The server list shows this server as \"" + listed + "\".");
+            return _listedName = listed;
+        }
+
+        private static string Listed(string name)
+        {
+            var note = ContentAgreement.RefusesVanilla
+                ? RuntimePreferences.ReadText(NoteKey, null) ?? LocalizationStartup.Text.Get("kick.listNote") : null;
+            if (note == null || note.Equals("off", StringComparison.OrdinalIgnoreCase)) return ServerDetails.Marked + name;
+            var noted = name + ServerDetails.NoteMark + note;
+            var bytes = Encoding.UTF8.GetByteCount(noted);
+            if (bytes <= NameBytes) return noted;
+            if (noted != _tooLong)
+            {
+                _tooLong = noted;
+                RuntimeEntryPoint.LogSource?.LogWarning("The server list can't say this server needs Modstoke: Steam shows "
+                    + NameBytes + " bytes of a server's name, and \"" + noted + "\" takes " + bytes
+                    + ". Shorten the server name, or " + NoteKey + " in the Loader settings.");
+            }
+            return ServerDetails.Marked + name;
+        }
 
         internal static void Tick()
         {
@@ -189,6 +246,9 @@ namespace Modstoke.Sons
                     SteamGameServer.SetKeyValue(rule.Key, rule.Value);
                     Keys.Add(rule.Key);
                 }
+                // The game names the server once, as it starts; whether it turns away vanilla players is certain once
+                // Bolt runs, and the owner may change the note. The game's name goes back through ListedName.
+                if (_gameName != null && Listed(_gameName) != _listedName) SteamGameServer.SetServerName(_gameName);
                 _refresh = Now + RepublishSeconds;
                 var negotiationChanged = details.Negotiation != _negotiation;
                 _negotiation = details.Negotiation;

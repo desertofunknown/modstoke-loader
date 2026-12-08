@@ -21,7 +21,9 @@ namespace Modstoke.Sons
         private static bool _hooksAttempted, _hooksInstalled;
         private static readonly HashSet<string> RefusalsLogged = new(StringComparer.Ordinal);
 
-        private static void EnsureHooks()
+        internal static bool HooksInstalled => _hooksInstalled;
+
+        internal static void EnsureHooks()
         {
             if (!_hooksAttempted)
             {
@@ -34,10 +36,10 @@ namespace Modstoke.Sons
                     _hooksInstalled = true;
                     return;
                 }
+                var slot = typeof(SlotOverride);
+                var harmony = new HarmonyLib.Harmony(RuntimeEntryPoint.PluginGuid + ".sons-held-items");
                 try
                 {
-                    var slot = typeof(SlotOverride);
-                    var harmony = new HarmonyLib.Harmony(RuntimeEntryPoint.PluginGuid + ".sons-held-items");
                     harmony.Patch(AccessTools.Method(typeof(InventoryProps), nameof(InventoryProps.GetPropDefinitionForItem),
                             new[] { typeof(int), slot }),
                         postfix: new HarmonyMethod(typeof(HeldItems), nameof(AfterPropDefinition)));
@@ -48,6 +50,7 @@ namespace Modstoke.Sons
                         postfix: new HarmonyMethod(typeof(HeldItems), nameof(AfterEquip)));
                     harmony.Patch(AccessTools.Method(typeof(ItemAnimatorHashHelper), nameof(ItemAnimatorHashHelper.ApplyAnimVars),
                             new[] { typeof(ItemData), typeof(bool), typeof(Animator), slot }),
+                        prefix: new HarmonyMethod(typeof(HeldItems), nameof(BeforeApplyAnimVars)),
                         postfix: new HarmonyMethod(typeof(HeldItems), nameof(AfterApplyAnimVars)));
                     _hooksInstalled = true;
                     GatePublication(harmony);
@@ -56,6 +59,18 @@ namespace Modstoke.Sons
                 {
                     RuntimeEntryPoint.LogSource?.LogWarning("Held item hooks are unavailable, so items with a held model "
                         + "stay in the inventory and cannot be equipped: " + error);
+                }
+                // Only how a put-away looks while time stands still, so failing here leaves the hooks above in place.
+                try
+                {
+                    harmony.Patch(AccessTools.Method(typeof(InventoryProps), nameof(InventoryProps.TryRemoveHeldInstance),
+                            new[] { typeof(int), typeof(Animator), typeof(bool), typeof(bool), typeof(bool), slot }),
+                        prefix: new HarmonyMethod(typeof(HeldItems), nameof(BeforeRemoveHeldInstance)));
+                }
+                catch (Exception error)
+                {
+                    RuntimeEntryPoint.LogSource?.LogWarning("Held item put-away hook is unavailable, so an item put away while "
+                        + "time stands still stays drawn in the hand until time runs again: " + error.Message);
                 }
             }
             // Without the hand definition the game's TryEquip would take the item and give nothing back.
@@ -69,15 +84,15 @@ namespace Modstoke.Sons
         private static void AfterPropDefinition(InventoryProps __instance, int __0, SlotOverride __1,
             ref InventoryProps.PropDefinition __result)
         {
-            if (__result != null || __0 < ItemIds.FirstModItemId || !Profiles.TryGetValue(__0, out var profile)) return;
+            if (__result != null || __0 < ItemIds.FirstModItemId || !TryGetHand(__0, out var donorId, out var slot)) return;
             try
             {
-                if (__1 != null && __1.HasValue && __1.Value != profile.Slot) return;
+                if (__1 != null && __1.HasValue && __1.Value != slot) return;
                 // Another player's client-local id means whatever their machine registered there, not this profile.
                 if (!ItemIds.IsNetworked(__0) && !Same(__instance, LocalProps())) return;
                 // Nothing renders on a dedicated server, so its players' props never make held instances.
                 if (GameBuild.IsDedicatedServer || Withheld.Contains(__0) || __instance == null) return;
-                __result = Definition(__instance, profile);
+                __result = Definition(__instance, __0, donorId);
             }
             catch (Exception error)
             {
@@ -85,7 +100,27 @@ namespace Modstoke.Sons
             }
         }
 
-        private static InventoryProps.PropDefinition Definition(InventoryProps props, Profile profile)
+        // The hand and the donor whose locator it uses, for held model items and weapon items alike.
+        private static bool TryGetHand(int itemId, out int donorId, out EquipmentSlot slot)
+        {
+            if (Profiles.TryGetValue(itemId, out var profile))
+            {
+                donorId = profile.DonorId;
+                slot = profile.Slot;
+                return true;
+            }
+            if (WeaponItems.TryGetEntry(itemId, out var weapon))
+            {
+                donorId = weapon.DonorId;
+                slot = weapon.Slot;
+                return true;
+            }
+            donorId = -1;
+            slot = default;
+            return false;
+        }
+
+        private static InventoryProps.PropDefinition Definition(InventoryProps props, int itemId, int donorId)
         {
             var definitions = props._propDefinitions;
             if (definitions == null) return null;
@@ -95,13 +130,22 @@ namespace Modstoke.Sons
                 var definition = definitions[index];
                 if (definition == null) continue;
                 // Natively a query for a hand only reads the hand overrides, never this list.
-                if (definition._itemId == profile.ItemId) return definition;
-                if (donor == null && definition._itemId == profile.DonorId) donor = definition;
+                if (definition._itemId == itemId) return definition;
+                if (donor == null && definition._itemId == donorId) donor = definition;
             }
             if (donor == null) return null;
-            var added = new InventoryProps.PropDefinition { _itemId = profile.ItemId, _heldLocator = donor._heldLocator };
+            var added = new InventoryProps.PropDefinition { _itemId = itemId, _heldLocator = donor._heldLocator };
             definitions.Add(added);
             return added;
+        }
+
+        // The game takes an item's held instance away once the hand has played its put-away, or after two seconds of
+        // game time, so not while time stands still (the pause menu, a page over it). Its equip doesn't wait then and
+        // brings the next item out at once, which left the one put away drawn in the same hand until time ran on. With
+        // time stopped it goes at once, as it does when the props are off.
+        private static void BeforeRemoveHeldInstance(InventoryProps __instance, ref bool __2)
+        {
+            if (!__2 && Time.timeScale <= 0f && Same(__instance, LocalProps())) __2 = true;
         }
 
         // The game's TryEquip takes the item out of the inventory before it looks up the hand definition and does
@@ -110,12 +154,20 @@ namespace Modstoke.Sons
             bool __runOriginal, ref bool __result, out int __state)
         {
             __state = -1;
-            if (!__runOriginal || Profiles.Count == 0 || __instance == null || __0 == null || __0.WasCollected) return true;
+            if (!__runOriginal || Profiles.Count == 0 && !WeaponItems.Any || __instance == null || __0 == null || __0.WasCollected)
+                return true;
             try
             {
                 var id = __0._itemID;
                 if (!Profiles.TryGetValue(id, out var profile))
                 {
+                    // A weapon item is the game's own equip from here on, once the session can show it.
+                    if (WeaponItems.TryGetEntry(id, out _) && SessionRefusal(id) is { } refused)
+                    {
+                        LogOnce("equip " + id + " " + refused, "Item " + id + " was not equipped: " + refused + ".");
+                        __result = false;
+                        return false;
+                    }
                     YieldTo(__instance, __0, __3);
                     return true;
                 }

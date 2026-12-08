@@ -126,7 +126,9 @@
       "volume": "Volume",
       "sound": "Sound",
       "menus": "Menus",
-      "language": "Language"
+      "narration": "Narration",
+      "language": "Language",
+      "developer": "Developer"
     },
 
     "item": {
@@ -204,8 +206,15 @@
       "proximityChat": { "name": "Voice chat", "about": "How your microphone works in multiplayer: push to talk, or always on." },
       "menus": { "name": "Menus", "about": "Modstoke's menus, or the game's own as they were. To come back from the game's menus, open Mods > Runtime Preferences and turn Classic Menus off." },
       "menuSize": { "name": "Menu size", "about": "The size of Modstoke's menus and their text." },
+      "narration": { "name": "Menu narration", "about": "A Windows voice reads Modstoke's menus aloud: each screen's name, then what you move to and its value. It uses the voices installed in Windows; add voices for more languages in Windows Settings > Time & language > Speech." },
+      "narrationSpeed": { "name": "Narration speed", "about": "How fast the voice reads." },
+      "narrationDetails": { "name": "Read descriptions", "about": "After a setting's name and value, the voice reads what it does and its default." },
+      "narrationMessages": { "name": "Read game messages", "about": "In play, the voice reads the game's messages and banners as they come up: pickups, hints, objectives and warnings, with the key a message names." },
+      "highContrast": { "name": "High contrast", "about": "Modstoke's menus get a darker backdrop, brighter secondary text and firmer lines and boxes, and messages, banners and status plates in play sit on darker plates, so they stand out more clearly over the world." },
+      "reduceMotion": { "name": "Reduce menu motion", "about": "In Modstoke's menus the focus jumps instead of gliding, text no longer jolts or flickers, screens fade in without rising, and loading pictures hold still." },
       "loadingScreen": { "name": "Loading screen", "about": "Modstoke's loading screen with pictures of the island and your own photos, or the game's own." },
       "loadingArt": { "name": "Loading pictures", "about": "Your photos of the world being loaded, then Modstoke's pictures of the island. Or only Modstoke's, or your photos of any world first." },
+      "logWindow": { "name": "Log window", "about": "A separate window beside the game with the live log, for mod makers. Takes effect the next time the game starts." },
       "textLanguage": { "name": "Modstoke language", "about": "The language of Modstoke's own text, such as these menus. Following the game uses the game's language." }
     },
 
@@ -220,6 +229,9 @@
     "value": {
       "on": "On",
       "off": "Off",
+      "slow": "Slow",
+      "fast": "Fast",
+      "fastest": "Fastest",
       "enabled": "On",
       "disabled": "Off",
       "ultra": "Ultra",
@@ -279,6 +291,19 @@
       "loadingArtPhotos": "Your photos first"
     }
   },
+
+  "companions": {
+    "range": "Kelvin is too far away to hear you.",
+    "injured": "Kelvin is hurt. Help him up first.",
+    "busy": "Kelvin is busy with someone else.",
+    "working": "Kelvin is busy with a job. Try again when he’s done.",
+    "order": "Kelvin can’t take that order.",
+    "rate": "Too many orders at once.",
+    "bound": "You can’t give orders right now.",
+    "none": "Kelvin isn’t here.",
+    "queue": "Kelvin’s list is full."
+  },
+  "arbitration": { "also": "Also", "rotate": "Rotate while building" },
 
   "bindings": {
     "title": "Keys and buttons",
@@ -501,7 +526,7 @@
         "photoHere": "Photos you take in a world show here the next time you load it.",
         "photoFolder": "Photos are saved in Pictures > Sons Of The Forest, and can go to your Steam screenshots too.",
         "mods": "Open your mods at the title or from the pause menu.",
-        "menuSize": "Menus too small or too large? Change the size in {options} > {modstoke} > {menus}.",
+        "menuSize": "Menus too small or too large? Change the size in {options} > {accessibility}.",
         "classic": "Prefer the game's original menus? Choose them in {options} > {modstoke} > {menus}.",
         "language": "Modstoke's menus can use a language of their own: {options} > {modstoke} > {language}.",
         "loadingArt": "Choose the pictures shown here in {options} > {modstoke} > {menus}."
@@ -522,10 +547,12 @@
       "world": "World",
       "survival": "Survival",
       "enemies": "Enemies",
-      "rules": "Rules"
+      "rules": "Rules",
+      "modstoke": "Modstoke"
     },
 
     "section": {
+      "preset": "Preset",
       "seasons": "Seasons and weather",
       "player": "Player",
       "supplies": "Supplies",
@@ -565,7 +592,61 @@
       "immortal": { "name": "God mode", "about": "Players can't die. Needs creative building." },
       "placeFullLoad": { "name": "Group placement", "about": "Places everything you are holding at once. Needs creative building." },
       "noCuttings": { "name": "No cuttings", "about": "Stops cuttings from appearing. Needs creative building." },
-      "oneHitTrees": { "name": "Instant tree chopping", "about": "Trees fall with a single hit. Needs creative building." }
+      "oneHitTrees": { "name": "Instant tree chopping", "about": "Trees fall with a single hit. Needs creative building." },
+      "preset": { "name": "Preset", "about": "Sets every Modstoke rule at once. Changing a rule afterwards makes the world Custom." }
+    }
+  },
+
+  "rules": {
+    "heading": "This world",
+    "none": "No mod has added world rules yet.",
+    "liveNote": "Changes apply at once, and every player is told.",
+    "needsChoice": "This world was made before Modstoke rules, so it stays Vanilla until you pick a preset.",
+    "readOnly": "Only the host and admins can change this.",
+    "changed": "{who} set {rule} to {value}.",
+    "presetChanged": "{who} chose the {preset} preset.",
+    "refused": "The server refused the change.",
+    "refusedCreation": "{rule} is chosen when the world is created and can't change now.",
+    "refusedHost": "Only the host can change {rule}.",
+    "refusedAdmin": "Only the host and admins can change {rule}.",
+
+    "section": {
+      "preset": "Preset",
+      "multiplayer": "Multiplayer"
+    },
+
+    "by": {
+      "host": "The host",
+      "config": "The server",
+      "console": "The server",
+      "system": "Modstoke",
+      "player": "A player"
+    },
+
+    "preset": {
+      "vanilla": "Vanilla",
+      "story": "Story",
+      "standard": "Standard",
+      "hard": "Hard",
+      "hardcore": "Hardcore",
+      "custom": "Custom"
+    },
+
+    "presetAbout": {
+      "vanilla": "Every Modstoke system stays out of the way: the game as it ships.",
+      "story": "Gentle. You learn quickly and lose little.",
+      "standard": "Modstoke as it's meant to be played.",
+      "hard": "Harsher, for players who know the island.",
+      "hardcore": "Punishing. It's only ever chosen, never set for you.",
+      "custom": "Rules changed away from the preset they started from."
+    },
+
+    "choice": {
+      "off": "Off",
+      "on": "On",
+      "low": "Low",
+      "normal": "Normal",
+      "high": "High"
     }
   },
 
@@ -623,12 +704,26 @@
     "joining": "Joining the game…"
   },
 
+  "gameover": {
+    "title": "Game over",
+    "loadLast": "Load last save",
+    "saves": "All saves",
+    "newGame": "New game",
+    "newGameTitle": "Start a new game?",
+    "newGameBody": "A new game starts from the beginning. Your saves stay as they are.",
+    "survived": "Survived",
+    "days": { "one": "{count} day", "other": "{count} days" },
+    "time": "{hours} h {minutes} min"
+  },
+
   "pause": {
     "title": "Paused",
     "titleOnline": "Menu",
     "resume": "Resume",
+    "survivor": "Survivor",
     "photo": "Photo mode",
     "players": "Players",
+    "rules": "Rules",
     "day": "Day {day}",
     "playing": { "one": "{count} player in this game", "other": "{count} players in this game" },
     "quitTitle": "Quit to title",
@@ -636,6 +731,15 @@
     "quitTitleTitle": "Leave this game?",
     "quitTitleBody": "Anything since your last save is lost.",
     "quitTitleBodyOnline": "You leave the game. If you are hosting, it ends for everyone."
+  },
+
+  "loadGame": {
+    "title": "Load game",
+    "load": "Load",
+    "current": "This game",
+    "confirmTitle": "Load this save?",
+    "confirmBody": "Progress since your last save is lost.",
+    "failed": "That save could not be loaded. The Loader log says why."
   },
 
   "photo": {
@@ -766,6 +870,7 @@
     "issues": { "one": "{count} needs attention", "other": "{count} need attention" },
     "noIssues": "Everything is working",
     "openHint": "Select it to open its settings and details.",
+    "openDetailsHint": "Select it to open its details.",
 
     "tab": {
       "all": "All",
@@ -1150,6 +1255,7 @@
     "checkUnfinished": "Your game didn't finish this server's mod check. Update Modstoke to the server's version and rejoin.",
     "checksMods": "This server checks mods before letting players in. Install the current Modstoke and the same mods, then join it from the Modstoke server list: {mods}.",
     "installModstoke": "This server checks mods before letting players in. Install Modstoke and join it from the Modstoke server list.",
+    "listNote": "needs Modstoke from Nexus",
     "installModAdmission": "This server checks your installed mods before letting players in. Install Modstoke, turn on mod admission in it, then join this server from the Modstoke server list.",
     "turnOnModAdmission": "This server checks your installed mods before letting you in, and your Modstoke doesn't take part in that check. Turn on mod admission in Modstoke, then rejoin.",
     "otherVersion": "This server runs a different Modstoke version. Install the version the server uses to join.",
@@ -1172,5 +1278,69 @@
     "vanillaAllowed": "This server lets in players without mods, so items from mods can't be shared here.",
     "serverLacks": "This server doesn't run your mods, so their items can't be shared here.",
     "unchecked": "This session doesn't check mods, so items from mods can't be shared here."
+  },
+  "standing": {
+    "virginia": {
+      "bond": "Bond with Virginia",
+      "mood": "Virginia’s feelings",
+      "acquaintance": "Acquaintance",
+      "familiar": "Familiar",
+      "trusted": "Trusted",
+      "close": "Close",
+      "afraid": "Afraid",
+      "wary": "Wary",
+      "neutral": "Neutral",
+      "friendly": "Friendly",
+      "devoted": "Devoted"
+    }
+  },
+  "survivor": {
+    "title": "Survivor",
+    "section": "Pages",
+    "empty": "No pages yet."
+  },
+  "objectives": {
+    "rule": {
+      "section": "Guidance",
+      "name": "Guidance",
+      "about": "How much the HUD and the watch point the way. Leads names the next step; Markers adds its bearing and distance. Off keeps objectives in the Journal.",
+      "off": "Off",
+      "leads": "Leads",
+      "markers": "Markers"
+    },
+    "bannerTest": "Banner test"
+  },
+  "hints": {
+    "rule": {
+      "name": "Hints",
+      "about": "The most hints this world allows. Each player can choose fewer in their own options."
+    },
+    "level": {
+      "off": "Off",
+      "essentials": "Essentials",
+      "helpful": "Helpful",
+      "all": "All"
+    }
+  },
+  "hud": {
+    "section": "HUD",
+    "breakFree": "Hold to break free",
+    "waitForSave": "One moment: the player who dropped this is still saving.",
+    "readKey": "{message}. Key: {key}",
+    "readButton": "{message}. Button: {key}",
+    "profile": {
+      "name": "HUD",
+      "about": "How much the screen shows. Immersive keeps only messages on screen and puts the rest on the watch; Field shows what matters while it matters; Full shows everything all the time.",
+      "immersive": "Immersive",
+      "field": "Field",
+      "full": "Full"
+    }
+  },
+  "heldReflection": {
+    "section": "Held items",
+    "name": "Reflections",
+    "about": "What metal and polished surfaces in your hands reflect. Surroundings shows as much of the sky as reaches you, dimmer under trees and dark in caves and shelters. Original keeps the game's single forest reflection everywhere. Under it the dark metal of some Modstoke Armory weapons looks almost black.",
+    "surroundings": "Surroundings",
+    "original": "Original"
   }
 }

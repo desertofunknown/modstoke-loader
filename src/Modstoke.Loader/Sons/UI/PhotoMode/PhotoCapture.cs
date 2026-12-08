@@ -21,10 +21,11 @@ namespace Modstoke.Loader
     /// frame that is saved, measured from the picture's top-left corner; an empty crop keeps the whole frame.
     /// <paramref name="Renders"/> is how many times the camera renders into the photo, each a step of the
     /// anti-aliasing jitter. <paramref name="Description"/> goes into the file and is the Steam location;
-    /// <paramref name="MetadataJson"/> is stored as the file's Modstoke.Photo text.
+    /// <paramref name="MetadataJson"/> is stored as the file's Modstoke.Photo text. A <paramref name="Proof"/> is saved to
+    /// <see cref="PhotoLibrary.Proofs"/> and nowhere else.
     /// </summary>
     internal sealed record PhotoShotRequest(Camera Camera, int Width, int Height, int Renders, RectInt Crop, string Description,
-        string MetadataJson, bool PicturesFolder, bool Steam);
+        string MetadataJson, bool PicturesFolder, bool Steam, bool Proof);
 
     /// <summary>
     /// How a photo turned out. <paramref name="Error"/> is why it was not saved, the {reason} of photo.failed.
@@ -130,8 +131,8 @@ namespace Modstoke.Loader
                     Height = height,
                     Crop = CropOf(request.Crop, width, height),
                     BottomUp = true,
-                    Folder = PhotoLibrary.Folder(request.PicturesFolder),
-                    Fallback = PhotoLibrary.Folder(false),
+                    Folder = request.Proof ? PhotoLibrary.Proofs : PhotoLibrary.Folder(request.PicturesFolder),
+                    Fallback = request.Proof ? null : PhotoLibrary.Folder(false),
                     Taken = DateTimeOffset.Now,
                     Description = request.Description,
                     MetadataJson = request.MetadataJson,
@@ -273,14 +274,19 @@ namespace Modstoke.Loader
                     // upscaled from the screen, would be most of a short burst.
                     var history = HDCamera.GetOrCreate(camera, 0);
                     history.resetPostProcessingHistory = true;
-                    for (var i = 0; i < renders; i++)
+                    global::Modstoke.Sons.PhotoMode.Capturing = true;
+                    try
                     {
-                        if (i > 0 && redraw) PhotoPatches.RedrawGrass();
-                        // The n-th render keeps 1 - 1/n of the history, so the photo is the even average of them all.
-                        scope.Blend(1f - 1f / (i + 1));
-                        camera.Render();
-                        rendered++;
+                        for (var i = 0; i < renders; i++)
+                        {
+                            if (i > 0 && redraw) PhotoPatches.RedrawGrass();
+                            // The n-th render keeps 1 - 1/n of the history, so the photo is the even average of them all.
+                            scope.Blend(1f - 1f / (i + 1));
+                            camera.Render();
+                            rendered++;
+                        }
                     }
+                    finally { global::Modstoke.Sons.PhotoMode.Capturing = false; }
                     MakeThumbnail(target, crop);
                     // And the preview starts afresh rather than reprojecting the photo-sized history.
                     history.resetPostProcessingHistory = true;

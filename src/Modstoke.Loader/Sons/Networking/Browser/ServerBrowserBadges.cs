@@ -127,8 +127,13 @@ namespace Modstoke.Sons
                 var ip = address.GetIP();
                 var port = address.GetQueryPort();
                 row.Key = IpText(ip) + ":" + port;
-                row.Name = dedicated.CleanName ?? dedicated.Name ?? "";
+                var name = dedicated.CleanName ?? dedicated.Name ?? "";
+                row.Name = ServerDetails.WithoutNote(name);
                 row.LegacyModded = (dedicated.Name ?? "").Contains("[MODDED]", StringComparison.Ordinal);
+                // A note in the name is for players without Modstoke; the badge speaks to this one.
+                if (row.Name != name)
+                    foreach (var target in __instance._textTargets)
+                        if (target != null && target) target.text = ServerDetails.WithoutNote(target.text);
                 Request(row.Key, ip, port);
                 Paint(row);
             }

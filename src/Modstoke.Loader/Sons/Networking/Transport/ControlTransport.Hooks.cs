@@ -42,6 +42,8 @@ namespace Modstoke.Sons
                 harmony.Patch(connected, postfix: Hook(nameof(AfterConnected)));
                 harmony.Patch(disconnected, prefix: Hook(nameof(BeforeDisconnected)));
                 harmony.Patch(shutdown, prefix: Hook(nameof(BeforeShutdown)));
+                // After every other prefix on it, which all see the shutdown either way.
+                harmony.Patch(shutdown, prefix: new HarmonyMethod(typeof(ControlTransport), nameof(EndStaleShutdown)) { priority = Priority.Last });
                 harmony.Patch(immediate, prefix: Hook(nameof(BeforeShutdown)));
                 harmony.Patch(block, prefix: Hook(nameof(BeforeBlock)));
                 harmony.Patch(update, postfix: Hook(nameof(Tick)));
@@ -282,6 +284,18 @@ namespace Modstoke.Sons
             Isolate(ServerNotices.ResetForStart);
             Isolate(global::Modstoke.Loader.Packets.ResetForStart);
             Isolate(WeaponAttachments.ResetForStart);
+        }
+
+        // A shutdown still queued once Bolt has stopped (a lost host leaves two, which run at the next join): Bolt marks it
+        // failed, signals it done and throws, and its control loop logs the throw and goes on. Through the patched method
+        // the throw came out as an interop trampoline error, so the command is ended here as Bolt ends it, minus the throw.
+        private static bool EndStaleShutdown(Bolt.ControlCommandShutdown __0)
+        {
+            if (BoltNetwork.isRunning)
+                return true;
+            __0.State = Bolt.ControlState.Failed;
+            __0.FinishedEvent.Set();
+            return false;
         }
 
         private static void Isolate(Action action)

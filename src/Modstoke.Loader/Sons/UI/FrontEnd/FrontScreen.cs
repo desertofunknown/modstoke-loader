@@ -50,8 +50,18 @@ namespace Modstoke.Loader
         private readonly List<Focusable> _items = new();
         private CanvasGroup _group;
         private float _appearStart = -1;
+        private int _builtLayout = -1;
+        private string _builtLanguage;
 
         internal RectTransform Root { get; private set; }
+
+        /// <summary>
+        /// A screen built once and kept between visits: closing only hides it, and it shows again as built while the
+        /// screen size and language stay the same.
+        /// </summary>
+        internal virtual bool Kept => false;
+
+        internal bool CanShowAgain => Root != null && Root && _builtLayout == FrontEnd.LayoutVersion && _builtLanguage == Languages.Current;
         /// <summary>The screen's fade, for a screen that hides itself without closing, as photo mode does.</summary>
         protected CanvasGroup Group => _group;
         protected Focusable Focused { get; private set; }
@@ -68,8 +78,21 @@ namespace Modstoke.Loader
             _group.blocksRaycasts = false;
             _items.Clear();
             Focused = null;
+            _builtLayout = FrontEnd.LayoutVersion;
+            _builtLanguage = Languages.Current;
             Build();
             Retext();
+        }
+
+        /// <summary>
+        /// Hides a kept screen that closed. It stays active, faded out, so showing it again wakes none of its graphics.
+        /// </summary>
+        internal void Stow()
+        {
+            _leaving?.Cancel();
+            _leaving = null;
+            _appearStart = -1;
+            if (_group != null && _group) _group.alpha = 0f;
         }
 
         /// <summary>Starts the short fade and rise a screen arrives with, after <paramref name="delay"/> seconds unseen.</summary>
@@ -105,7 +128,7 @@ namespace Modstoke.Loader
             var t = Mathf.Clamp01((Time.unscaledTime - _appearStart) / AppearSeconds);
             var eased = Moving.EaseOut(t);
             _group.alpha = Hidden ? 0f : eased;
-            var offset = -U(Rise) * (1f - eased);
+            var offset = Moving.Reduced ? 0f : -U(Rise) * (1f - eased);
             Root.offsetMin = new Vector2(0, offset);
             Root.offsetMax = new Vector2(0, offset);
             if (t >= 1f) _appearStart = -1;
@@ -176,6 +199,15 @@ namespace Modstoke.Loader
         /// <summary>The prompts to show for this screen, left group first.</summary>
         internal virtual IReadOnlyList<PromptSpec> Prompts => Array.Empty<PromptSpec>();
 
+        /// <summary>What narration reads as the screen comes to the front: its name, or a dialog's question.</summary>
+        internal virtual string SpokenTitle => null;
+
+        /// <summary>What narration reads after the item holding focus, as what a setting does.</summary>
+        internal virtual string SpokenDetail(Focusable item) => null;
+
+        /// <summary>The item holding focus.</summary>
+        internal Focusable FocusedItem => Focused;
+
         protected Focusable Add(RectTransform rect, Action activate, Action<bool> paint = null, Action<int> adjust = null,
             Func<bool> enabled = null)
         {
@@ -207,9 +239,13 @@ namespace Modstoke.Loader
             previous?.Flash?.Release();
             item?.Flash?.Pulse();
             FocusChanged(previous, item);
+            Narration.Focused(item);
         }
 
         protected virtual void FocusChanged(Focusable previous, Focusable current) { }
+
+        /// <summary>Whether focus moves off an item that stops being usable; for screens whose items don't come back.</summary>
+        protected virtual bool FocusLeavesUnusable => false;
 
         /// <summary>Moves focus one step; a screen overrides this to scroll a list at its edges.</summary>
         protected virtual void Navigate(int dx, int dy)
@@ -222,6 +258,7 @@ namespace Modstoke.Loader
             if (dx != 0 && Focused.Adjust != null)
             {
                 Sounding(MenuCue.Move, () => Focused.Adjust(dx));
+                Narration.Changed();
                 return;
             }
             var next = Nearest(Focused, dx, dy);
@@ -237,6 +274,10 @@ namespace Modstoke.Loader
         internal void HandleInput()
         {
             if (CaptureInput()) return;
+            // On a screen whose items stop being usable for good, as a page's choice once made, focus moves on to a
+            // neighbour. Elsewhere it stays put, since a button greyed for a moment (the lobby's Start) comes back.
+            if (FocusLeavesUnusable && Focused != null && !Focused.Usable)
+                Focus(Nearest(Focused, 0, 1) ?? Nearest(Focused, 0, -1) ?? First());
             Focusable over = null;
             foreach (var item in _items)
                 if (item.Usable && item.Under(FrontInput.Pointer))
@@ -251,6 +292,7 @@ namespace Modstoke.Loader
                     Focus(over);
                     var clicked = over;
                     Sounding(MenuCue.Forward, () => clicked.Activate?.Invoke());
+                    Narration.Changed();
                     return;
                 }
                 Pointer(over);
@@ -276,6 +318,7 @@ namespace Modstoke.Loader
                 {
                     var focused = Focused;
                     Sounding(MenuCue.Forward, () => focused.Activate?.Invoke());
+                    Narration.Changed();
                 }
             }
             else if (FrontInput.Back)

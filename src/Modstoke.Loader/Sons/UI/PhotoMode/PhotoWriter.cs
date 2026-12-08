@@ -68,7 +68,7 @@ namespace Modstoke.Loader
             lock (Sync)
             {
                 if (_thread != null) return;
-                var folders = new[] { PhotoLibrary.Folder(true), PhotoLibrary.Folder(false) };
+                var folders = new[] { PhotoLibrary.Folder(true), PhotoLibrary.Folder(false), PhotoLibrary.Proofs };
                 _thread = new Thread(() => Run(folders)) { IsBackground = true, Priority = ThreadPriority.BelowNormal, Name = "Modstoke photo writer" };
                 _thread.Start();
             }

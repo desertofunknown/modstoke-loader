@@ -7,8 +7,9 @@ namespace Modstoke.Sons
     {
         private static ItemUiData CloneUiData(ItemUiData source, NormalizedDefinition definition)
         {
-            // ItemUiData is an IL2CPP managed object, not a Unity asset. Instantiating
-            // ItemData alone does not establish independent nested UI ownership.
+            // A copied ItemData already has its own ItemUiData, with the source's id, title and translation key in
+            // it. This one is built for the new item instead, and names the new item where a collection named the
+            // source.
             var collections = new Il2CppSystem.Collections.Generic.List<int>();
             var sourceItems = source._collectionItems;
             if (sourceItems != null)

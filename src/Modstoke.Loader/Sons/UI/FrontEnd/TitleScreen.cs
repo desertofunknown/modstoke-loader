@@ -24,8 +24,12 @@ namespace Modstoke.Loader
             internal Action Run;
             internal RectTransform Rect;
             internal TextMeshProUGUI Label;
+            internal Focusable Item;
             internal float Width;
         }
+
+        // The choice last taken, so that coming back from another scene (Multiplayer loads one) lands on it.
+        private static string _lastKey;
 
         private readonly List<Entry> _entries = new();
         private Glide _underline;
@@ -65,7 +69,11 @@ namespace Modstoke.Loader
             _underline.Follow();
         }
 
-        internal override void Opened() => Focus(First());
+        internal override void Opened()
+        {
+            var last = _rejoin == null ? _entries.Find(entry => entry.Key == _lastKey) : null;
+            Focus(last?.Item ?? First());
+        }
 
         // The game lays its own menu out over the first frames, so its position is read again for a while.
         internal override void Tick()
@@ -152,7 +160,7 @@ namespace Modstoke.Loader
             // The underline runs under the word, not the whole box around it.
             var under = MenuKit.Box(entry.Rect, "Under").Place(0, 0, 1, 0, U(18), U(6), U(18), -U(9));
             _entries.Add(entry);
-            var item = Add(entry.Rect, () => Run(entry), focused => entry.Label.color = focused ? MenuKit.Ink : MenuKit.Soft);
+            var item = entry.Item = Add(entry.Rect, () => Run(entry), focused => entry.Label.color = focused ? MenuKit.Ink : MenuKit.Soft);
             item.Flash = Flashing(entry.Label);
             _marks[item] = under;
             return entry;
@@ -165,6 +173,7 @@ namespace Modstoke.Loader
 
         private static void Run(Entry entry)
         {
+            _lastKey = entry.Key;
             try
             {
                 entry.Run();

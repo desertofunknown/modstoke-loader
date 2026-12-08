@@ -528,6 +528,13 @@ namespace Modstoke.Sons
         internal static ItemInstance RestoreInstance(int id, string json)
             => RestoreInstance(id, json, out _);
 
+        /// <summary>The native module records <see cref="CaptureModules"/> wrote.</summary>
+        internal static Il2CppSystem.Collections.Generic.List<ItemInstanceModule.SaveData> ReadModules(string json)
+        {
+            ValidateModuleJson(json);
+            return NativeJson.DeserializeObject<Il2CppSystem.Collections.Generic.List<ItemInstanceModule.SaveData>>(json, Settings());
+        }
+
         internal static ItemInstance RestoreInstance(int id, string json, out ItemInstance allocated)
         {
             allocated = null;

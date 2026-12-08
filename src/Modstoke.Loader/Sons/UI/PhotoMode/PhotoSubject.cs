@@ -24,6 +24,10 @@ namespace Modstoke.Loader
         // What the gate changed, put back only where the value is still the one set here.
         private readonly List<Renderer> _hidden = new(), _shown = new();
         private readonly List<Light> _dimmed = new();
+        // The player's own renderers are listed a branch of the player a frame, after the camera's and the held item's:
+        // all 900 of them at once took up to 3 ms of the opening. The camera starts at the eye, where they are not needed.
+        private readonly Queue<Transform> _branches = new();
+        private readonly HashSet<IntPtr> _seen = new();
         private bool _open;
 
         internal bool ShowPlayer { get; set; } = true;
@@ -33,8 +37,11 @@ namespace Modstoke.Loader
 
         internal static bool IsClear(Vector3 camera, Vector3 eye) => (camera - eye).sqrMagnitude > HeadClearance * HeadClearance;
 
-        /// <summary>Lists the renderers the gate works on; again whenever the player's gear may have changed.</summary>
-        internal void Collect()
+        /// <summary>
+        /// Lists the renderers the gate works on; again whenever the player's gear may have changed. The player's own follow
+        /// in <see cref="Step"/>, or here with <paramref name="whole"/>, for a player hidden from the first frame.
+        /// </summary>
+        internal void Collect(bool whole)
         {
             CloseGate();
             _cameraParts.Clear();
@@ -42,13 +49,14 @@ namespace Modstoke.Loader
             _held.Clear();
             _body.Clear();
             _shadowOnly.Clear();
+            _branches.Clear();
+            _seen.Clear();
             var camera = LocalPlayer.MainCamTr;
-            var seen = new HashSet<IntPtr>();
             if (Live(camera))
             {
                 foreach (var renderer in camera.GetComponentsInChildren<Renderer>(true))
                 {
-                    if (!Live(renderer) || !seen.Add(renderer.Pointer)) continue;
+                    if (!Live(renderer) || !_seen.Add(renderer.Pointer)) continue;
                     // The game's low-resolution stencil quad belongs to the frame itself.
                     if (renderer.name.Contains("LowResStencil", StringComparison.OrdinalIgnoreCase)) continue;
                     _cameraParts.Add(renderer);
@@ -59,17 +67,45 @@ namespace Modstoke.Loader
             var inventory = LocalPlayer.Inventory;
             if (Live(inventory))
             {
-                AddHeld(inventory.RightHandItem?.ItemObject, seen);
-                AddHeld(inventory.LeftHandItem?.ItemObject, seen);
+                AddHeld(inventory.RightHandItem?.ItemObject);
+                AddHeld(inventory.LeftHandItem?.ItemObject);
             }
             var player = LocalPlayer.Transform;
             if (!Live(player)) return;
-            foreach (var renderer in player.GetComponentsInChildren<Renderer>(true))
+            foreach (var renderer in player.GetComponents<Renderer>()) AddBody(renderer);
+            for (var i = 0; i < player.childCount; i++) _branches.Enqueue(player.GetChild(i));
+            while (whole && _branches.Count > 0) Step();
+        }
+
+        /// <summary>Lists the renderers of one more branch of the player; true on the step that lists the last.</summary>
+        internal bool Step()
+        {
+            if (_branches.Count == 0) return false;
+            var branch = _branches.Dequeue();
+            if (Live(branch))
+                foreach (var renderer in branch.GetComponentsInChildren<Renderer>(true)) AddBody(renderer);
+            return _branches.Count == 0;
+        }
+
+        private void AddBody(Renderer renderer)
+        {
+            if (!Live(renderer) || !_seen.Add(renderer.Pointer)) return;
+            _body.Add(renderer);
+            if (renderer.shadowCastingMode == ShadowCastingMode.ShadowsOnly) _shadowOnly.Add(renderer);
+        }
+
+        /// <summary>The middle of what the player holds, from its drawn parts' centres, or null with empty hands.</summary>
+        internal Vector3? HeldCentre()
+        {
+            var sum = Vector3.zero;
+            var count = 0;
+            foreach (var renderer in _held)
             {
-                if (!Live(renderer) || !seen.Add(renderer.Pointer)) continue;
-                _body.Add(renderer);
-                if (renderer.shadowCastingMode == ShadowCastingMode.ShadowsOnly) _shadowOnly.Add(renderer);
+                if (!Live(renderer) || !renderer.enabled || !renderer.gameObject.activeInHierarchy) continue;
+                sum += renderer.bounds.center;
+                count++;
             }
+            return count > 0 ? sum / count : null;
         }
 
         /// <summary>What the gate works on, with the shadow-only renderers it draws for the player, for checking in game.</summary>
@@ -136,11 +172,11 @@ namespace Modstoke.Loader
             _dimmed.Clear();
         }
 
-        private void AddHeld(GameObject item, HashSet<IntPtr> seen)
+        private void AddHeld(GameObject item)
         {
             if (!Live(item)) return;
             foreach (var renderer in item.GetComponentsInChildren<Renderer>(true))
-                if (Live(renderer) && seen.Add(renderer.Pointer)) _held.Add(renderer);
+                if (Live(renderer) && _seen.Add(renderer.Pointer)) _held.Add(renderer);
         }
 
         private void Hide(Renderer renderer)
@@ -150,6 +186,8 @@ namespace Modstoke.Loader
             _hidden.Add(renderer);
         }
 
-        private static bool Live(Object value) => value is not null && !value.WasCollected && value;
+        // The native pointer, read in place: Unity's own test is a call into the game that boxes its answer on the game's
+        // heap, and the gate asks it of every renderer on the player.
+        private static bool Live(Object value) => value is not null && !value.WasCollected && value.m_CachedPtr != IntPtr.Zero;
     }
 }

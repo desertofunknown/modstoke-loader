@@ -126,7 +126,9 @@
       "volume": "音量",
       "sound": "サウンド",
       "menus": "メニュー",
-      "language": "言語"
+      "narration": "読み上げ",
+      "language": "言語",
+      "developer": "開発者"
     },
 
     "item": {
@@ -204,8 +206,15 @@
       "proximityChat": { "name": "ボイスチャット", "about": "マルチプレイでのマイクの動作を、プッシュトゥトークか常時オンから選びます。" },
       "menus": { "name": "メニュー", "about": "Modstokeのメニューか、元のままのゲーム本来のメニューを使います。ゲーム本来のメニューから戻すには、MOD > Runtime Preferences を開いて Classic Menus をオフにします。" },
       "menuSize": { "name": "メニューのサイズ", "about": "Modstokeのメニューとその文字のサイズです。" },
+      "narration": { "name": "メニューの読み上げ", "about": "Windows の音声が Modstoke のメニューを読み上げます。各画面の名前、続いて移動先の項目とその値を読みます。Windows にインストールされた音声を使います。ほかの言語の音声は Windows の設定の「時刻と言語」で追加できます。" },
+      "narrationSpeed": { "name": "読み上げの速さ", "about": "音声が読む速さです。" },
+      "narrationDetails": { "name": "説明を読み上げる", "about": "設定の名前と値のあとに、その設定の働きと既定値を読み上げます。" },
+      "narrationMessages": { "name": "ゲームのメッセージを読み上げる", "about": "プレイ中、ゲームのメッセージやバナーが表示されるたびに読み上げます。拾ったもの、ヒント、目標、警告などを、メッセージが示すキーとともに読みます。" },
+      "highContrast": { "name": "ハイコントラスト", "about": "Modstoke のメニューの背景を暗くし、補助テキストを明るく、線や枠をはっきりさせます。プレイ中のメッセージ、バナー、状態表示も暗い下地に載せ、ワールドの上でも見分けやすくします。" },
+      "reduceMotion": { "name": "メニューの動きを減らす", "about": "Modstoke のメニューで、選択枠が滑らずに切り替わり、文字の揺れやちらつきがなくなり、画面は浮き上がらずに表示され、ロード画面の画像は静止します。" },
       "loadingScreen": { "name": "ロード画面", "about": "島の風景やあなたの写真を表示するModstokeのロード画面か、ゲーム本来のロード画面を使います。" },
       "loadingArt": { "name": "ロード画面の画像", "about": "ロードするワールドで撮った写真、次にModstokeの島の画像を表示します。Modstokeの画像だけにしたり、どのワールドの写真でも先に表示したりもできます。" },
+      "logWindow": { "name": "ログウィンドウ", "about": "ゲームとは別のウィンドウでログをリアルタイムに表示します（MOD制作者向け）。次にゲームを起動したときから有効になります。" },
       "textLanguage": { "name": "Modstokeの言語", "about": "このメニューなど、Modstoke独自のテキストの言語です。「ゲームに合わせる」ではゲームの言語を使います。" }
     },
 
@@ -220,6 +229,9 @@
     "value": {
       "on": "オン",
       "off": "オフ",
+      "slow": "遅い",
+      "fast": "速い",
+      "fastest": "最速",
       "enabled": "オン",
       "disabled": "オフ",
       "ultra": "ウルトラ",
@@ -279,6 +291,19 @@
       "loadingArtPhotos": "あなたの写真を優先"
     }
   },
+
+  "companions": {
+    "range": "ケルビンは遠すぎて声が届かない。",
+    "injured": "ケルビンが負傷している。まず助け起こそう。",
+    "busy": "ケルビンは他のプレイヤーの相手をしている。",
+    "working": "ケルビンはまだ作業中だ。終わってからもう一度試そう。",
+    "order": "ケルビンはその命令を受けられない。",
+    "rate": "一度に命令しすぎだ。",
+    "bound": "今は命令できない。",
+    "none": "ケルビンはここにいない。",
+    "queue": "ケルビンのリストがいっぱいだ。"
+  },
+  "arbitration": { "also": "ほかの用途", "rotate": "建築中の回転" },
 
   "bindings": {
     "title": "キーとボタン",
@@ -501,7 +526,7 @@
         "photoHere": "ワールドで撮った写真は、次にそのワールドをロードするときにここに表示されます。",
         "photoFolder": "写真は「ピクチャ > Sons Of The Forest」に保存され、Steamのスクリーンショットにも追加できます。",
         "mods": "MODはタイトル画面やポーズメニューから開けます。",
-        "menuSize": "メニューが小さすぎたり大きすぎたりする場合は、{options} > {modstoke} > {menus} でサイズを変えられます。",
+        "menuSize": "メニューが小さすぎたり大きすぎたりする場合は、{options} > {accessibility} でサイズを変えられます。",
         "classic": "ゲーム本来のメニューがお好みなら、{options} > {modstoke} > {menus} で選べます。",
         "language": "Modstokeのメニューには個別に言語を設定できます（{options} > {modstoke} > {language}）。",
         "loadingArt": "ここに表示する画像は {options} > {modstoke} > {menus} で選べます。"
@@ -522,10 +547,12 @@
       "world": "ワールド",
       "survival": "サバイバル",
       "enemies": "敵",
-      "rules": "ルール"
+      "rules": "ルール",
+      "modstoke": "Modstoke"
     },
 
     "section": {
+      "preset": "プリセット",
       "seasons": "季節と天候",
       "player": "プレイヤー",
       "supplies": "物資",
@@ -565,7 +592,61 @@
       "immortal": { "name": "神モード", "about": "プレイヤーが死ななくなります。クリエイティブ建築が必要です。" },
       "placeFullLoad": { "name": "グループ配置", "about": "手に持っているものをまとめて一度に設置します。クリエイティブ建築が必要です。" },
       "noCuttings": { "name": "木くずなし", "about": "木くずが発生しなくなります。クリエイティブ建築が必要です。" },
-      "oneHitTrees": { "name": "一撃で伐採", "about": "木が一撃で倒れます。クリエイティブ建築が必要です。" }
+      "oneHitTrees": { "name": "一撃で伐採", "about": "木が一撃で倒れます。クリエイティブ建築が必要です。" },
+      "preset": { "name": "プリセット", "about": "Modstokeのルールをまとめて設定します。あとでルールを変更すると、ワールドはカスタムになります。" }
+    }
+  },
+
+  "rules": {
+    "heading": "このワールド",
+    "none": "ワールドルールを追加したMODはまだありません。",
+    "liveNote": "変更はすぐに反映され、全プレイヤーに通知されます。",
+    "needsChoice": "このワールドはModstokeのルールより前に作られたため、プリセットを選ぶまでバニラのままです。",
+    "readOnly": "これを変更できるのはホストと管理者だけです。",
+    "changed": "{who}が{rule}を{value}に設定しました。",
+    "presetChanged": "{who}がプリセット「{preset}」を選びました。",
+    "refused": "サーバーが変更を拒否しました。",
+    "refusedCreation": "{rule}はワールド作成時に決まるため、今は変更できません。",
+    "refusedHost": "{rule}を変更できるのはホストだけです。",
+    "refusedAdmin": "{rule}を変更できるのはホストと管理者だけです。",
+
+    "section": {
+      "preset": "プリセット",
+      "multiplayer": "マルチプレイ"
+    },
+
+    "by": {
+      "host": "ホスト",
+      "config": "サーバー",
+      "console": "サーバー",
+      "system": "Modstoke",
+      "player": "プレイヤー"
+    },
+
+    "preset": {
+      "vanilla": "バニラ",
+      "story": "ストーリー",
+      "standard": "スタンダード",
+      "hard": "ハード",
+      "hardcore": "ハードコア",
+      "custom": "カスタム"
+    },
+
+    "presetAbout": {
+      "vanilla": "Modstokeのシステムは一切介入しません。発売時そのままのゲームです。",
+      "story": "やさしめ。すぐに覚えられ、失うものも少なめです。",
+      "standard": "Modstoke本来の遊び方です。",
+      "hard": "より厳しめ。島を知り尽くしたプレイヤー向けです。",
+      "hardcore": "容赦なし。自分で選んだときだけ適用され、自動で設定されることはありません。",
+      "custom": "開始時のプリセットからルールが変更されています。"
+    },
+
+    "choice": {
+      "off": "オフ",
+      "on": "オン",
+      "low": "低",
+      "normal": "標準",
+      "high": "高"
     }
   },
 
@@ -623,12 +704,26 @@
     "joining": "ゲームに参加中…"
   },
 
+  "gameover": {
+    "title": "ゲームオーバー",
+    "loadLast": "最後のセーブをロード",
+    "saves": "すべてのセーブ",
+    "newGame": "ニューゲーム",
+    "newGameTitle": "新しいゲームを始めますか？",
+    "newGameBody": "新しいゲームは最初から始まります。セーブデータはそのまま残ります。",
+    "survived": "生存期間",
+    "days": { "other": "{count}日" },
+    "time": "{hours}時間{minutes}分"
+  },
+
   "pause": {
     "title": "一時停止中",
     "titleOnline": "メニュー",
     "resume": "再開",
+    "survivor": "サバイバー",
     "photo": "フォトモード",
     "players": "プレイヤー",
+    "rules": "ルール",
     "day": "{day}日目",
     "playing": { "other": "このゲームのプレイヤー{count}人" },
     "quitTitle": "タイトルに戻る",
@@ -636,6 +731,15 @@
     "quitTitleTitle": "タイトルに戻りますか？",
     "quitTitleBody": "最後にセーブしてからの進行状況は失われます。",
     "quitTitleBodyOnline": "ゲームから退出します。あなたがホストの場合は、全員のゲームが終了します。"
+  },
+
+  "loadGame": {
+    "title": "ゲームをロード",
+    "load": "ロード",
+    "current": "プレイ中",
+    "confirmTitle": "このセーブをロードしますか？",
+    "confirmBody": "最後にセーブしてからの進行状況は失われます。",
+    "failed": "セーブデータをロードできませんでした。原因はLoaderのログに記録されています。"
   },
 
   "photo": {
@@ -766,6 +870,7 @@
     "issues": { "other": "要確認 {count}件" },
     "noIssues": "すべて正常に動作中",
     "openHint": "選択すると、設定と詳細が開きます。",
+    "openDetailsHint": "選択すると、詳細が開きます。",
 
     "tab": {
       "all": "すべて",
@@ -1150,6 +1255,7 @@
     "checkUnfinished": "ゲームがこのサーバーのMOD確認を完了できませんでした。Modstokeをサーバーのバージョンに更新して、もう一度参加してください。",
     "checksMods": "このサーバーは参加前にMODを確認します。最新のModstokeと同じMODをインストールし、Modstokeのサーバー一覧から参加してください：{mods}。",
     "installModstoke": "このサーバーはプレイヤーを入れる前にMODを確認します。Modstokeをインストールして、Modstokeのサーバー一覧から参加してください。",
+    "listNote": "Modstokeが必要 (Nexus)",
     "installModAdmission": "このサーバーは参加前にインストール済みのMODを確認します。ModstokeをインストールしてMOD承認を有効にし、Modstokeのサーバー一覧から参加してください。",
     "turnOnModAdmission": "このサーバーは参加前にインストール済みのMODを確認しますが、あなたのModstokeはその確認に対応していません。ModstokeでMOD承認を有効にして、もう一度参加してください。",
     "otherVersion": "このサーバーは別のバージョンのModstokeを使っています。参加するにはサーバーと同じバージョンをインストールしてください。",
@@ -1172,5 +1278,69 @@
     "vanillaAllowed": "このサーバーはMODなしのプレイヤーも参加できるため、MODのアイテムはここでは共有できません。",
     "serverLacks": "このサーバーはあなたのMODを使っていないため、そのアイテムはここでは共有できません。",
     "unchecked": "このセッションはMODを確認しないため、MODのアイテムはここでは共有できません。"
+  },
+  "standing": {
+    "virginia": {
+      "bond": "バージニアとの絆",
+      "mood": "バージニアの気持ち",
+      "acquaintance": "顔見知り",
+      "familiar": "なじみ",
+      "trusted": "信頼",
+      "close": "親密",
+      "afraid": "怯え",
+      "wary": "警戒",
+      "neutral": "普通",
+      "friendly": "友好的",
+      "devoted": "献身的"
+    }
+  },
+  "survivor": {
+    "title": "サバイバー",
+    "section": "ページ",
+    "empty": "まだページがありません。"
+  },
+  "objectives": {
+    "rule": {
+      "section": "ガイド",
+      "name": "ガイド",
+      "about": "HUDと腕時計がどこまで道を示すか。「手がかり」は次の手順を、「マーカー」は方角と距離も示します。「オフ」なら目標は日誌にだけ残ります。",
+      "off": "オフ",
+      "leads": "手がかり",
+      "markers": "マーカー"
+    },
+    "bannerTest": "バナーのテスト"
+  },
+  "hints": {
+    "rule": {
+      "name": "ヒント",
+      "about": "このワールドで表示されるヒントの上限です。各プレイヤーは自分のオプションでさらに減らせます。"
+    },
+    "level": {
+      "off": "オフ",
+      "essentials": "必須のみ",
+      "helpful": "役立つもの",
+      "all": "すべて"
+    }
+  },
+  "hud": {
+    "section": "HUD",
+    "breakFree": "長押しで脱出",
+    "waitForSave": "少々お待ちください。これを落としたプレイヤーがまだセーブ中です。",
+    "readKey": "{message}。キー: {key}",
+    "readButton": "{message}。ボタン: {key}",
+    "profile": {
+      "name": "HUD",
+      "about": "画面に表示する量です。「没入」は画面にメッセージだけを残し、それ以外は腕時計に表示します。「フィールド」は大事なことを大事なあいだだけ表示します。「フル」は常にすべて表示します。",
+      "immersive": "没入",
+      "field": "フィールド",
+      "full": "フル"
+    }
+  },
+  "heldReflection": {
+    "section": "手に持つアイテム",
+    "name": "反射",
+    "about": "手に持った金属や磨かれた表面に映るものです。「周囲」は届くだけの空を映し、木の下では弱く、洞窟や屋根の下では暗くなります。「オリジナル」はどこでもゲーム本来の森の反射を一つだけ使います。その場合、Modstoke Armory の一部の武器の暗い金属はほぼ黒く見えます。",
+    "surroundings": "周囲",
+    "original": "オリジナル"
   }
 }

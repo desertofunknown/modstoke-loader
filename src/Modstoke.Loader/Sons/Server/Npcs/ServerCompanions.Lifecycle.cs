@@ -82,10 +82,16 @@ namespace Modstoke.Sons
             {
                 if (CheckObservationContext() != CompanionReadStatus.Success
                     || __instance == null || __instance.WasCollected || !__instance) return;
-                var entity = __instance.GetComponentInParent<BoltEntity>();
-                if (entity == null || entity.WasCollected || !entity || !entity.isAttached || !entity.isOwner) return;
-                var attachment = entity._entity;
-                if (attachment == null || attachment.WasCollected) return;
+                // Single player runs without Bolt: there Kelvin's entity is never attached and he is known by his component.
+                BoltEntity entity = null;
+                Bolt.Entity attachment = null;
+                if (BoltNetwork.isRunning)
+                {
+                    entity = __instance.GetComponentInParent<BoltEntity>();
+                    if (entity == null || entity.WasCollected || !entity || !entity.isAttached || !entity.isOwner) return;
+                    attachment = entity._entity;
+                    if (attachment == null || attachment.WasCollected) return;
+                }
                 var captured = new ObservationCapture { Entity = entity, Attachment = attachment, Companion = __instance };
                 if (TrySnapshot(captured, out var snapshot) != CompanionReadStatus.Success) return;
                 captured.Before = snapshot;
@@ -131,7 +137,8 @@ namespace Modstoke.Sons
         {
             if (_observationThread == 0) return CompanionReadStatus.Unavailable;
             if (Environment.CurrentManagedThreadId != _observationThread) return CompanionReadStatus.WrongThread;
-            return BoltNetwork.isRunning && BoltNetwork.isServer
+            // Any authority: a server, or single player, which runs without Bolt.
+            return Modstoke.Sons.Gameplay.GameplayAuthority.IsAuthority
                 ? CompanionReadStatus.Success : CompanionReadStatus.NotServer;
         }
 
@@ -144,16 +151,28 @@ namespace Modstoke.Sons
                 if (status != CompanionReadStatus.Success) return status;
                 var entity = captured.Entity;
                 var robby = captured.Companion;
-                if (entity == null || entity.WasCollected || !entity || !entity.isAttached || !entity.isOwner
-                    || robby == null || robby.WasCollected || !robby)
-                    return CompanionReadStatus.TargetUnavailable;
-                var attachment = entity._entity;
-                var parent = robby.GetComponentInParent<BoltEntity>();
-                if (attachment == null || attachment.WasCollected || captured.Attachment.WasCollected
-                    || attachment.Pointer != captured.Attachment.Pointer || parent == null || parent.WasCollected
-                    || !parent || parent.Pointer != entity.Pointer
-                    || (captured.Before != null && entity.networkId.PackedValue != captured.Before.NetworkId))
-                    return CompanionReadStatus.ContextChanged;
+                if (robby == null || robby.WasCollected || !robby) return CompanionReadStatus.TargetUnavailable;
+                Bolt.Entity attachment = null;
+                ulong networkId;
+                if (entity == null)
+                {
+                    // Single player: no Bolt, so the component's own address is his id, as CompanionCommands gives it.
+                    if (BoltNetwork.isRunning) return CompanionReadStatus.ContextChanged;
+                    networkId = (ulong)robby.Pointer.ToInt64();
+                }
+                else
+                {
+                    if (entity.WasCollected || !entity || !entity.isAttached || !entity.isOwner)
+                        return CompanionReadStatus.TargetUnavailable;
+                    attachment = entity._entity;
+                    var parent = robby.GetComponentInParent<BoltEntity>();
+                    if (attachment == null || attachment.WasCollected || captured.Attachment.WasCollected
+                        || attachment.Pointer != captured.Attachment.Pointer || parent == null || parent.WasCollected
+                        || !parent || parent.Pointer != entity.Pointer)
+                        return CompanionReadStatus.ContextChanged;
+                    networkId = entity.networkId.PackedValue;
+                }
+                if (captured.Before != null && networkId != captured.Before.NetworkId) return CompanionReadStatus.ContextChanged;
 
                 CompanionOrderSnapshot orderSnapshot = null;
                 var running = robby._activeOrder;
@@ -175,7 +194,7 @@ namespace Modstoke.Sons
                 var orderOverride = robby._currentOrderOverride;
                 bool active = activeOverride != null && !activeOverride.WasCollected && activeOverride;
                 bool requested = orderOverride != null && !orderOverride.WasCollected && orderOverride;
-                snapshot = new CompanionSnapshot(entity.networkId.PackedValue, orderSnapshot, (int)robby._injuredState,
+                snapshot = new CompanionSnapshot(networkId, orderSnapshot, (int)robby._injuredState,
                     actor != null && !actor.WasCollected && actor,
                     interactor != null && !interactor.WasCollected && interactor,
                     follow != null && !follow.WasCollected && follow, active, requested,

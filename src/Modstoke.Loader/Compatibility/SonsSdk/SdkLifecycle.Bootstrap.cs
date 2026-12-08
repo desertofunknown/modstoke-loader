@@ -25,12 +25,12 @@ namespace Modstoke.Loader
         {
             internal static void Apply()
             {
-                var patcher = new ConfiguredPatcher<BootstrapPatches>(global::SonsSdk.SdkEntryPoint.Harmony);
-                patcher.Prefix<SonsLaunch>(nameof(SonsLaunch.Start), nameof(SonsLaunchStart));
-
+                // A player's game keeps its launch delay: the Endnight copyright video plays in it before the title.
                 if (!LoaderEnvironment.IsDedicatedServer)
                     return;
 
+                var patcher = new ConfiguredPatcher<BootstrapPatches>(global::SonsSdk.SdkEntryPoint.Harmony);
+                patcher.Prefix<SonsLaunch>(nameof(SonsLaunch.Start), nameof(SonsLaunchStart));
                 PlayerLimitPatch.TryApply();
                 patcher.Prefix<DedicatedServerBoostrap>(nameof(DedicatedServerBoostrap.CreateDedicated), nameof(BeforeServerCreation));
                 patcher.Prefix(typeof(SteamGameServer), nameof(SteamGameServer.SetServerName), nameof(AlterServerName));
@@ -48,7 +48,7 @@ namespace Modstoke.Loader
 
             private static void AlterServerName(ref string pszServerName)
             {
-                pszServerName = $"<color=red>[MODDED]</color> {pszServerName}";
+                pszServerName = global::Modstoke.Sons.ServerDetailsPublisher.ListedName(pszServerName);
             }
         }
     }

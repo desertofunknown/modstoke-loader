@@ -28,7 +28,7 @@ them. Declaration-only registration and removal remain separate operations.
 | `TryAddItem` | Local inventory addition with native capacity and item behavior |
 | `TryRemoveItem` | Local removal without amount overflow, retaining equipment cleanup |
 | `TryEquipItem` | Normal native equipment request for a locally owned item |
-| `TrySpawnItem` | One native pickup factory call at an explicit pose, offline or host only |
+| `TrySpawnItem` | One native pickup factory call at an explicit pose, offline, on the host or on a dedicated server |
 | `TryReplaceInventoryModel` | Reversible visual replacement of loaded local inventory models |
 
 Add/remove/equip results separate invocation, native acceptance, before/after

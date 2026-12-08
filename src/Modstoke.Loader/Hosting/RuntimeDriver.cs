@@ -36,6 +36,7 @@ namespace Modstoke.Loader
                 return;
             UnityLifecycle.InvokeLifecycle("Update.Capture", PerformanceCapture.Tick);
             UnityLifecycle.InvokeLifecycle("Update.Sons", GameRuntime.Tick);
+            UnityLifecycle.InvokeLifecycle("Update.Gameplay", global::Modstoke.Sons.Gameplay.GameplayRuntime.Tick);
             UnityLifecycle.InvokeLifecycle("Update.Input", InputBindings.Tick);
             UnityLifecycle.InvokeLifecycle("Update.Console", RuntimeConsole.Update);
             UnityLifecycle.InvokeLifecycle("Update.Host", Host.Tick);
@@ -76,6 +77,10 @@ namespace Modstoke.Loader
             UnityLifecycle.InvokeLifecycle(nameof(LateUpdate), LegacyLifecycleBridge.PublishLateUpdate);
             UnityLifecycle.InvokeLifecycle("LateUpdate.NativeMods", () => ModRuntime.Dispatch(ModRuntime.Hook.LateUpdate));
             UnityLifecycle.InvokeLifecycle("LateUpdate.PhotoMode", () => PhotoSession.DevelopQueued(false));
+            // After the other late updates, so their events reach subscribers this frame.
+            UnityLifecycle.InvokeLifecycle("LateUpdate.Gameplay", global::Modstoke.Sons.Gameplay.GameplayRuntime.LateTick);
+            // Last, so a frame that took the managed heap past its budget is the frame that collects it.
+            UnityLifecycle.InvokeLifecycle("LateUpdate.ManagedCollections", ManagedCollections.Tick);
         }
 
         private void OnApplicationQuit()
@@ -101,6 +106,7 @@ namespace Modstoke.Loader
             UnityLifecycle.InvokeLifecycle("Quit.WarningCapture", () => WarningCapture.Stop("application-quit"));
             UnityLifecycle.InvokeLifecycle("UnityLogShutdown", UnityLogSource.Shutdown);
             UnityLifecycle.InvokeLifecycle("LoaderStateFlush", () => RuntimeEntryPoint.PumpLoaderStateRefresh(force: true));
+            UnityLifecycle.InvokeLifecycle("LogFlush", () => global::Modstoke.Diagnostics.LogWriter.Drain(2000));
         }
 
         private void OnDestroy()

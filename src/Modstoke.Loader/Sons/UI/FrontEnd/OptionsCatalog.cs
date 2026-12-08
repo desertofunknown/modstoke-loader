@@ -388,6 +388,8 @@ namespace Modstoke.Loader
                 // At the top of its range the frame rate has no cap at all.
                 OptionFormat.Fps => value >= _max - 0.5f ? Text["options.value.max"] : Mathf.RoundToInt(value).ToString(culture),
                 OptionFormat.Signed => (value > 0.5f ? "+" : "") + Mathf.RoundToInt(value).ToString(culture),
+                // A setting the game keeps as a fraction reads as a whole number out of a hundred, not as "0.45".
+                _ when _min >= 0f && _max <= 1f => Mathf.RoundToInt(value * 100f).ToString(culture),
                 _ => value.ToString("0.00", culture)
             };
         }
@@ -494,8 +496,14 @@ namespace Modstoke.Loader
         /// <summary>Every tab in order on screen, indexed by <see cref="OptionsPage"/>.</summary>
         internal static readonly string[] AllTabs = { "display", "graphics", "gameplay", "controls", "audio", "accessibility", "modstoke" };
 
-        /// <summary>The tabs as they stand now; Accessibility has nothing of the Loader's own and shows only once a mod adds to it.</summary>
-        internal static IReadOnlyList<string> TabIds => AllTabs.Where(id => id != "accessibility" || ModOptions.Any(id)).ToArray();
+        /// <summary>The tabs as they stand now.</summary>
+        internal static IReadOnlyList<string> TabIds => AllTabs;
+
+        private static readonly (string, Func<string>)[] Switch =
+        {
+            ("false", () => FrontEnd.Text["options.value.off"]),
+            ("true", () => FrontEnd.Text["options.value.on"])
+        };
 
         /// <summary>Builds one tab's rows. A setting this install cannot read is left out and logged once.</summary>
         internal static OptionTab Tab(string id)
@@ -616,15 +624,33 @@ namespace Modstoke.Loader
                     Choice("voiceCount", () => new VoiceCountOptionGui()),
                     Choice("proximityChat", () => new ProximityVoiceChatOptionGui()))
             }),
-            "accessibility" => new OptionTab(id, Array.Empty<OptionSection>()),
+            // Modstoke's own, for its screens, the loading screen and mods' pages; the Accessibility mod's sections for the
+            // world follow.
+            "accessibility" => new OptionTab(id, new[]
+            {
+                Section("narration",
+                    Loader("narration", "narration", "false", Switch, Access.Changed),
+                    Narrating(Loader("narrationSpeed", "narrationSpeed", "normal", new (string, Func<string>)[]
+                    {
+                        ("slow", () => FrontEnd.Text["options.value.slow"]),
+                        ("normal", () => FrontEnd.Text["options.value.normal"]),
+                        ("fast", () => FrontEnd.Text["options.value.fast"]),
+                        ("fastest", () => FrontEnd.Text["options.value.fastest"])
+                    }, Access.Changed)),
+                    Narrating(Loader("narrationDetails", "narrationDetails", "true", Switch, Access.Changed)),
+                    Narrating(Loader("narrationMessages", "narrationMessages", "true", Switch, Access.Changed))),
+                Section("menus",
+                    Loader("menuSize", "menuScale", "1", new[] { 0.9f, 1f, 1.1f, 1.2f, 1.3f }
+                        .Select(scale => (scale.ToString(CultureInfo.InvariantCulture),
+                            (Func<string>)(() => scale.ToString("P0", Languages.CultureOf(Languages.Current)))))
+                        .ToArray(), FrontEnd.ScaleChanged),
+                    Loader("highContrast", "highContrast", "false", Switch, Access.Changed),
+                    Loader("reduceMotion", "reduceMotion", "false", Switch, Access.Changed))
+            }),
             _ => new OptionTab("modstoke", new[]
             {
                 Section("menus",
                     Menus(),
-                    Loader("menuSize", "menuScale", "1", new[] { 0.9f, 1f, 1.1f, 1.2f }
-                        .Select(scale => (scale.ToString(CultureInfo.InvariantCulture),
-                            (Func<string>)(() => scale.ToString("P0", Languages.CultureOf(Languages.Current)))))
-                        .ToArray(), FrontEnd.ScaleChanged),
                     Loader("loadingScreen", "loadingScreen", "true", new (string, Func<string>)[]
                     {
                         ("true", () => FrontEnd.Text["options.value.modstokeLoading"]),
@@ -641,9 +667,23 @@ namespace Modstoke.Loader
                         new (string, Func<string>)[] { ("auto", () => FrontEnd.Text["options.value.followGame"]) }
                             .Concat(Languages.Known.Select(language => (language.Code, (Func<string>)(() => language.NativeName))))
                             .ToArray(),
-                        LocalizationStartup.PreferenceChanged))
+                        LocalizationStartup.PreferenceChanged)),
+                Section("developer", Make("logWindow", LogWindow))
             })
         };
+
+        // The log window beside the game (the compatibility layer's console), off for players. The game opens it at
+        // start, so a change shows at the next start.
+        private static OptionRow LogWindow() => new ChoiceRow("logWindow",
+            () => global::BepInEx.ConsoleManager.ConfigConsoleEnabled.Value ? "true" : "false", value =>
+            {
+                global::BepInEx.ConsoleManager.ConfigConsoleEnabled.Value = string.Equals(value, "true", StringComparison.OrdinalIgnoreCase);
+                return true;
+            }, "false", new (string, Func<string>)[]
+            {
+                ("false", () => FrontEnd.Text["options.value.off"]),
+                ("true", () => FrontEnd.Text["options.value.on"])
+            });
 
         // A Loader setting, kept in the Loader's own settings file.
         // Switching to the game's own menus is asked about first: they have no Options page of Modstoke's to come back
@@ -665,6 +705,13 @@ namespace Modstoke.Loader
             if (!RuntimePreferences.WriteText("classicMenus", value, out _)) return false;
             FrontEnd.SettingChanged();
             return true;
+        }
+
+        // A narration setting, which says nothing while narration is off.
+        private static OptionRow Narrating(OptionRow row)
+        {
+            row.When = () => Access.Narration;
+            return row;
         }
 
         private static OptionRow Loader(string id, string key, string @default, (string Value, Func<string> Name)[] choices, Action changed)

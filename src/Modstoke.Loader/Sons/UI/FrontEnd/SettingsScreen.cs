@@ -49,6 +49,9 @@ namespace Modstoke.Loader
     internal abstract class SettingsScreen : FrontScreen
     {
         private const float StripHeight = 143, TabsTop = 126, TallHeight = 62, SectionHeight = 44;
+        // The list stops clear of the bottom strip's torn edge, which reaches about 250 units up on the left, and its
+        // last rows fade into the dark rather than being cut by the strip.
+        private const float ListFoot = 196, FootFade = 40;
         private const float DetailsWidth = 400, TagHeight = 24, FactHeight = 32, RefreshSeconds = 0.5f, CaretBlink = 0.53f;
         // The docked panel. The tabs and the list's top are measured from the top; the main action, the note over it
         // and what the focused setting does stand on the prompt bar, measured from the bottom, and the list takes
@@ -105,7 +108,11 @@ namespace Modstoke.Loader
         private RowView _drag, _editing;
         private PadKeyboard _keyboard;
         private string _draft, _problem;
-        private float _nextRefresh, _contentHeight, _editStart, _foot;
+        // What the details column last measured: a measure is a text layout pass of its own, and a page draws its
+        // details again every second.
+        private string _measuredName, _measuredAbout;
+        private float _measuredWidth = -1, _nameHeight, _aboutHeight;
+        private float _nextRefresh, _contentHeight, _editStart, _foot, _footPad;
         private int _caret;
         private bool _built, _paged;
 
@@ -232,9 +239,22 @@ namespace Modstoke.Loader
             PaintDetails();
         }
 
+        /// <summary>Opens a tab with its rows built again and no sound, for a kept screen shown again.</summary>
+        protected void ShowTab(int index)
+        {
+            EndEdit(false);
+            _tab = Mathf.Clamp(index, 0, TabIds.Count - 1);
+            TabChanged(_tab);
+            _focusIndex = 0;
+            _drag = null;
+            BuildRows();
+            Retext();
+        }
+
         protected override void Build()
         {
             _built = false;
+            _measuredWidth = -1;
             _tabs.Clear();
             _rows.Clear();
             _primary = null;
@@ -256,7 +276,9 @@ namespace Modstoke.Loader
             }
             PanelRect = Root;
             var pad = U(_layout.Left);
-            if (_layout.Backdrop) MenuKit.Backdrop(Root, U(StripHeight - 24), U(110));
+            // Over the world the band under the prompts rises to the list's foot, so the list fades into it as it does
+            // into the game's strip at the title.
+            if (_layout.Backdrop) MenuKit.Backdrop(Root, U(FrontEnd.AtTitle ? StripHeight - 24 : ListFoot + 8), U(110));
             _heading = MenuKit.Text(Root, "Heading", "", U(14), true, MenuKit.Muted);
             _heading.characterSpacing = 32;
             _heading.rectTransform.At(pad, U(30), U(900), U(18));
@@ -270,13 +292,15 @@ namespace Modstoke.Loader
             var listTop = tabbed ? TabsTop + 58 : TabsTop + 10;
 
             var listRight = pad + U(DetailsWidth + 56);
-            BuildList(MenuKit.Box(Root, "List").Place(0, 0, 1, 1, pad, U(StripHeight), listRight, U(listTop)));
+            BuildList(MenuKit.Box(Root, "List").Place(0, 0, 1, 1, pad, U(ListFoot), listRight, U(listTop)), true);
             BuildDetails(pad, listTop);
             BuildRows();
             _built = true;
         }
 
-        private void BuildList(RectTransform list)
+        /// <param name="fades">The list's last rows fade into the dark at its foot, and it scrolls far enough that the
+        /// last one can come clear of the fade.</param>
+        private void BuildList(RectTransform list, bool fades = false)
         {
             MenuKit.Hairline(list, "Top", 0);
             var header = ListHeaderHeight;
@@ -287,6 +311,8 @@ namespace Modstoke.Loader
             _content.anchorMax = new Vector2(1, 1);
             _content.pivot = new Vector2(0.5f, 1);
             _content.offsetMin = _content.offsetMax = Vector2.zero;
+            _footPad = fades ? U(FootFade) : 0;
+            if (fades) MenuKit.Fill(MenuKit.Box(list, "Foot").Place(0, 0, 1, 0, 0, U(8), 0, -U(8 + FootFade)), MenuKit.VeilFoot, MenuKit.Band);
             if (header > 0) BuildListHeader(MenuKit.Box(list, "Header").Strip(U(6), U(header), 0, 0));
             _empty = MenuKit.Text(list, "Empty", "", U(16), false, MenuKit.Muted);
             _empty.rectTransform.Strip(U(24 + header), U(26), U(16), 0);
@@ -298,7 +324,7 @@ namespace Modstoke.Loader
         {
             var width = U(_layout.Width);
             if (_layout.Backdrop) MenuKit.Backdrop(Root, U(StripHeight - 24), U(110));
-            else MenuKit.Fill(MenuKit.Box(Root, "Veil").Place(0, 0, 0, 1, 0, 0, -U(DockVeil), 0), MenuKit.Across, MenuKit.Hex(0x050606, 0.8f));
+            else MenuKit.Fill(MenuKit.Box(Root, "Veil").Place(0, 0, 0, 1, 0, 0, -U(DockVeil), 0), MenuKit.VeilAcross, MenuKit.Band);
             var panel = PanelRect = MenuKit.Box(Root, "Panel").Place(0, 0, 0, 1, U(_layout.Left), 0, -(U(_layout.Left) + width), 0);
             _heading = MenuKit.Text(panel, "Heading", "", U(14), true, MenuKit.Muted, TextAlignmentOptions.MidlineLeft, true);
             _heading.characterSpacing = 32;
@@ -427,7 +453,7 @@ namespace Modstoke.Loader
             }
             // The list reads in from the top, as it does each time a tab opens.
             new Cascade(arriving);
-            _contentHeight = y + U(12);
+            _contentHeight = y + U(12) + _footPad;
             _content.sizeDelta = new Vector2(0, _contentHeight);
             _empty.text = _rows.Count == 0 ? EmptyText : "";
             _scroll.Set(0, true);
@@ -465,10 +491,12 @@ namespace Modstoke.Loader
             var labelRight = U(_layout.ControlWidth + 28);
             if (row.Detail != null)
             {
-                // The name over its second line, the pair centered in the row.
-                view.Label.rectTransform.Place(0, 0.5f, 1, 1, labelLeft, -U(1), labelRight, U(7));
+                // The name over its second line, the pair centered in the row. Each box has room above and below its line,
+                // as a character from a fallback font (CJK, or a ’ the regular face lacks) makes the line taller, and an
+                // ellipsis box shorter than its line cuts the text there.
+                view.Label.rectTransform.Place(0, 0.5f, 1, 1, labelLeft, -U(7), labelRight, U(1));
                 view.Detail = MenuKit.Text(view.Rect, "Detail", row.Detail, U(14), false, MenuKit.Muted, TextAlignmentOptions.MidlineLeft, true);
-                view.Detail.rectTransform.Place(0, 0, 1, 0.5f, labelLeft, U(8), labelRight, U(1));
+                view.Detail.rectTransform.Place(0, 0, 1, 0.5f, labelLeft, U(3), labelRight, -U(4));
             }
             else view.Label.rectTransform.Place(0, 0, 1, 1, labelLeft, 0, labelRight, 0);
             BuildNameMark(row, view.Label);
@@ -613,6 +641,13 @@ namespace Modstoke.Loader
 
         // The on-screen keyboard has a legend of its own, and the bar's buttons type while it is up.
         internal override bool ShowsPrompts => _keyboard == null;
+
+        internal override string SpokenTitle
+            => string.Equals(Heading, Title, StringComparison.CurrentCultureIgnoreCase) ? Title : Heading + ", " + Title;
+
+        // What the focused setting does and its default, as the details column shows them.
+        internal override string SpokenDetail(Focusable item)
+            => ReferenceEquals(item, Focused) && _about != null ? _about.text + " " + _default.text : null;
 
         internal override void Opened()
         {
@@ -777,6 +812,7 @@ namespace Modstoke.Loader
             LayoutTabs();
             FocusRow(0, 1);
             PaintDetails();
+            Narration.Arrived(this);
         }
 
         private void Activate(RowView view)
@@ -1081,10 +1117,12 @@ namespace Modstoke.Loader
             // plate everything on the row turns dark.
             var plate = focused && available;
             view.Label.color = !available ? MenuKit.Faint : plate ? MenuKit.OnPlate : MenuKit.Soft;
+            MenuKit.PlateFace(view.Label, plate);
             if (view.Detail != null)
             {
                 view.Detail.text = row.Detail ?? "";
-                view.Detail.color = !available ? MenuKit.Faint : plate ? MenuKit.OnPlateMuted : MenuKit.Muted;
+                view.Detail.color = !available ? MenuKit.Faint : plate ? MenuKit.OnPlateSoft : MenuKit.Muted;
+                MenuKit.PlateFace(view.Detail, plate);
             }
             if (view.Custom)
             {
@@ -1105,6 +1143,7 @@ namespace Modstoke.Loader
             }
             view.Value.text = row.Open != null ? value.ToUpper(Languages.CultureOf(Languages.Current)) : value;
             view.Value.color = !available ? MenuKit.Faint : plate ? MenuKit.OnPlate : row.Tint ?? (row.Open == null ? MenuKit.Ink : MenuKit.Soft);
+            MenuKit.PlateFace(view.Value, plate);
             // A dot beside a setting that is not at its default.
             view.Changed.enabled = row.Open == null && !SafeDefault(row);
             view.Changed.color = plate ? MenuKit.OnPlateMuted : MenuKit.Muted;
@@ -1117,7 +1156,7 @@ namespace Modstoke.Loader
                     view.Hint.enabled = !editing && string.IsNullOrEmpty(value);
                     view.Hint.color = plate ? MenuKit.OnPlateMuted : MenuKit.Faint;
                 }
-                if (view.Field != null) view.Field.color = plate ? MenuKit.Hex(0x111212, 0.08f) : MenuKit.Field;
+                if (view.Field != null) view.Field.color = plate ? MenuKit.Hex(0x111212, MenuKit.Deep(0.08f)) : MenuKit.Field;
                 // While typing, the end of a long text stays in view.
                 var wide = editing && view.Value.GetPreferredValues(value + " ").x > view.Value.rectTransform.rect.width;
                 view.Value.alignment = wide ? TextAlignmentOptions.MidlineRight : TextAlignmentOptions.MidlineLeft;
@@ -1214,15 +1253,14 @@ namespace Modstoke.Loader
         private void LayoutDetails(IReadOnlyList<(string Label, string Value)> facts)
         {
             var width = _details.rect.width;
+            MeasureDetails(width);
             if (_layout.DetailsBelow)
             {
                 // Under the list the row's own name is in view already: up to three lines of what it does, then its default.
-                var lines = string.IsNullOrEmpty(_about.text) ? 0 : Mathf.Min(_about.GetPreferredValues(_about.text, width, 0).y, U(DockAbout));
-                _default.rectTransform.Strip(lines + U(4), U(22), 0, 0);
+                _default.rectTransform.Strip(Mathf.Min(_aboutHeight, U(DockAbout)) + U(4), U(22), 0, 0);
                 return;
             }
-            var nameHeight = string.IsNullOrEmpty(_name.text) ? 0 : _name.GetPreferredValues(_name.text, width, 0).y;
-            var y = U(22) + Mathf.Max(U(34), nameHeight) + U(16);
+            var y = U(22) + Mathf.Max(U(34), _nameHeight) + U(16);
             var count = facts?.Count ?? 0;
             while (_facts.Count < count) _facts.Add(BuildFact());
             for (var i = 0; i < _facts.Count; i++)
@@ -1239,9 +1277,19 @@ namespace Modstoke.Loader
             if (count > 0) y += U(18);
             _about.rectTransform.Strip(y, U(260), 0, 0);
             // The default sits just under what the setting does, clear of the main action at the foot.
-            var aboutHeight = string.IsNullOrEmpty(_about.text) ? 0 : _about.GetPreferredValues(_about.text, width, 0).y;
-            var below = y + Mathf.Min(aboutHeight, U(260)) + U(16);
+            var below = y + Mathf.Min(_aboutHeight, U(260)) + U(16);
             _default.rectTransform.Strip(Mathf.Max(0, Mathf.Min(below, _details.rect.height - _foot)), U(24), 0, 0);
+        }
+
+        private void MeasureDetails(float width)
+        {
+            var name = _layout.DetailsBelow ? "" : _name.text;
+            if (width == _measuredWidth && name == _measuredName && _about.text == _measuredAbout) return;
+            _measuredWidth = width;
+            _measuredName = name;
+            _measuredAbout = _about.text;
+            _nameHeight = string.IsNullOrEmpty(name) ? 0 : _name.GetPreferredValues(name, width, 0).y;
+            _aboutHeight = string.IsNullOrEmpty(_measuredAbout) ? 0 : _about.GetPreferredValues(_measuredAbout, width, 0).y;
         }
 
         private FactView BuildFact()

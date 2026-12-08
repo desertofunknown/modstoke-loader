@@ -41,7 +41,7 @@ namespace Modstoke.Loader
         private const float JumpPadding = 8f;
         private static readonly Color ActiveButtonColor = MenuKit.Faded(0.42f);
         // The front end's veil, a little deeper: the menu sits on the world, which is blurred behind it.
-        private static readonly Color ShadeColor = MenuKit.Hex(0x050606, 0.86f);
+        private static readonly Color ShadeColor = MenuKit.Hex(0x050606, MenuKit.Deep(0.86f));
         private static readonly char[] NonPlainNumberMarks = { 'e', 'E', '+' };
         private static readonly UiEventSystem EventSystemLease = new UiEventSystem("Modstoke Mods Menu Event System");
         private static readonly List<Chip> _chips = new List<Chip>();

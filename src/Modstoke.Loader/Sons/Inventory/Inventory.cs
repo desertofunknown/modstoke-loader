@@ -225,6 +225,7 @@ namespace Modstoke.Sons
 
             _ownerThreadId = Environment.CurrentManagedThreadId;
             _initialized = true;
+            BindSpawnStorage();
             GameRuntime.SceneChanged += _ => Refresh();
             GameRuntime.WorldChanged += _ => Refresh();
             WorldReveal.HoldUntil("Inventory mat models", () => ItemModelsSettled);

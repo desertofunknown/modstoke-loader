@@ -43,6 +43,7 @@ internal sealed class SdkInitializationFallback : ISdkInitializationDriver
             return;
         }
         MainInitializer._initializationStarted = true;
+        GlobalOverlays.ToggleOverlay(true);
 
         try
         {

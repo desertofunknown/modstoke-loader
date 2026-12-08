@@ -19,6 +19,7 @@ namespace Modstoke.Loader
         private static float _repeatAt, _resumeAt;
         private static bool _padFailed, _awaitRelease;
         private static Vector2 _lastPointer;
+        private static int _lastReadFrame = -2;
 
         /// <summary>A step in a direction, repeating while held: x is right, y is down.</summary>
         internal static Vector2Int Move { get; private set; }
@@ -88,7 +89,11 @@ namespace Modstoke.Loader
 
             var position = UnityEngine.Input.mousePosition;
             Pointer = new Vector2(position.x, position.y);
-            PointerMoved = (Pointer - _lastPointer).sqrMagnitude > 1f;
+            // Only a move between two frames of the menus counts: the game centres the cursor as a menu opens from play,
+            // and that would otherwise hand focus to whatever sits in the middle of the screen.
+            var frame = Time.frameCount;
+            PointerMoved = frame - _lastReadFrame <= 1 && (Pointer - _lastPointer).sqrMagnitude > 1f;
+            _lastReadFrame = frame;
             _lastPointer = Pointer;
 
             var held = new Vector2Int(

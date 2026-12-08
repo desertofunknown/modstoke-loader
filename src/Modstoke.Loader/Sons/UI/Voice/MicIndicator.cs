@@ -28,7 +28,7 @@ namespace Modstoke.Loader
         // the prompt bar's text.
         private const float Left = 30, Height = 38, Pad = 12, Glyph = 24, GlyphWidth = Glyph * 12 / 22, Bars = 16, Gap = 10,
             FadeSeconds = 0.18f;
-        private static readonly Color Plate = MenuKit.Hex(0x050606, 0.84f);
+        private static readonly Color Plate = MenuKit.Hex(0x050606, MenuKit.Deep(0.84f));
         private static readonly Color Dim = MenuKit.Faded(0.5f);
         private static readonly Color Resting = MenuKit.Faded(0.32f);
         private static readonly Color Ready = MenuKit.Faded(0.5f);

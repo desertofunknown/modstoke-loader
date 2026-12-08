@@ -389,7 +389,9 @@ namespace Modstoke.Loader
                 var focused = ReferenceEquals(view.Focus, Focused);
                 view.Highlight.enabled = _top + i == _selected && !focused;
                 view.Title.color = focused ? MenuKit.OnPlate : MenuKit.Ink;
-                view.Detail.color = focused ? MenuKit.OnPlateMuted : MenuKit.Muted;
+                view.Detail.color = focused ? MenuKit.OnPlateSoft : MenuKit.Muted;
+                MenuKit.PlateFace(view.Title, focused);
+                MenuKit.PlateFace(view.Detail, focused);
             }
             _rowMark.Follow();
         }

@@ -28,7 +28,8 @@ namespace Modstoke.Loader
                 _steps.RemoveAt(i);
                 try
                 {
-                    undo();
+                    // Each step named in captures, as the close is a frame of its own.
+                    using (Timings.MeasureCapture("Photo.Undo " + name)) undo();
                 }
                 catch (Exception error)
                 {

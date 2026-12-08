@@ -9,6 +9,7 @@ using BepInEx;
 using BepInEx.Configuration;
 using BepInEx.Logging;
 using BepInEx.Preloader.Core.Logging;
+using Modstoke.Diagnostics;
 
 namespace Modstoke.Preloader
 {
@@ -233,10 +234,25 @@ namespace Modstoke.Preloader
                     replayedCount = _replayedCount,
                     consoleAttached = _console != null && !_disposed,
                     consoleError = _console?.LastError ?? "",
+                    writer = WriterState(),
                     diskEnabled = _diskEnabled.Value,
                     diskPath = _disk?.FilePath ?? "",
                     diskError = string.IsNullOrEmpty(_diskOpenError) ? _disk?.LastError ?? "" : _diskOpenError
                 };
+        }
+
+        private static object WriterState()
+        {
+            var counts = LogWriter.Counts;
+            return new
+            {
+                queued = counts.Queued,
+                written = counts.Written,
+                slowWrites = counts.Slow,
+                longestWriteMs = Math.Round(counts.LongestMs, 2),
+                deepestQueue = counts.Deepest,
+                callerWaits = counts.CallerWaits
+            };
         }
 
         public void Dispose()
@@ -285,12 +301,13 @@ namespace Modstoke.Preloader
             }
         }
 
-        private sealed class ConsoleListener : ILogListener
+        private sealed class ConsoleListener : ILogListener, ILogTarget
         {
             private readonly object _sync = new object();
             private readonly ConfigEntry<LogLevel> _levels;
             private bool _disposed;
             private bool _failed;
+            private volatile bool _closed;
             private string _lastError = "";
 
             internal ConsoleListener(ConfigEntry<LogLevel> levels) => _levels = levels;
@@ -299,11 +316,8 @@ namespace Modstoke.Preloader
 
             public void LogEvent(object sender, LogEventArgs eventArgs)
             {
-                lock (_sync)
-                {
-                    if (_disposed || _failed)
-                        return;
-                }
+                if (_closed)
+                    return;
 
                 string text;
                 try
@@ -324,6 +338,11 @@ namespace Modstoke.Preloader
                     return;
                 }
 
+                LogWriter.Enqueue(new LogLine(this, DateTimeOffset.Now, text, Detail: (int)eventArgs.Level.GetConsoleColor()));
+            }
+
+            void ILogTarget.Write(in LogLine line)
+            {
                 lock (_sync)
                 {
                     if (_disposed || _failed)
@@ -332,8 +351,8 @@ namespace Modstoke.Preloader
                     {
                         try
                         {
-                            ConsoleManager.SetConsoleColor(eventArgs.Level.GetConsoleColor());
-                            ConsoleManager.ConsoleStream?.Write(text);
+                            ConsoleManager.SetConsoleColor((ConsoleColor)line.Detail);
+                            ConsoleManager.ConsoleStream?.Write(line.Text);
                         }
                         finally
                         {
@@ -343,8 +362,20 @@ namespace Modstoke.Preloader
                     catch (Exception error)
                     {
                         _failed = true;
+                        _closed = true;
                         _lastError = DescribeError(error);
                     }
+                }
+            }
+
+            void ILogTarget.Flush()
+            {
+                lock (_sync)
+                {
+                    if (_disposed || _failed)
+                        return;
+                    try { ConsoleManager.ConsoleStream?.Flush(); }
+                    catch (Exception error) { _lastError = DescribeError(error); }
                 }
             }
 
@@ -354,7 +385,16 @@ namespace Modstoke.Preloader
                 catch { return error.GetType().FullName ?? "Console log error"; }
             }
 
-            public void Dispose() { lock (_sync) _disposed = true; }
+            public void Dispose()
+            {
+                if (!_closed)
+                    LogWriter.Drain(2000);
+                lock (_sync)
+                {
+                    _disposed = true;
+                    _closed = true;
+                }
+            }
         }
     }
 }

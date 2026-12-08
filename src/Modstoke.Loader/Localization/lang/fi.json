@@ -126,7 +126,9 @@
       "volume": "Äänenvoimakkuus",
       "sound": "Ääni",
       "menus": "Valikot",
-      "language": "Kieli"
+      "narration": "Ääneenluku",
+      "language": "Kieli",
+      "developer": "Kehittäjä"
     },
 
     "item": {
@@ -204,8 +206,15 @@
       "proximityChat": { "name": "Puhechat", "about": "Miten mikrofonisi toimii moninpelissä: paina puhuaksesi tai aina päällä." },
       "menus": { "name": "Valikot", "about": "Modstoken valikot tai pelin omat valikot sellaisina kuin ne olivat. Pelin valikoista pääset takaisin kohdasta Modit > Runtime Preferences poistamalla Classic Menus käytöstä." },
       "menuSize": { "name": "Valikoiden koko", "about": "Modstoken valikoiden ja niiden tekstin koko." },
+      "narration": { "name": "Valikoiden ääneenluku", "about": "Windowsin ääni lukee Modstoken valikot ääneen: jokaisen näkymän nimen ja sitten kohteen, johon siirryt, ja sen arvon. Se käyttää Windowsiin asennettuja ääniä; lisää ääniä muille kielille Windowsin asetuksista kohdasta Aika ja kieli." },
+      "narrationSpeed": { "name": "Lukunopeus", "about": "Kuinka nopeasti ääni lukee." },
+      "narrationDetails": { "name": "Lue kuvaukset", "about": "Asetuksen nimen ja arvon jälkeen ääni lukee, mitä asetus tekee ja mikä sen oletus on." },
+      "narrationMessages": { "name": "Lue pelin viestit", "about": "Pelatessa ääni lukee pelin viestit ja ilmoitukset niiden ilmestyessä: poimitut esineet, vihjeet, tavoitteet ja varoitukset sekä viestin mainitseman näppäimen." },
+      "highContrast": { "name": "Suuri kontrasti", "about": "Modstoken valikot saavat tummemman taustan, kirkkaamman toissijaisen tekstin sekä selvemmät viivat ja laatikot, ja pelin viestit, bannerit ja tilakyltit ovat tummemmilla pohjilla, jotta ne erottuvat maailmasta paremmin." },
+      "reduceMotion": { "name": "Vähennä valikoiden liikettä", "about": "Modstoken valikoissa valinta hyppää liukumisen sijaan, teksti ei enää nytkähdä eikä välky, näkymät tulevat esiin nousematta ja latauskuvat pysyvät paikallaan." },
       "loadingScreen": { "name": "Latausnäyttö", "about": "Modstoken latausnäyttö, jossa on kuvia saaresta ja omia kuviasi, tai pelin oma latausnäyttö." },
       "loadingArt": { "name": "Latauskuvat", "about": "Omat kuvasi ladattavasta maailmasta, sitten Modstoken kuvat saaresta. Tai vain Modstoken kuvat, tai ensin omat kuvasi mistä tahansa maailmasta." },
+      "logWindow": { "name": "Lokiikkuna", "about": "Erillinen ikkuna pelin vieressä, jossa loki näkyy reaaliajassa, modien tekijöille. Tulee voimaan, kun peli käynnistetään seuraavan kerran." },
       "textLanguage": { "name": "Modstoken kieli", "about": "Modstoken omien tekstien, kuten näiden valikoiden, kieli. ”Seuraa peliä” käyttää pelin kieltä." }
     },
 
@@ -220,6 +229,9 @@
     "value": {
       "on": "Päällä",
       "off": "Pois",
+      "slow": "Hidas",
+      "fast": "Nopea",
+      "fastest": "Nopein",
       "enabled": "Päällä",
       "disabled": "Pois",
       "ultra": "Ultra",
@@ -279,6 +291,19 @@
       "loadingArtPhotos": "Omat kuvat ensin"
     }
   },
+
+  "companions": {
+    "range": "Kelvin on liian kaukana kuullakseen sinua.",
+    "injured": "Kelvin on loukkaantunut. Auta hänet ensin ylös.",
+    "busy": "Kelvin on kiireinen jonkun muun kanssa.",
+    "working": "Kelvin tekee vielä toista työtä. Yritä uudelleen, kun hän on valmis.",
+    "order": "Kelvin ei voi ottaa tätä käskyä.",
+    "rate": "Liian monta käskyä kerralla.",
+    "bound": "Et voi antaa käskyjä juuri nyt.",
+    "none": "Kelvin ei ole täällä.",
+    "queue": "Kelvinin lista on täynnä."
+  },
+  "arbitration": { "also": "Myös", "rotate": "Kiertäminen rakentaessa" },
 
   "bindings": {
     "title": "Näppäimet ja painikkeet",
@@ -501,7 +526,7 @@
         "photoHere": "Maailmassa ottamasi kuvat näkyvät täällä, kun lataat sen seuraavan kerran.",
         "photoFolder": "Kuvat tallentuvat kansioon Kuvat > Sons Of The Forest, ja ne voivat mennä myös Steam-kuvakaappauksiisi.",
         "mods": "Avaa modisi niminäytössä tai taukovalikosta.",
-        "menuSize": "Ovatko valikot liian pieniä tai suuria? Muuta kokoa kohdassa {options} > {modstoke} > {menus}.",
+        "menuSize": "Ovatko valikot liian pieniä tai suuria? Muuta kokoa kohdassa {options} > {accessibility}.",
         "classic": "Haluatko mieluummin pelin alkuperäiset valikot? Valitse ne kohdassa {options} > {modstoke} > {menus}.",
         "language": "Modstoken valikoilla voi olla oma kielensä: {options} > {modstoke} > {language}.",
         "loadingArt": "Valitse täällä näytettävät kuvat kohdassa {options} > {modstoke} > {menus}."
@@ -522,10 +547,12 @@
       "world": "Maailma",
       "survival": "Selviytyminen",
       "enemies": "Viholliset",
-      "rules": "Säännöt"
+      "rules": "Säännöt",
+      "modstoke": "Modstoke"
     },
 
     "section": {
+      "preset": "Esiasetus",
       "seasons": "Vuodenajat ja sää",
       "player": "Pelaaja",
       "supplies": "Tarvikkeet",
@@ -565,7 +592,61 @@
       "immortal": { "name": "Jumalatila", "about": "Pelaajat eivät voi kuolla. Vaatii luovan rakentamisen." },
       "placeFullLoad": { "name": "Ryhmäsijoitus", "about": "Asettaa kaiken käsissäsi olevan kerralla. Vaatii luovan rakentamisen." },
       "noCuttings": { "name": "Ei lastuja", "about": "Estää lastujen ilmestymisen. Vaatii luovan rakentamisen." },
-      "oneHitTrees": { "name": "Välitön puun kaato", "about": "Puut kaatuvat yhdellä iskulla. Vaatii luovan rakentamisen." }
+      "oneHitTrees": { "name": "Välitön puun kaato", "about": "Puut kaatuvat yhdellä iskulla. Vaatii luovan rakentamisen." },
+      "preset": { "name": "Esiasetus", "about": "Asettaa kaikki Modstoken säännöt kerralla. Jos muutat jotain sääntöä jälkeenpäin, esiasetukseksi vaihtuu Mukautettu." }
+    }
+  },
+
+  "rules": {
+    "heading": "Tämä maailma",
+    "none": "Mikään modi ei ole vielä lisännyt maailman sääntöjä.",
+    "liveNote": "Muutokset tulevat voimaan heti, ja kaikille pelaajille kerrotaan niistä.",
+    "needsChoice": "Tämä maailma on tehty ennen Modstoken sääntöjä, joten se pysyy Vanilla-tilassa, kunnes valitset esiasetuksen.",
+    "readOnly": "Vain isäntä ja ylläpitäjät voivat muuttaa tätä.",
+    "changed": "{who} asetti säännön {rule} arvoksi {value}.",
+    "presetChanged": "{who} valitsi esiasetuksen {preset}.",
+    "refused": "Palvelin hylkäsi muutoksen.",
+    "refusedCreation": "{rule} valitaan maailmaa luotaessa, eikä sitä voi enää muuttaa.",
+    "refusedHost": "Vain isäntä voi muuttaa sääntöä {rule}.",
+    "refusedAdmin": "Vain isäntä ja ylläpitäjät voivat muuttaa sääntöä {rule}.",
+
+    "section": {
+      "preset": "Esiasetus",
+      "multiplayer": "Moninpeli"
+    },
+
+    "by": {
+      "host": "Isäntä",
+      "config": "Palvelin",
+      "console": "Palvelin",
+      "system": "Modstoke",
+      "player": "Pelaaja"
+    },
+
+    "preset": {
+      "vanilla": "Vanilla",
+      "story": "Tarina",
+      "standard": "Vakio",
+      "hard": "Vaikea",
+      "hardcore": "Hardcore",
+      "custom": "Mukautettu"
+    },
+
+    "presetAbout": {
+      "vanilla": "Mikään Modstoken järjestelmä ei puutu peliin: peli juuri sellaisena kuin se julkaistiin.",
+      "story": "Lempeä. Opit nopeasti ja menetät vähän.",
+      "standard": "Modstoke sellaisena kuin sitä on tarkoitus pelata.",
+      "hard": "Ankarampi, saaren tunteville pelaajille.",
+      "hardcore": "Armoton. Se valitaan aina itse, eikä sitä koskaan aseteta puolestasi.",
+      "custom": "Sääntöjä on muutettu siitä esiasetuksesta, josta lähdettiin."
+    },
+
+    "choice": {
+      "off": "Pois",
+      "on": "Päällä",
+      "low": "Matala",
+      "normal": "Normaali",
+      "high": "Korkea"
     }
   },
 
@@ -623,12 +704,26 @@
     "joining": "Liitytään peliin…"
   },
 
+  "gameover": {
+    "title": "Peli päättyi",
+    "loadLast": "Lataa viimeisin tallennus",
+    "saves": "Kaikki tallennukset",
+    "newGame": "Uusi peli",
+    "newGameTitle": "Aloitetaanko uusi peli?",
+    "newGameBody": "Uusi peli alkaa alusta. Tallennuksesi pysyvät ennallaan.",
+    "survived": "Selvisit",
+    "days": { "one": "{count} päivä", "other": "{count} päivää" },
+    "time": "{hours} h {minutes} min"
+  },
+
   "pause": {
     "title": "Tauko",
     "titleOnline": "Valikko",
     "resume": "Jatka",
+    "survivor": "Selviytyjä",
     "photo": "Valokuvaustila",
     "players": "Pelaajat",
+    "rules": "Säännöt",
     "day": "Päivä {day}",
     "playing": { "one": "{count} pelaaja tässä pelissä", "other": "{count} pelaajaa tässä pelissä" },
     "quitTitle": "Poistu niminäyttöön",
@@ -636,6 +731,15 @@
     "quitTitleTitle": "Poistutaanko tästä pelistä?",
     "quitTitleBody": "Kaikki viimeisimmän tallennuksen jälkeen tapahtunut menetetään.",
     "quitTitleBodyOnline": "Poistut pelistä. Jos olet isäntä, peli päättyy kaikilta."
+  },
+
+  "loadGame": {
+    "title": "Lataa peli",
+    "load": "Lataa",
+    "current": "Tämä peli",
+    "confirmTitle": "Ladataanko tämä tallennus?",
+    "confirmBody": "Viimeisimmän tallennuksen jälkeinen edistyminen menetetään.",
+    "failed": "Tallennusta ei voitu ladata. Syy näkyy Loaderin lokista."
   },
 
   "photo": {
@@ -766,6 +870,7 @@
     "issues": { "one": "{count} vaatii huomiota", "other": "{count} vaativat huomiota" },
     "noIssues": "Kaikki toimii",
     "openHint": "Valitse se, niin sen asetukset ja tiedot avautuvat.",
+    "openDetailsHint": "Valitse se, niin sen tiedot avautuvat.",
 
     "tab": {
       "all": "Kaikki",
@@ -1150,6 +1255,7 @@
     "checkUnfinished": "Pelisi ei saanut tämän palvelimen modien tarkistusta valmiiksi. Päivitä Modstoke palvelimen versioon ja liity uudelleen.",
     "checksMods": "Tämä palvelin tarkistaa modit ennen kuin päästää pelaajia sisään. Asenna nykyinen Modstoke ja samat modit ja liity sitten Modstoken palvelinluettelosta: {mods}.",
     "installModstoke": "Tämä palvelin tarkistaa modit ennen kuin päästää pelaajia sisään. Asenna Modstoke ja liity Modstoken palvelinluettelosta.",
+    "listNote": "vaatii Modstoken (Nexus)",
     "installModAdmission": "Tämä palvelin tarkistaa asennetut modit ennen kuin päästää pelaajia sisään. Asenna Modstoke, ota siinä käyttöön modien hyväksyntä ja liity sitten tälle palvelimelle Modstoken palvelinluettelosta.",
     "turnOnModAdmission": "Tämä palvelin tarkistaa asennetut modisi ennen kuin päästää sinut sisään, eikä Modstokesi osallistu tähän tarkistukseen. Ota modien hyväksyntä käyttöön Modstokessa ja liity uudelleen.",
     "otherVersion": "Tällä palvelimella on eri Modstoke-versio. Asenna palvelimen käyttämä versio liittyäksesi.",
@@ -1172,5 +1278,69 @@
     "vanillaAllowed": "Tämä palvelin päästää sisään myös pelaajia ilman modeja, joten modien esineitä ei voi jakaa täällä.",
     "serverLacks": "Tällä palvelimella ei ole modejasi, joten niiden esineitä ei voi jakaa täällä.",
     "unchecked": "Tämä istunto ei tarkista modeja, joten modien esineitä ei voi jakaa täällä."
+  },
+  "standing": {
+    "virginia": {
+      "bond": "Side Virginiaan",
+      "mood": "Virginian tunteet",
+      "acquaintance": "Tuttava",
+      "familiar": "Tuttu",
+      "trusted": "Luotettu",
+      "close": "Läheinen",
+      "afraid": "Peloissaan",
+      "wary": "Varuillaan",
+      "neutral": "Neutraali",
+      "friendly": "Ystävällinen",
+      "devoted": "Omistautunut"
+    }
+  },
+  "survivor": {
+    "title": "Selviytyjä",
+    "section": "Sivut",
+    "empty": "Ei vielä sivuja."
+  },
+  "objectives": {
+    "rule": {
+      "section": "Opastus",
+      "name": "Opastus",
+      "about": "Kuinka paljon HUD ja kello näyttävät tietä. Johtolangat kertoo seuraavan askeleen, Merkit lisää suunnan ja etäisyyden. Pois pitää tavoitteet vain muistikirjassa.",
+      "off": "Pois",
+      "leads": "Johtolangat",
+      "markers": "Merkit"
+    },
+    "bannerTest": "Bannerin testi"
+  },
+  "hints": {
+    "rule": {
+      "name": "Vihjeet",
+      "about": "Enimmäismäärä vihjeitä, jonka tämä maailma sallii. Jokainen pelaaja voi valita vähemmän omista asetuksistaan."
+    },
+    "level": {
+      "off": "Pois",
+      "essentials": "Välttämättömät",
+      "helpful": "Hyödylliset",
+      "all": "Kaikki"
+    }
+  },
+  "hud": {
+    "section": "HUD",
+    "breakFree": "Pidä pohjassa vapautuaksesi",
+    "waitForSave": "Hetki: tämän pudottanut pelaaja tallentaa vielä.",
+    "readKey": "{message}. Näppäin: {key}",
+    "readButton": "{message}. Painike: {key}",
+    "profile": {
+      "name": "HUD",
+      "about": "Kuinka paljon näyttö näyttää. Immersiivinen jättää näytölle vain viestit ja siirtää muun kelloon; Kenttä näyttää tärkeän niin kauan kuin se on tärkeää; Täysi näyttää aina kaiken.",
+      "immersive": "Immersiivinen",
+      "field": "Kenttä",
+      "full": "Täysi"
+    }
+  },
+  "heldReflection": {
+    "section": "Kädessä olevat esineet",
+    "name": "Heijastukset",
+    "about": "Mitä käsissäsi olevat metalli- ja kiiltävät pinnat heijastavat. Ympäristö näyttää taivasta niin paljon kuin sitä näkyy, puiden alla himmeämmin ja luolissa ja suojissa tummana. Alkuperäinen pitää kaikkialla pelin ainoan metsäheijastuksen. Silloin joidenkin Modstoke Armoryn aseiden tumma metalli näyttää lähes mustalta.",
+    "surroundings": "Ympäristö",
+    "original": "Alkuperäinen"
   }
 }

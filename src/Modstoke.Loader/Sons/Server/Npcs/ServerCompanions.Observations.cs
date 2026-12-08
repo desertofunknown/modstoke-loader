@@ -133,8 +133,9 @@ namespace Modstoke.Sons
             _attachment = attachment;
             _companion = companion;
             _order = order;
-            _entityPointer = entity.Pointer;
-            _attachmentPointer = attachment.Pointer;
+            // Single player runs without Bolt, so there a companion has no attached entity and both stay zero.
+            _entityPointer = entity?.Pointer ?? IntPtr.Zero;
+            _attachmentPointer = attachment?.Pointer ?? IntPtr.Zero;
             _companionPointer = companion.Pointer;
             _orderPointer = order.Pointer;
         }

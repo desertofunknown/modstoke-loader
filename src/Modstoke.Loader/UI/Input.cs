@@ -489,6 +489,21 @@ namespace Modstoke.Loader
                 return false;
             }
 
+            if (string.Equals(context, InputContexts.OnFoot, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(context, InputContexts.Aiming, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(context, InputContexts.Construction, StringComparison.OrdinalIgnoreCase))
+            {
+                if (!sonsState.IsInWorld)
+                {
+                    blockedReason = "Sons world is not active.";
+                    return false;
+                }
+
+                return string.Equals(context, InputContexts.OnFoot, StringComparison.OrdinalIgnoreCase) ? OnFootNow(out blockedReason)
+                    : string.Equals(context, InputContexts.Aiming, StringComparison.OrdinalIgnoreCase) ? AimingNow(out blockedReason)
+                    : ConstructionNow(out blockedReason);
+            }
+
             if (string.Equals(context, InputContexts.NotInWorld, StringComparison.OrdinalIgnoreCase))
             {
                 if (!sonsState.IsInWorld)
@@ -631,6 +646,15 @@ namespace Modstoke.Loader
         /// reads its keybinds then, so they clash with nothing of the game's and with no other mod's held-input keybinds.
         /// </summary>
         public const string GameControlsOff = "game-controls-off";
+        /// <summary>
+        /// Walking the world with the game's controls on: not aiming, not in a vehicle or seat, not building, crafting a
+        /// structure, holding the multitool or placing a tent.
+        /// </summary>
+        public const string OnFoot = "on-foot";
+        /// <summary>A ranged weapon aimed.</summary>
+        public const string Aiming = "aiming";
+        /// <summary>Building or placing: the game's Construction or StructureCrafting input, the multitool or tent placement.</summary>
+        public const string Construction = "construction";
 
         public static IReadOnlyList<string> All { get; } = new[]
         {
@@ -641,7 +665,10 @@ namespace Modstoke.Loader
             InWorld,
             NotInWorld,
             GameControlsOn,
-            GameControlsOff
+            GameControlsOff,
+            OnFoot,
+            Aiming,
+            Construction
         };
     }
 

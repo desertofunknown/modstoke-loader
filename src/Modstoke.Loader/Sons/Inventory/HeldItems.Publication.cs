@@ -43,7 +43,8 @@ namespace Modstoke.Sons
         // Removals take the same check. It only turns from false to true within a session (a client learns the
         // server's policy at join), and the native removal tolerates an id it never added.
         private static bool Publishes(int itemId)
-            => !Profiles.ContainsKey(itemId) || !BoltNetwork.isRunning || ContentAgreement.PeersShareContent;
+            => !Profiles.ContainsKey(itemId) && !WeaponItems.TryGetEntry(itemId, out _)
+               || !BoltNetwork.isRunning || ContentAgreement.PeersShareContent;
 
         private static bool BeforeAddHeldItem(ItemInstance __0, bool __runOriginal)
         {

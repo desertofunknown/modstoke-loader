@@ -158,6 +158,7 @@ namespace Modstoke.Preloader
             try { Instance.Dispose(); }
             finally
             {
+                LogWriter.Drain(2000);
                 try { ConsoleHost.Stop(); }
                 catch (Exception error) { RecordFailure("stop console host", error); }
             }

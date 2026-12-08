@@ -49,7 +49,7 @@ namespace Modstoke.Loader
 
         protected override void Build()
         {
-            MenuKit.Fill(MenuKit.Box(Root, "Dim").Place(0, 0, 1, 1), null, MenuKit.Hex(0x000000, 0.45f));
+            MenuKit.Fill(MenuKit.Box(Root, "Dim").Place(0, 0, 1, 1), null, MenuKit.Hex(0x000000, MenuKit.Deep(0.45f)));
             var band = MenuKit.Box(Root, "Band").Place(0, 0.5f, 1, 0.5f, 0, -U(BandHeight / 2), 0, -U(BandHeight / 2));
             MenuKit.Fill(band, null, MenuKit.Band);
             MenuKit.Fill(MenuKit.Box(band, "Top").Place(0, 1, 1, 1, 0, -Mathf.Max(1f, U(1)), 0, 0), null, MenuKit.Rule);
@@ -94,6 +94,8 @@ namespace Modstoke.Loader
         }
 
         internal override void Opened() => Focus(_cautious ? _noItem : _yesItem);
+
+        internal override string SpokenTitle => _title.text + ". " + _body.text;
 
         internal override IReadOnlyList<PromptSpec> Prompts => new[]
         {

@@ -17,6 +17,7 @@ namespace Modstoke.Loader
         private static int _ownerThread;
         private static long _nextCatalog;
         private static long _catalogExpires;
+        private static long _nextSignature;
         private static IReadOnlyList<MenuProviderSnapshot> _catalogProviders;
         private static ModInventoryState _catalogInventory;
         private static long _catalogContentRevision;
@@ -26,6 +27,7 @@ namespace Modstoke.Loader
         internal static void Initialize()
         {
             _ownerThread = Environment.CurrentManagedThreadId;
+            LogBench.Register();
             RefreshCatalog();
             if (Host.IsServer)
                 ServerConsoleInput.Start();
@@ -34,6 +36,7 @@ namespace Modstoke.Loader
         internal static void Update()
         {
             if (_stopped || _ownerThread == 0 || Environment.CurrentManagedThreadId != _ownerThread) return;
+            LogBench.Step();
             if (Environment.TickCount64 >= _nextCatalog) RefreshCatalog();
             // Bound work per frame, including providers that enqueue another command from their callback.
             for (int i = 0; i < 4 && ConsoleHub.TryTake(out var submission); i++)
@@ -49,12 +52,16 @@ namespace Modstoke.Loader
             var providers = MenuRegistry.Snapshot();
             var inventory = LoaderState.CurrentInventory;
             long contentRevision = 0;
-            foreach (var provider in providers)
-                contentRevision = Math.Max(contentRevision, MenuRegistry.GetContentRevision(provider.Id));
+            for (int i = 0; i < providers.Count; i++)
+                contentRevision = Math.Max(contentRevision, MenuRegistry.GetContentRevision(providers[i].Id));
+            bool unchanged = now < _catalogExpires && ReferenceEquals(providers, _catalogProviders)
+                && ReferenceEquals(inventory, _catalogInventory) && contentRevision == _catalogContentRevision;
+            // The signature asks every provider for its commands, 35 KB of snapshots each time; with nothing else
+            // changed it runs every ten seconds instead of every two.
+            if (unchanged && now < _nextSignature) return;
+            _nextSignature = now + 10000;
             var signature = CommandSignature(providers);
-            if (now < _catalogExpires && ReferenceEquals(providers, _catalogProviders)
-                && ReferenceEquals(inventory, _catalogInventory) && contentRevision == _catalogContentRevision
-                && signature == _catalogSignature)
+            if (unchanged && signature == _catalogSignature)
                 return;
 
             _catalogExpires = now + 30000;
@@ -99,7 +106,10 @@ namespace Modstoke.Loader
                 new("boltwidths", "Report the bit width of each networked item-id field (writes UserData/bolt-widths.txt).", true, false),
                 new("crafting", "crafting check: ask the crafting mat which recipe each mod recipe's ingredients would make.", true, false, true),
                 new("language", "Show the language in use; \"language reload\" reads language files again.", true, false, true),
-                new("photo", "photo open | close | shoot [screen|4k|...] | world [time 18:30|weather rain|clouds 0.6|fog 0.4|reset] | status: drive photo mode and report its last photo.", true, false, true)
+                new("wakeup", "Show where a first death here would wake the player, the wake-up spots the game has loaded, and any wake-up under way.", true, false),
+                new("narration", "Show menu narration's setting, voice and last lines read; \"narration say <text>\" reads a line aloud.", true, false, true),
+                new("sounds", "The game's sound events: \"sounds events [text]\" writes every path to the Diagnostics folder in UserData, \"sounds heard [seconds]\" records each new sound heard with its distance and direction.", true, false, true),
+                new("photo", "photo open | close | shoot [screen|4k|...] | proof [size] (kept out of Pictures and Steam) | world [time 18:30|weather rain|clouds 0.6|fog 0.4|reset] | camera [eye|held|at x y z] [heading pitch metres mm] | status: drive photo mode and report its last photo.", true, false, true)
             };
             commands.AddRange(HostCommands.Catalog());
             Routes.Clear();
@@ -164,13 +174,19 @@ namespace Modstoke.Loader
                     var desktop = submission.Origin == ConsoleOrigin.DesktopConsole;
                     Report(submission, "Info", arguments == "check" ? CraftingRecipeRegistration.Check()
                         : desktop && arguments == "places" ? CraftingRecipeRegistration.Places()
+                        : desktop && arguments == "mat" ? CraftingRecipeRegistration.MatState()
                         : desktop && arguments.StartsWith("stock ", StringComparison.Ordinal)
                             ? CraftingRecipeRegistration.Stock(arguments[6..].Trim())
                         : desktop && arguments.StartsWith("try ", StringComparison.Ordinal)
                             ? CraftingRecipeRegistration.TryCraft(arguments[4..].Trim())
                         : desktop && arguments.StartsWith("lay ", StringComparison.Ordinal)
                             ? CraftingRecipeRegistration.TryCraft(arguments[4..].Trim(), turnCog: false)
-                            : "Usage: crafting check | crafting stock|lay|try <mod:key> (stock, lay and try: desktop console)");
+                            : "Usage: crafting check | crafting mat|places | crafting stock|lay|try <mod:key> (all but check: desktop console)");
+                    return;
+                }
+                if (text == "wakeup")
+                {
+                    Report(submission, "Info", DeathWakeup.Report());
                     return;
                 }
                 if (text == "boltwidths")
@@ -181,6 +197,16 @@ namespace Modstoke.Loader
                 if (text == "language" || text.StartsWith("language ", StringComparison.Ordinal))
                 {
                     Report(submission, "Info", LocalizationStartup.RunCommand(text.Substring("language".Length)));
+                    return;
+                }
+                if (text == "narration")
+                {
+                    Report(submission, "Info", Narration.RunCommand(submission.Arguments));
+                    return;
+                }
+                if (text == "sounds")
+                {
+                    Report(submission, "Info", global::Modstoke.Sons.GameSounds.RunCommand(submission.Arguments));
                     return;
                 }
                 if (text == "photo")

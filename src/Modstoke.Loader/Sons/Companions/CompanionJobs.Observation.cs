@@ -31,7 +31,7 @@ public static partial class CompanionJobs
             return CompanionReadStatus.Unavailable;
         try
         {
-            if (!BoltNetwork.isRunning || !BoltNetwork.isServer) return CompanionReadStatus.NotServer;
+            if (!Gameplay.GameplayAuthority.IsAuthority) return CompanionReadStatus.NotServer;
             if (!WorldRecords.TryGetCurrent(out var world, out _))
                 return CompanionReadStatus.Unavailable;
             if (!TryTarget(targetId, out var entity, out var attachment, out var robby, out var actor, out _))
@@ -56,7 +56,7 @@ public static partial class CompanionJobs
             if (!Available() || !world.IsCurrent
                 || !TryTarget(targetId, out var currentEntity, out var currentAttachment,
                     out var currentRobby, out var currentActor, out _)
-                || !Same(entity, currentEntity) || !Same(attachment, currentAttachment)
+                || !Matches(entity, currentEntity) || !Matches(attachment, currentAttachment)
                 || !Same(robby, currentRobby) || !Same(actor, currentActor))
                 return CompanionReadStatus.ContextChanged;
             var currentRunning = robby._activeOrder;

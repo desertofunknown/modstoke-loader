@@ -237,6 +237,23 @@ fade (`FrontScreen.Hidden`) and give the left stick or Space another job
 (`FrontInput.StickNavigates`, `FrontInput.SpaceConfirms`), as photo mode's
 camera does; `FrontEnd.Clear` turns both back on.
 
+A screen opened over and over can be kept (`FrontScreen.Kept`): closing it only
+fades it out, still awake, and the next push shows it as built while the screen
+size and language are the same, so none of its graphics wake again.
+`FrontEnd.Prepare` builds one ahead, hidden, as photo mode's panel is under the
+first world's loading screen, on a visit that never opens (its rows read the
+open visit through a delegate). `FrontEnd.OverPause(open, alone: true)` opens a
+screen straight on the paused world with no pause screen under it, for one
+whose every way out returns to play, as photo mode from its key does. It opens
+the frame after the game's pause menu came up, which takes a frame of the game's
+own, and Escape is held for it as for any screen over the pause screen. A prompt
+bar the same as the last one is kept and only takes the new screen's actions.
+
+Screen canvases put away for photo mode and the mods menu (`ScreenCanvases`)
+are sent to a display the game never shows when they are overlays, and
+switched off otherwise: switching an overlay off and on had every graphic under
+it register again, 3-5 ms for the game's HUD each time.
+
 Options > Controls > Keys and buttons is `BindingsScreen`, at the title and in
 the pause menu alike. Each of the game's changeable binding definitions is a
 row with a keyboard-and-mouse cell and a controller cell (the menus' own are
@@ -257,8 +274,32 @@ game's own controls screen instead and the log says why.
 Mods add Options sections through `ModOptions` (see the SDK's Options sections).
 `OptionsCatalog.Tab` appends them after a tab's own, as ordinary `ChoiceRow`,
 `SwitchRow` and `NumberRow`s carrying their own text in `OptionRow.Name` and
-`About`, and the Accessibility tab is listed only while a mod has a section on it.
-`OptionsScreen` reads the tabs once per opening and remembers the last one by id.
+`About`. `OptionsScreen` reads the tabs once per opening and remembers the last one by id.
+
+The Accessibility tab is always listed; its own rows come before any mod's sections:
+
+- **Menu narration** (`narration`, `narrationSpeed`, `narrationDetails`, `narrationMessages`). `Speech` drives a Windows SAPI voice
+  through COM late binding on its own thread. It picks the voice for the menu language along the culture's parent
+  chain, and the log says which voice it chose or that none fits. `Narration` reads what changed each frame:
+  - a screen's `SpokenTitle` as it comes up, the focused item's texts in reading order, then `SpokenDetail` (a
+    setting's description and default);
+  - only the new words when a value steps;
+  - after a rebuild for size, contrast or language, only what reads differently.
+  Anything newer cuts off what is still being read. Mod screens built on `FrontScreen` and `SettingsScreen` are
+  read with no work of their own. In play, `narrationMessages` (on by default once narration is on) has
+  `Narration.Message` read the HUD's messages: a toast once its words have held still for 0.3 s, with the key or
+  button it names (`hud.readKey`, `hud.readButton`), and a banner's title and line as it comes up. The same words
+  within 4 s are not read again, a third message within 2 s cuts off what is still being read, and nothing is read
+  over a menu being narrated. Mod toasts and banners from `Hud.Toast` and `Hud.Banner` are read the same way. The
+  console's `narration` prints the state and the last lines read; `narration say <text>` reads a line.
+- **Menu size** (`menuScale`, 90 to 130%).
+- **High contrast** (`highContrast`). `MenuKit`'s secondary colours, lines and surfaces and the veils behind screens
+  are properties that read `Access.HighContrast`; a change rebuilds the screens. It reaches the HUD too: toasts and
+  status plates sit on `MenuKit.HudPlate` (the world at about a fifth, nearly none in high contrast), their quiet
+  edge and time meter firm up (`QuietEdge`, `Meter`), and `GlowBehind` halos deepen. `HudComposer` and `HudToasts`
+  build again when the setting changes, and spare toast plates built under the other setting are dropped.
+- **Reduce menu motion** (`reduceMotion`). `Moving.Reduced` makes the glide, eases and cascades land at once, turns
+  the focus glitch off, stops screens rising as they appear, and holds the loading picture and bar sheen still.
 
 The Mods key opens `ModsScreen` at the title, in the pause menu and in the world.
 In the world it brings up the game's pause menu through `PauseHost.TryOpen` (the

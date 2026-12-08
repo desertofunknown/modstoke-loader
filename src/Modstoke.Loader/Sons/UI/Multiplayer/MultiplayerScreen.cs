@@ -1175,7 +1175,7 @@ namespace Modstoke.Loader
 
         private static string CleanName(string name)
         {
-            var text = Tags.Replace(name ?? "", "").Trim();
+            var text = Tags.Replace(ServerDetails.WithoutNote(name ?? ""), "").Trim();
             if (text.StartsWith("[MODDED]", StringComparison.Ordinal)) text = text.Substring(8).Trim();
             return text;
         }

@@ -126,7 +126,9 @@
       "volume": "Volym",
       "sound": "Ljud",
       "menus": "Menyer",
-      "language": "Språk"
+      "narration": "Uppläsning",
+      "language": "Språk",
+      "developer": "Utvecklare"
     },
 
     "item": {
@@ -204,8 +206,15 @@
       "proximityChat": { "name": "Röstchatt", "about": "Hur din mikrofon fungerar i flerspelarläge: tryck för att tala eller alltid på." },
       "menus": { "name": "Menyer", "about": "Modstokes menyer eller spelets egna som de var. För att komma tillbaka från spelets menyer, öppna Moddar > Runtime Preferences och stäng av Classic Menus." },
       "menuSize": { "name": "Menystorlek", "about": "Storleken på Modstokes menyer och deras text." },
+      "narration": { "name": "Uppläsning av menyer", "about": "En Windows-röst läser upp Modstokes menyer: namnet på varje skärm och sedan det du flyttar till och dess värde. Den använder rösterna som är installerade i Windows; lägg till röster för fler språk i Windows-inställningarna under Tid och språk." },
+      "narrationSpeed": { "name": "Uppläsningshastighet", "about": "Hur snabbt rösten läser." },
+      "narrationDetails": { "name": "Läs upp beskrivningar", "about": "Efter en inställnings namn och värde läser rösten upp vad den gör och dess standardvärde." },
+      "narrationMessages": { "name": "Läs upp spelets meddelanden", "about": "Under spel läser rösten upp spelets meddelanden och banderoller när de dyker upp: upplockade föremål, tips, mål och varningar, med tangenten som ett meddelande nämner." },
+      "highContrast": { "name": "Hög kontrast", "about": "Modstokes menyer får en mörkare bakgrund, ljusare sekundär text och tydligare linjer och rutor, och meddelanden, banderoller och statusskyltar i spelet ligger på mörkare plattor, så att de syns bättre mot världen." },
+      "reduceMotion": { "name": "Minska rörelse i menyer", "about": "I Modstokes menyer hoppar markeringen i stället för att glida, texten rycker och flimrar inte längre, skärmar tonas in utan att glida upp och laddningsbilderna står stilla." },
       "loadingScreen": { "name": "Laddningsskärm", "about": "Modstokes laddningsskärm med bilder från ön och dina egna foton, eller spelets egen." },
       "loadingArt": { "name": "Laddningsbilder", "about": "Dina foton från världen som laddas, sedan Modstokes bilder från ön. Eller bara Modstokes, eller först dina foton från valfri värld." },
+      "logWindow": { "name": "Loggfönster", "about": "Ett eget fönster bredvid spelet med loggen i realtid, för moddare. Gäller nästa gång spelet startar." },
       "textLanguage": { "name": "Modstokes språk", "about": "Språket i Modstokes egna texter, till exempel de här menyerna. ”Följ spelet” använder spelets språk." }
     },
 
@@ -220,6 +229,9 @@
     "value": {
       "on": "På",
       "off": "Av",
+      "slow": "Långsam",
+      "fast": "Snabb",
+      "fastest": "Snabbast",
       "enabled": "På",
       "disabled": "Av",
       "ultra": "Ultra",
@@ -279,6 +291,19 @@
       "loadingArtPhotos": "Dina foton först"
     }
   },
+
+  "companions": {
+    "range": "Kelvin är för långt bort för att höra dig.",
+    "injured": "Kelvin är skadad. Hjälp honom upp först.",
+    "busy": "Kelvin är upptagen med någon annan.",
+    "working": "Kelvin är upptagen med ett jobb. Försök igen när han är klar.",
+    "order": "Kelvin kan inte ta den ordern.",
+    "rate": "För många order på en gång.",
+    "bound": "Du kan inte ge order just nu.",
+    "none": "Kelvin är inte här.",
+    "queue": "Kelvins lista är full."
+  },
+  "arbitration": { "also": "Även", "rotate": "Rotera när du bygger" },
 
   "bindings": {
     "title": "Tangenter och knappar",
@@ -501,7 +526,7 @@
         "photoHere": "Foton du tar i en värld visas här nästa gång du laddar den.",
         "photoFolder": "Foton sparas i Bilder > Sons Of The Forest och kan även hamna bland dina Steam-skärmbilder.",
         "mods": "Öppna dina moddar från huvudmenyn eller pausmenyn.",
-        "menuSize": "Är menyerna för små eller för stora? Ändra storleken under {options} > {modstoke} > {menus}.",
+        "menuSize": "Är menyerna för små eller för stora? Ändra storleken under {options} > {accessibility}.",
         "classic": "Föredrar du spelets ursprungliga menyer? Välj dem under {options} > {modstoke} > {menus}.",
         "language": "Modstokes menyer kan ha ett eget språk: {options} > {modstoke} > {language}.",
         "loadingArt": "Välj vilka bilder som visas här under {options} > {modstoke} > {menus}."
@@ -522,10 +547,12 @@
       "world": "Värld",
       "survival": "Överlevnad",
       "enemies": "Fiender",
-      "rules": "Regler"
+      "rules": "Regler",
+      "modstoke": "Modstoke"
     },
 
     "section": {
+      "preset": "Förinställning",
       "seasons": "Årstider och väder",
       "player": "Spelare",
       "supplies": "Förnödenheter",
@@ -565,7 +592,61 @@
       "immortal": { "name": "Odödligt läge", "about": "Spelare kan inte dö. Kräver kreativt byggande." },
       "placeFullLoad": { "name": "Gruppplacering", "about": "Placerar allt du håller i på en gång. Kräver kreativt byggande." },
       "noCuttings": { "name": "Inga träflisor", "about": "Hindrar träflisor från att dyka upp. Kräver kreativt byggande." },
-      "oneHitTrees": { "name": "Omedelbar trädfällning", "about": "Träd faller med ett enda hugg. Kräver kreativt byggande." }
+      "oneHitTrees": { "name": "Omedelbar trädfällning", "about": "Träd faller med ett enda hugg. Kräver kreativt byggande." },
+      "preset": { "name": "Förinställning", "about": "Ställer in alla Modstoke-regler på en gång. Ändrar du en regel efteråt blir världen Anpassad." }
+    }
+  },
+
+  "rules": {
+    "heading": "Den här världen",
+    "none": "Ingen modd har lagt till världsregler än.",
+    "liveNote": "Ändringar gäller direkt, och alla spelare får veta det.",
+    "needsChoice": "Den här världen skapades före Modstoke-reglerna, så den förblir Vanilla tills du väljer en förinställning.",
+    "readOnly": "Bara värden och admins kan ändra det här.",
+    "changed": "{who} satte {rule} till {value}.",
+    "presetChanged": "{who} valde förinställningen {preset}.",
+    "refused": "Servern nekade ändringen.",
+    "refusedCreation": "{rule} väljs när världen skapas och kan inte ändras nu.",
+    "refusedHost": "Bara värden kan ändra {rule}.",
+    "refusedAdmin": "Bara värden och admins kan ändra {rule}.",
+
+    "section": {
+      "preset": "Förinställning",
+      "multiplayer": "Flerspelarläge"
+    },
+
+    "by": {
+      "host": "Värden",
+      "config": "Servern",
+      "console": "Servern",
+      "system": "Modstoke",
+      "player": "En spelare"
+    },
+
+    "preset": {
+      "vanilla": "Vanilla",
+      "story": "Berättelse",
+      "standard": "Standard",
+      "hard": "Svår",
+      "hardcore": "Hardcore",
+      "custom": "Anpassad"
+    },
+
+    "presetAbout": {
+      "vanilla": "Inga Modstoke-system lägger sig i: spelet precis som det släpptes.",
+      "story": "Förlåtande. Du lär dig snabbt och förlorar lite.",
+      "standard": "Modstoke som det är tänkt att spelas.",
+      "hard": "Hårdare, för spelare som känner ön.",
+      "hardcore": "Skoningslös. Väljs alltid aktivt och ställs aldrig in åt dig.",
+      "custom": "Reglerna har ändrats från förinställningen de utgick från."
+    },
+
+    "choice": {
+      "off": "Av",
+      "on": "På",
+      "low": "Låg",
+      "normal": "Normal",
+      "high": "Hög"
     }
   },
 
@@ -623,12 +704,26 @@
     "joining": "Går med i spelet…"
   },
 
+  "gameover": {
+    "title": "Spelet är slut",
+    "loadLast": "Ladda senaste sparningen",
+    "saves": "Alla sparningar",
+    "newGame": "Nytt spel",
+    "newGameTitle": "Starta ett nytt spel?",
+    "newGameBody": "Ett nytt spel börjar från början. Dina sparningar förblir som de är.",
+    "survived": "Överlevde",
+    "days": { "one": "{count} dag", "other": "{count} dagar" },
+    "time": "{hours} h {minutes} min"
+  },
+
   "pause": {
     "title": "Pausat",
     "titleOnline": "Meny",
     "resume": "Fortsätt",
+    "survivor": "Överlevare",
     "photo": "Fotoläge",
     "players": "Spelare",
+    "rules": "Regler",
     "day": "Dag {day}",
     "playing": { "one": "{count} spelare i det här spelet", "other": "{count} spelare i det här spelet" },
     "quitTitle": "Avsluta till huvudmenyn",
@@ -636,6 +731,15 @@
     "quitTitleTitle": "Lämna det här spelet?",
     "quitTitleBody": "Allt sedan du senast sparade går förlorat.",
     "quitTitleBodyOnline": "Du lämnar spelet. Om du är värd avslutas det för alla."
+  },
+
+  "loadGame": {
+    "title": "Ladda spel",
+    "load": "Ladda",
+    "current": "Det här spelet",
+    "confirmTitle": "Ladda den här sparningen?",
+    "confirmBody": "Det du gjort sedan du senast sparade går förlorat.",
+    "failed": "Sparningen gick inte att ladda. Loader-loggen visar varför."
   },
 
   "photo": {
@@ -766,6 +870,7 @@
     "issues": { "one": "{count} behöver ses över", "other": "{count} behöver ses över" },
     "noIssues": "Allt fungerar",
     "openHint": "Välj den för att öppna dess inställningar och detaljer.",
+    "openDetailsHint": "Välj den för att öppna dess detaljer.",
 
     "tab": {
       "all": "Alla",
@@ -1150,6 +1255,7 @@
     "checkUnfinished": "Ditt spel blev inte klart med den här serverns moddkontroll. Uppdatera Modstoke till serverns version och gå med igen.",
     "checksMods": "Den här servern kontrollerar moddar innan den släpper in spelare. Installera aktuell Modstoke och samma moddar och gå sedan med från Modstokes serverlista: {mods}.",
     "installModstoke": "Den här servern kontrollerar moddar innan den släpper in spelare. Installera Modstoke och gå med från Modstokes serverlista.",
+    "listNote": "kräver Modstoke från Nexus",
     "installModAdmission": "Den här servern kontrollerar installerade moddar innan den släpper in spelare. Installera Modstoke, slå på moddgodkännande i det och gå sedan med i den här servern från Modstokes serverlista.",
     "turnOnModAdmission": "Den här servern kontrollerar dina installerade moddar innan du släpps in, och din Modstoke deltar inte i den kontrollen. Slå på moddgodkännande i Modstoke och gå med igen.",
     "otherVersion": "Den här servern kör en annan version av Modstoke. Installera serverns version för att gå med.",
@@ -1172,5 +1278,69 @@
     "vanillaAllowed": "Den här servern släpper även in spelare utan moddar, så föremål från moddar kan inte delas här.",
     "serverLacks": "Den här servern kör inte dina moddar, så deras föremål kan inte delas här.",
     "unchecked": "Den här sessionen kontrollerar inte moddar, så föremål från moddar kan inte delas här."
+  },
+  "standing": {
+    "virginia": {
+      "bond": "Band till Virginia",
+      "mood": "Virginias känslor",
+      "acquaintance": "Bekant",
+      "familiar": "Förtrolig",
+      "trusted": "Pålitlig",
+      "close": "Nära",
+      "afraid": "Rädd",
+      "wary": "Vaksam",
+      "neutral": "Neutral",
+      "friendly": "Vänlig",
+      "devoted": "Hängiven"
+    }
+  },
+  "survivor": {
+    "title": "Överlevare",
+    "section": "Sidor",
+    "empty": "Inga sidor ännu."
+  },
+  "objectives": {
+    "rule": {
+      "section": "Vägledning",
+      "name": "Vägledning",
+      "about": "Hur mycket HUD:en och klockan visar vägen. Ledtrådar nämner nästa steg, Markörer visar även riktning och avstånd. Av håller målen i dagboken.",
+      "off": "Av",
+      "leads": "Ledtrådar",
+      "markers": "Markörer"
+    },
+    "bannerTest": "Bannertest"
+  },
+  "hints": {
+    "rule": {
+      "name": "Tips",
+      "about": "Flest tips som den här världen tillåter. Varje spelare kan välja färre i sina egna inställningar."
+    },
+    "level": {
+      "off": "Av",
+      "essentials": "Viktiga",
+      "helpful": "Hjälpsamma",
+      "all": "Alla"
+    }
+  },
+  "hud": {
+    "section": "HUD",
+    "breakFree": "Håll in för att ta dig loss",
+    "waitForSave": "Ett ögonblick: spelaren som släppte det här sparar fortfarande.",
+    "readKey": "{message}. Tangent: {key}",
+    "readButton": "{message}. Knapp: {key}",
+    "profile": {
+      "name": "HUD",
+      "about": "Hur mycket skärmen visar. Uppslukande lämnar bara meddelanden på skärmen och lägger resten på klockan; Fält visar det som spelar roll medan det spelar roll; Full visar allt hela tiden.",
+      "immersive": "Uppslukande",
+      "field": "Fält",
+      "full": "Full"
+    }
+  },
+  "heldReflection": {
+    "section": "Föremål i handen",
+    "name": "Reflektioner",
+    "about": "Vad metall och blanka ytor i dina händer speglar. Omgivning visar så mycket himmel som når dig, svagare under träd och mörk i grottor och skydd. Original behåller spelets enda skogsreflektion överallt. Då ser den mörka metallen på vissa vapen från Modstoke Armory nästan svart ut.",
+    "surroundings": "Omgivning",
+    "original": "Original"
   }
 }

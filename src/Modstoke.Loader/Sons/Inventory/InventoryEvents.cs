@@ -2,22 +2,16 @@
 // Copyright (C) 2026 Alex Cooper
 
 using System;
-using System.Collections.Generic;
 using System.Threading;
 using Modstoke.Loader;
-using global::Sons.Events;
-using global::Sons.Inventory;
-using NativeObject = Il2CppSystem.Object;
 
 namespace Modstoke.Sons
 {
     /// <summary>Process-local native inventory notifications, independent of legacy SDK initialization.</summary>
+    /// <remarks>A view over the gameplay event bus's native bridges, which hold the one registration per event.</remarks>
     public static class InventoryEvents
     {
-        private static readonly List<EventRegistry.SubscriberCallback> NativeCallbacks = new();
-        private static int _initializationAttempted;
         private static int _registeredKinds;
-        private static int _reportedFailure;
 
         /// <summary>Native registration calls that returned successfully, not proof of gameplay delivery.</summary>
         public static InventoryActivityKind RegisteredKinds =>
@@ -28,93 +22,17 @@ namespace Modstoke.Sons
 
         internal static void Initialize()
         {
-            if (Interlocked.Exchange(ref _initializationAttempted, 1) != 0)
-                return;
-
-            Register(InventoryActivityKind.PickedUp, () => GameEvent.ItemPickedUp);
-            Register(InventoryActivityKind.Crafted, () => GameEvent.ItemCrafted);
-            Register(InventoryActivityKind.Consumed, () => GameEvent.ItemConsumed);
-            Register(InventoryActivityKind.ArmorEquipped, () => GameEvent.ArmorEquipped);
+            Gameplay.GameplayNativeEvents.Initialize();
+            Volatile.Write(ref _registeredKinds, (int)Gameplay.GameplayNativeEvents.InventoryKinds);
         }
 
-        private static void Register(InventoryActivityKind kind, Func<NativeObject> eventType)
-        {
-            try
-            {
-                EventRegistry.SubscriberCallback callback = (Action<NativeObject>)(value => OnNativeEvent(kind, value));
-                // Retain the delegate even if registration throws after modifying the native registry.
-                NativeCallbacks.Add(callback);
-                EventRegistry.Register(eventType(), callback);
-                Interlocked.Or(ref _registeredKinds, (int)kind);
-            }
-            catch (Exception error)
-            {
-                ReportFailure(kind, "registration", error);
-            }
-        }
-
-        private static void OnNativeEvent(InventoryActivityKind kind, NativeObject value)
+        internal static void Raise(InventoryActivityKind kind, int? itemId, int? count)
         {
             var observed = Observed;
             if (observed == null || (RegisteredKinds & kind) == 0)
                 return;
-
-            try
-            {
-                var observation = CopyObservation(kind, value);
-                if (observation != null)
-                    Modding.Dispatch("OpenACAISonsInventoryEvents.Observed", observed, observation);
-            }
-            catch (Exception error)
-            {
-                ReportFailure(kind, "observation", error);
-            }
-        }
-
-        private static InventoryActivity CopyObservation(InventoryActivityKind kind, NativeObject value)
-        {
-            if (kind != InventoryActivityKind.ArmorEquipped
-                && (value is null || value.WasCollected))
-                return null;
-
-            int? itemId = null;
-            int? count = null;
-            switch (kind)
-            {
-                case InventoryActivityKind.PickedUp:
-                    var pickup = value?.TryCast<ItemInstance.ItemInstanceAndCount>();
-                    var pickedUpItem = pickup?.ItemInstance;
-                    if (pickedUpItem is null || pickedUpItem.WasCollected)
-                        return null;
-                    itemId = pickedUpItem._itemID;
-                    count = pickup.Count;
-                    break;
-                case InventoryActivityKind.Crafted:
-                    if (value is null || value.WasCollected)
-                        return null;
-                    itemId = value.Unbox<int>();
-                    break;
-                case InventoryActivityKind.Consumed:
-                    var consumedItem = value?.TryCast<ItemInstance>();
-                    if (consumedItem is null || consumedItem.WasCollected)
-                        return null;
-                    itemId = consumedItem._itemID;
-                    break;
-            }
-
-            return new InventoryActivity(kind, itemId, count, DateTimeOffset.UtcNow);
-        }
-
-        private static void ReportFailure(InventoryActivityKind kind, string operation, Exception error)
-        {
-            if (Interlocked.Exchange(ref _reportedFailure, 1) != 0)
-                return;
-            try
-            {
-                RuntimeEntryPoint.LogSource?.LogWarning("Inventory event " + operation + " failed for " + kind
-                    + " (" + error.GetType().FullName + "). Further inventory event failures will not be logged.");
-            }
-            catch (Exception) { }
+            Modding.Dispatch("OpenACAISonsInventoryEvents.Observed", observed,
+                new InventoryActivity(kind, itemId, count, DateTimeOffset.UtcNow));
         }
     }
 

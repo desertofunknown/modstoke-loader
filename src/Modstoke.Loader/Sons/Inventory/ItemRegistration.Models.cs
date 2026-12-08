@@ -318,26 +318,30 @@ namespace Modstoke.Sons
             }
             prefab.SetActive(true);
 
-            // Keep the donor's pickup entity and state, under a prefab id every peer derives from the item id,
-            // so hosts can network the pickup and clients resolve it to this template.
+            if (BindPickupEntity(definition.ItemId, prefab, registration))
+                RuntimeEntryPoint.LogSource?.LogInfo("Item " + definition.ItemId + " pickup is Bolt prefab "
+                    + registration.NetworkEntity._prefabId + ", built from item " + donor._itemId + "'s pickup.");
+            return prefab.transform;
+        }
+
+        // Keeps the donor's pickup entity and state, under a prefab id every peer derives from the item id, so hosts
+        // can network the pickup and clients resolve it to this template. Client-local items never travel, so their
+        // pickups stay plain local objects.
+        private static bool BindPickupEntity(int itemId, GameObject prefab, RuntimeRegistration registration)
+        {
             var entity = prefab.GetComponent<BoltEntity>();
-            if (Live(entity) && definition.ItemId >= ItemIds.FirstModItemId && ItemIds.IsNetworked(definition.ItemId))
+            if (Live(entity) && itemId >= ItemIds.FirstModItemId && ItemIds.IsNetworked(itemId))
             {
-                entity._prefabId = PickupPrefabId(definition.ItemId);
+                entity._prefabId = PickupPrefabId(itemId);
                 registration.NetworkEntity = entity;
                 NetworkPrefabs.Instance.RegisterPrefab(entity, null);
-                RuntimeEntryPoint.LogSource?.LogInfo("Item " + definition.ItemId + " pickup is Bolt prefab " + entity._prefabId
-                    + ", built from item " + donor._itemId + "'s pickup.");
+                return true;
             }
-            else
-            {
-                // Client-local items never travel, so their pickups stay plain local objects.
-                foreach (var behaviour in prefab.GetComponentsInChildren<EntityBehaviour>(true))
-                    Object.DestroyImmediate(behaviour);
-                foreach (var stale in prefab.GetComponentsInChildren<BoltEntity>(true))
-                    Object.DestroyImmediate(stale);
-            }
-            return prefab.transform;
+            foreach (var behaviour in prefab.GetComponentsInChildren<EntityBehaviour>(true))
+                Object.DestroyImmediate(behaviour);
+            foreach (var stale in prefab.GetComponentsInChildren<BoltEntity>(true))
+                Object.DestroyImmediate(stale);
+            return false;
         }
 
         // Above the native prefab range and below 65536, one id per networked mod item id.

@@ -126,7 +126,9 @@
       "volume": "音量",
       "sound": "声音",
       "menus": "菜单",
-      "language": "语言"
+      "narration": "朗读",
+      "language": "语言",
+      "developer": "开发者"
     },
 
     "item": {
@@ -204,8 +206,15 @@
       "proximityChat": { "name": "语音聊天", "about": "多人游戏中麦克风的工作方式：按键通话或始终开启。" },
       "menus": { "name": "菜单", "about": "使用 Modstoke 的菜单，或游戏原本的菜单。如需从游戏菜单改回，请打开 模组 > Runtime Preferences，关闭 Classic Menus。" },
       "menuSize": { "name": "菜单大小", "about": "Modstoke 菜单及其文字的大小。" },
+      "narration": { "name": "菜单朗读", "about": "Windows 语音会朗读 Modstoke 的菜单：每个界面的名称，然后是你移动到的项目及其值。使用 Windows 中已安装的语音；可在 Windows 设置的“时间和语言”中添加其他语言的语音。" },
+      "narrationSpeed": { "name": "朗读速度", "about": "语音朗读的快慢。" },
+      "narrationDetails": { "name": "朗读说明", "about": "在设置的名称和值之后，语音会朗读该设置的作用及其默认值。" },
+      "narrationMessages": { "name": "朗读游戏消息", "about": "游戏中，语音会在游戏消息和横幅出现时朗读：拾取的物品、提示、目标和警告，并读出消息提到的按键。" },
+      "highContrast": { "name": "高对比度", "about": "Modstoke 的菜单使用更暗的背景、更亮的次要文字以及更清晰的线条和方框，游戏中的消息、横幅和状态牌也衬在更暗的底板上，在游戏世界上更加醒目。" },
+      "reduceMotion": { "name": "减少菜单动效", "about": "在 Modstoke 的菜单中，选中标记直接跳转而不滑动，文字不再抖动或闪烁，界面淡入时不再上移，加载图片保持静止。" },
       "loadingScreen": { "name": "加载画面", "about": "使用带有岛屿风景和你自己照片的 Modstoke 加载画面，或游戏原版的加载画面。" },
       "loadingArt": { "name": "加载图片", "about": "先显示你在正在加载的世界中拍的照片，再显示 Modstoke 的岛屿图片。也可以只用 Modstoke 的图片，或优先显示你在任意世界拍的照片。" },
+      "logWindow": { "name": "日志窗口", "about": "在游戏旁单独显示实时日志的窗口，供模组作者使用。下次启动游戏时生效。" },
       "textLanguage": { "name": "Modstoke 语言", "about": "Modstoke 自身文本（例如这些菜单）的语言。选择“跟随游戏”时使用游戏的语言。" }
     },
 
@@ -220,6 +229,9 @@
     "value": {
       "on": "开",
       "off": "关",
+      "slow": "慢",
+      "fast": "快",
+      "fastest": "最快",
       "enabled": "开",
       "disabled": "关",
       "ultra": "极致",
@@ -279,6 +291,19 @@
       "loadingArtPhotos": "优先你的照片"
     }
   },
+
+  "companions": {
+    "range": "凯文离得太远，听不到你。",
+    "injured": "凯文受伤了。先扶他起来。",
+    "busy": "凯文正在帮别人。",
+    "working": "凯文还在忙别的活。等他做完再试。",
+    "order": "凯文无法接受这个命令。",
+    "rate": "一次下达的命令太多了。",
+    "bound": "你现在无法下达命令。",
+    "none": "凯文不在这里。",
+    "queue": "凯文的清单已满。"
+  },
+  "arbitration": { "also": "另外", "rotate": "建造时旋转" },
 
   "bindings": {
     "title": "按键与按钮",
@@ -501,7 +526,7 @@
         "photoHere": "你在某个世界里拍的照片，会在下次加载该世界时显示在这里。",
         "photoFolder": "照片保存在“图片 > Sons Of The Forest”中，也可以同时加入你的 Steam 截图。",
         "mods": "可在标题画面或暂停菜单中打开模组。",
-        "menuSize": "菜单太小或太大？在 {options} > {modstoke} > {menus} 中调整大小。",
+        "menuSize": "菜单太小或太大？在 {options} > {accessibility} 中调整大小。",
         "classic": "更喜欢游戏原版菜单？在 {options} > {modstoke} > {menus} 中选择。",
         "language": "Modstoke 的菜单可以使用单独的语言：{options} > {modstoke} > {language}。",
         "loadingArt": "在 {options} > {modstoke} > {menus} 中选择这里显示的图片。"
@@ -522,10 +547,12 @@
       "world": "世界",
       "survival": "求生",
       "enemies": "敌人",
-      "rules": "规则"
+      "rules": "规则",
+      "modstoke": "Modstoke"
     },
 
     "section": {
+      "preset": "预设",
       "seasons": "季节与天气",
       "player": "玩家",
       "supplies": "物资",
@@ -565,7 +592,61 @@
       "immortal": { "name": "上帝模式", "about": "玩家不会死亡。需要开启创造式建造。" },
       "placeFullLoad": { "name": "集体放置", "about": "一次放下你手上的所有东西。需要开启创造式建造。" },
       "noCuttings": { "name": "不生成木屑", "about": "不再产生木屑。需要开启创造式建造。" },
-      "oneHitTrees": { "name": "即时砍树", "about": "一击即可砍倒树木。需要开启创造式建造。" }
+      "oneHitTrees": { "name": "即时砍树", "about": "一击即可砍倒树木。需要开启创造式建造。" },
+      "preset": { "name": "预设", "about": "一次性设置所有 Modstoke 规则。之后更改任一规则，世界会变为自定义。" }
+    }
+  },
+
+  "rules": {
+    "heading": "本世界",
+    "none": "还没有模组添加世界规则。",
+    "liveNote": "更改会立即生效，并通知所有玩家。",
+    "needsChoice": "这个世界创建于 Modstoke 规则推出之前，因此在你选择预设之前会保持原版。",
+    "readOnly": "只有房主和管理员可以更改此项。",
+    "changed": "{who} 将 {rule} 设为 {value}。",
+    "presetChanged": "{who} 选择了“{preset}”预设。",
+    "refused": "服务器拒绝了此更改。",
+    "refusedCreation": "{rule} 在创建世界时决定，现在无法更改。",
+    "refusedHost": "只有房主可以更改 {rule}。",
+    "refusedAdmin": "只有房主和管理员可以更改 {rule}。",
+
+    "section": {
+      "preset": "预设",
+      "multiplayer": "多人游戏"
+    },
+
+    "by": {
+      "host": "房主",
+      "config": "服务器",
+      "console": "服务器",
+      "system": "Modstoke",
+      "player": "一名玩家"
+    },
+
+    "preset": {
+      "vanilla": "原版",
+      "story": "剧情",
+      "standard": "标准",
+      "hard": "困难",
+      "hardcore": "硬核",
+      "custom": "自定义"
+    },
+
+    "presetAbout": {
+      "vanilla": "Modstoke 的所有系统都不介入：原汁原味的游戏。",
+      "story": "轻松。学得快，损失少。",
+      "standard": "Modstoke 本来的玩法。",
+      "hard": "更严苛，适合熟悉这座岛的玩家。",
+      "hardcore": "极其严酷。只能主动选择，绝不会自动为你设定。",
+      "custom": "规则已偏离起始预设。"
+    },
+
+    "choice": {
+      "off": "关",
+      "on": "开",
+      "low": "低",
+      "normal": "普通",
+      "high": "高"
     }
   },
 
@@ -623,12 +704,26 @@
     "joining": "正在加入游戏……"
   },
 
+  "gameover": {
+    "title": "游戏结束",
+    "loadLast": "读取最近的存档",
+    "saves": "全部存档",
+    "newGame": "新游戏",
+    "newGameTitle": "开始新游戏？",
+    "newGameBody": "新游戏将从头开始。你的存档会原样保留。",
+    "survived": "存活",
+    "days": { "other": "{count} 天" },
+    "time": "{hours} 小时 {minutes} 分钟"
+  },
+
   "pause": {
     "title": "已暂停",
     "titleOnline": "菜单",
     "resume": "继续",
+    "survivor": "幸存者",
     "photo": "拍照模式",
     "players": "玩家",
+    "rules": "规则",
     "day": "第 {day} 天",
     "playing": { "other": "本局 {count} 名玩家" },
     "quitTitle": "退出至标题画面",
@@ -636,6 +731,15 @@
     "quitTitleTitle": "要离开这局游戏吗？",
     "quitTitleBody": "上次存档之后的所有进度都将丢失。",
     "quitTitleBodyOnline": "你将离开游戏。如果你是房主，游戏将对所有人结束。"
+  },
+
+  "loadGame": {
+    "title": "读取游戏",
+    "load": "读取",
+    "current": "当前游戏",
+    "confirmTitle": "要读取这个存档吗？",
+    "confirmBody": "上次存档之后的进度将会丢失。",
+    "failed": "无法读取该存档。原因见 Loader 日志。"
   },
 
   "photo": {
@@ -766,6 +870,7 @@
     "issues": { "other": "{count} 个需要处理" },
     "noIssues": "一切正常",
     "openHint": "选择后即可打开它的设置和详细信息。",
+    "openDetailsHint": "选择后即可打开它的详细信息。",
 
     "tab": {
       "all": "全部",
@@ -1150,6 +1255,7 @@
     "checkUnfinished": "你的游戏没有完成此服务器的模组检查。请把 Modstoke 更新到服务器的版本后重新加入。",
     "checksMods": "此服务器会在玩家进入前检查模组。请安装最新的 Modstoke 和相同的模组，然后从 Modstoke 服务器列表加入：{mods}。",
     "installModstoke": "此服务器会在玩家进入前检查模组。请安装 Modstoke，并从 Modstoke 服务器列表加入。",
+    "listNote": "需要 Modstoke (Nexus)",
     "installModAdmission": "此服务器会在玩家进入前检查已安装的模组。请安装 Modstoke，在其中开启模组准入，然后从 Modstoke 服务器列表加入此服务器。",
     "turnOnModAdmission": "此服务器会在你进入前检查已安装的模组，而你的 Modstoke 没有参与这项检查。请在 Modstoke 中开启模组准入，然后重新加入。",
     "otherVersion": "此服务器运行的是另一个版本的 Modstoke。请安装服务器使用的版本后加入。",
@@ -1172,5 +1278,69 @@
     "vanillaAllowed": "此服务器也允许没有模组的玩家进入，因此模组物品无法在这里共享。",
     "serverLacks": "此服务器没有运行你的模组，因此它们的物品无法在这里共享。",
     "unchecked": "此会话不检查模组，因此模组物品无法在这里共享。"
+  },
+  "standing": {
+    "virginia": {
+      "bond": "与弗吉尼亚的羁绊",
+      "mood": "弗吉尼亚的心情",
+      "acquaintance": "相识",
+      "familiar": "熟悉",
+      "trusted": "信任",
+      "close": "亲密",
+      "afraid": "害怕",
+      "wary": "戒备",
+      "neutral": "中立",
+      "friendly": "友好",
+      "devoted": "忠诚"
+    }
+  },
+  "survivor": {
+    "title": "幸存者",
+    "section": "页面",
+    "empty": "暂无页面。"
+  },
+  "objectives": {
+    "rule": {
+      "section": "引导",
+      "name": "引导",
+      "about": "HUD 和手表为你指路的程度。线索会说出下一步；标记还会显示方位和距离。关闭则目标只留在手记中。",
+      "off": "关闭",
+      "leads": "线索",
+      "markers": "标记"
+    },
+    "bannerTest": "横幅测试"
+  },
+  "hints": {
+    "rule": {
+      "name": "提示",
+      "about": "此世界允许的最多提示。每位玩家可在自己的选项中选择更少。"
+    },
+    "level": {
+      "off": "关闭",
+      "essentials": "必要",
+      "helpful": "有用",
+      "all": "全部"
+    }
+  },
+  "hud": {
+    "section": "HUD",
+    "breakFree": "按住以挣脱",
+    "waitForSave": "请稍候：丢下这件物品的玩家仍在存档。",
+    "readKey": "{message}。按键：{key}",
+    "readButton": "{message}。按钮：{key}",
+    "profile": {
+      "name": "HUD",
+      "about": "屏幕显示的多少。沉浸只在屏幕上保留消息，其余显示在手表上；野外只在需要时显示重要信息；完整始终显示全部。",
+      "immersive": "沉浸",
+      "field": "野外",
+      "full": "完整"
+    }
+  },
+  "heldReflection": {
+    "section": "手持物品",
+    "name": "反射",
+    "about": "手中金属与光亮表面映出的景象。周围：映出照到你的那部分天空，树下较弱，洞穴和庇护所中则变暗。原版：处处沿用游戏唯一的森林反射。此时 Modstoke Armory 部分武器的深色金属看起来几乎是黑色。",
+    "surroundings": "周围",
+    "original": "原版"
   }
 }

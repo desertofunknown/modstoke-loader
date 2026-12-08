@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Alex Cooper
 
 using System;
+using System.Collections.Generic;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -18,27 +19,51 @@ namespace Modstoke.Loader
     {
         // Colors are written as they should look. Modstoke's menus draw on their own screen layer, which shows
         // them exactly; the game's own menu canvas runs through its camera's tone curve and would not.
+        // Secondary text and every surface below are read each time: high contrast (Accessibility) brightens the text,
+        // firms up lines and surfaces and deepens the veil, and screens are built again when it changes.
         internal static readonly Color Ink = Hex(0xECEBE6);
-        internal static readonly Color Soft = Hex(0xCFCCC3);
-        internal static readonly Color Muted = Hex(0xA9A69D);
-        internal static readonly Color Faint = Hex(0x85837C);
+        internal static Color Soft => Contrast ? Hex(0xE4E2DC) : Hex(0xCFCCC3);
+        internal static Color Muted => Contrast ? Hex(0xCDCAC2) : Hex(0xA9A69D);
+        internal static Color Faint => Contrast ? Hex(0xB2AFA7) : Hex(0x85837C);
         internal static readonly Color Dark = Hex(0x0B0C0C);
         internal static readonly Color Green = Hex(0xA7DCB8);
         internal static readonly Color Amber = Hex(0xF1C674);
         internal static readonly Color Red = Hex(0xF0A08A);
         // Surfaces are the text color made faint, never a grey of their own, so they sit on whatever is behind
-        // the veil without turning flat or washed out.
-        internal static readonly Color Cell = Faded(0.06f);
-        internal static readonly Color Line = Faded(0.10f);
-        internal static readonly Color Rule = Faded(0.20f);
-        internal static readonly Color BarOff = Faded(0.22f);
-        internal static readonly Color RowSelected = Faded(0.07f);
-        internal static readonly Color RowHover = Faded(0.045f);
-        internal static readonly Color FocusFill = Faded(0.11f);
-        internal static readonly Color ChipOff = Faded(0.07f);
-        internal static readonly Color Field = Faded(0.07f);
-        internal static readonly Color Disabled = Faded(0.14f);
-        internal static readonly Color Scrim = Hex(0x050606, 0.76f);
+        // the veil without turning flat or washed out. Hairlines keep their plain opacity: a line a pixel or two
+        // thin, drawn as faint as a surface, would be lost.
+        internal static Color Cell => Surface(0.06f);
+        internal static Color Line => Faded(Contrast ? 0.28f : 0.10f);
+        internal static Color Rule => Faded(Contrast ? 0.45f : 0.20f);
+        internal static Color BarOff => Surface(0.22f);
+        internal static Color RowSelected => Surface(0.07f);
+        internal static Color RowHover => Surface(0.045f);
+        internal static Color FocusFill => Surface(0.11f);
+        internal static Color ChipOff => Surface(0.07f);
+        internal static Color Field => Surface(0.07f);
+        internal static Color Disabled => Surface(0.14f);
+        // How dark the veil behind a full screen of menus looks: the world shows through at about a quarter, or barely
+        // at all in high contrast.
+        private static float VeilLook => Contrast ? 0.93f : 0.76f;
+        internal static Color Scrim => Hex(0x050606, Deep(VeilLook));
+        // A plate over the play view for a message or a status: the world shows through at about a fifth, or barely at
+        // all in high contrast, where its quiet edge and running meter firm up too.
+        internal static Color HudPlate => Hex(0x050606, Deep(Contrast ? 0.93f : 0.78f));
+        internal static Color QuietEdge => Faded(Contrast ? 0.7f : 0.45f);
+        internal static Color Meter => Faded(Contrast ? 0.8f : 0.55f);
+
+        /// <summary>Whether high contrast is on, as every color here reads it.</summary>
+        internal static bool Contrast
+        {
+            get
+            {
+                Access.Ensure();
+                return Access.HighContrast;
+            }
+        }
+
+        // A surface lifts the veil nearly twice as far in high contrast.
+        private static Color Surface(float look) => Lifted(Contrast ? Mathf.Min(1f, look * 1.8f) : look);
         // The band a question or the on-screen keyboard sits on. The screen layer blends in linear light, so at 0.92 a
         // third of the screen underneath still showed through, and even at 0.985 a list behind could be read; it is solid.
         internal static readonly Color Band = Hex(0x050606);
@@ -48,10 +73,11 @@ namespace Modstoke.Loader
         internal static readonly Color OnPlate = Hex(0x111212);
         internal static readonly Color OnPlateSoft = Hex(0x33332F);
         internal static readonly Color OnPlateMuted = Hex(0x5F5D57);
-        internal static readonly Color OnPlateTrack = Hex(0x111212, 0.22f);
+        // A plate mark that is not the chosen one: an unchosen pip, an arrow at the end of its list.
+        internal static readonly Color OnPlateTrack = Hex(0x111212, Deep(0.22f));
         private const int UiLayer = 5;
         private const float FontSearchSeconds = 0.25f;
-        private static Sprite _brush, _fade, _across, _bump, _glow;
+        private static Sprite _brush, _fade, _across, _bump, _glow, _veilEdge, _veilAcross, _veilFoot, _deepEdge, _deepAcross;
         private static TMP_FontAsset _bold, _regular;
         private static float _nextFontSearch;
 
@@ -92,6 +118,41 @@ namespace Modstoke.Loader
         /// <summary>A soft band of white across its width, clear at both ends, for a sheen passing over a surface.</summary>
         internal static Sprite Bump => Ramp(ref _bump, false, t => Mathf.Sin(t * Mathf.PI) * Mathf.Sin(t * Mathf.PI));
 
+        /// <summary>
+        /// The opacity a dark layer needs on this screen layer to darken what is under it as much as
+        /// <paramref name="look"/> says. The layer blends in linear light, where black at 0.76 leaves about half of a
+        /// bright scene showing instead of a quarter, and a dark mark on the plate at 0.22 all but vanishes.
+        /// </summary>
+        internal static float Deep(float look) => 1f - Mathf.Pow(1f - Mathf.Clamp01(look), 2.2f);
+
+        /// <summary>The veil's soft upper edge: as deep as the veil at its top, easing to clear at its foot.</summary>
+        internal static Sprite VeilEdge
+        {
+            get
+            {
+                var look = VeilLook;
+                return Ramp(ref Contrast ? ref _deepEdge : ref _veilEdge, true, t => Deep(look * Smooth(t)));
+            }
+        }
+
+        /// <summary>A veil deep at its left edge that eases to clear at its right, behind a column over the world.</summary>
+        internal static Sprite VeilAcross
+        {
+            get
+            {
+                var look = Contrast ? 0.94f : 0.8f;
+                return Ramp(ref Contrast ? ref _deepAcross : ref _veilAcross, false, t => Deep(look * (1f - Smooth(t))));
+            }
+        }
+
+        /// <summary>
+        /// Dark at its foot, easing to clear at its top: where a list runs out above the bottom strip, and the soft top
+        /// of the band that takes the strip's place over the world.
+        /// </summary>
+        internal static Sprite VeilFoot => Ramp(ref _veilFoot, true, t => Deep(0.9f * (1f - Smooth(t))));
+
+        private static float Smooth(float t) => t * t * (3f - 2f * t);
+
         // A one-pixel strip of white whose opacity follows the curve along it, eased so it has no visible start or end.
         private static Sprite Ramp(ref Sprite cached, bool vertical, Func<float, float> alpha)
         {
@@ -115,19 +176,72 @@ namespace Modstoke.Loader
         internal static Color Hex(int rgb, float alpha = 1f)
             => new(((rgb >> 16) & 255) / 255f, ((rgb >> 8) & 255) / 255f, (rgb & 255) / 255f, alpha);
 
-        /// <summary>The text color at a low opacity: the surface every row, field and cell is drawn with.</summary>
+        private const float PlateDilate = 0.4f;
+        private static readonly int FaceDilate = Shader.PropertyToID("_FaceDilate");
+        private static readonly Dictionary<int, Material> PlateMaterials = new();
+
+        /// <summary>
+        /// A font's material for text on the focus plate, shared by every such text. The screen layer blends in linear
+        /// light, where dark strokes on the bright plate come out thinner than light ones on the veil, so the face is
+        /// dilated a little there. Null when the font has no material yet.
+        /// </summary>
+        internal static Material PlateMaterial(TMP_FontAsset font)
+        {
+            var source = font != null && font ? font.material : null;
+            if (source == null || !source) return null;
+            var id = font.GetInstanceID();
+            if (PlateMaterials.TryGetValue(id, out var made) && made != null && made) return made;
+            made = new Material(source) { name = source.name + " (plate)", hideFlags = HideFlags.HideAndDontSave };
+            made.SetFloat(FaceDilate, PlateDilate);
+            PlateMaterials[id] = made;
+            return made;
+        }
+
+        /// <summary>Gives a text the plate's heavier face while it sits on the focus plate, and its font's own otherwise.</summary>
+        internal static void PlateFace(TextMeshProUGUI text, bool plate)
+        {
+            var font = text != null && text ? text.font : null;
+            if (font == null || !font) return;
+            var wanted = (plate ? PlateMaterial(font) : null) ?? font.material;
+            if (wanted != null && text.fontSharedMaterial != wanted) text.fontSharedMaterial = wanted;
+        }
+
+        // How bright the veil looks where surfaces sit on it, and the text color's own brightness.
+        private const float VeilFloor = 0.06f, InkTone = 0.925f;
+
+        /// <summary>
+        /// The opacity a light layer of the given brightness needs on this screen layer to lift the veil as much as
+        /// <paramref name="look"/> says, the light counterpart of <see cref="Deep"/>. In linear light the text color
+        /// at 0.07 lifts the veil more than twice as far as it should, and fields, chips and cells came out as flat grey
+        /// boxes.
+        /// </summary>
+        internal static float Lift(float look, float tone = InkTone)
+        {
+            var floor = Mathf.Pow(VeilFloor, 2.2f);
+            var seen = Mathf.Pow(Mathf.Lerp(VeilFloor, tone, Mathf.Clamp01(look)), 2.2f);
+            return Mathf.Clamp01((seen - floor) / (Mathf.Pow(tone, 2.2f) - floor));
+        }
+
+        /// <summary>The text color laid thinly over the veil: the surface every row, field and cell is drawn with.</summary>
+        internal static Color Lifted(float look) => Hex(0xECEBE6, Lift(look));
+
+        /// <summary>The text color at a plain opacity, for hairlines and for layers that do not sit on the veil.</summary>
         internal static Color Faded(float alpha) => Hex(0xECEBE6, alpha);
 
         /// <summary>An accent laid thinly over the veil, for notices and tinted boxes.</summary>
-        internal static Color Toned(int accentRgb, float amount) => Hex(accentRgb, amount * 0.6f);
+        internal static Color Toned(int accentRgb, float amount)
+        {
+            var tone = (((accentRgb >> 16) & 255) + ((accentRgb >> 8) & 255) + (accentRgb & 255)) / (3f * 255f);
+            return Hex(accentRgb, Lift(amount * 0.6f, Mathf.Max(tone, VeilFloor * 2f)));
+        }
 
         /// <summary>A thin horizontal rule at y below the parent's top, inset left and right.</summary>
         internal static Image Hairline(Transform parent, string name, float y, float left = 0, float right = 0)
             => Fill(Box(parent, name).Strip(y, Mathf.Max(1f, FrontEnd.U(1)), left, right), null, Rule);
 
         /// <summary>
-        /// A dark soft glow behind a box, spilling past it by <paramref name="spill"/> on every side. Without the
-        /// game's soft brush there is no glow at all, since a plain dark box would look broken.
+        /// A dark soft glow behind a box, spilling past it by <paramref name="spill"/> on every side, deeper in high
+        /// contrast. Without the game's soft brush there is no glow at all, since a plain dark box would look broken.
         /// </summary>
         internal static Image GlowBehind(RectTransform rect, float spill, float alpha = 0.6f)
         {
@@ -135,17 +249,26 @@ namespace Modstoke.Loader
             if (sprite == null) return null;
             var glow = Box(rect, "Glow").Place(0, 0, 1, 1, -spill, -spill, -spill, -spill);
             glow.SetAsFirstSibling();
-            return Fill(glow, sprite, new Color(0, 0, 0, alpha));
+            return Fill(glow, sprite, new Color(0, 0, 0, Contrast ? Mathf.Min(0.85f, alpha * 1.6f) : alpha));
         }
 
         /// <summary>
-        /// Dims what is behind a full screen of panels, down to a soft edge above the game's bottom strip
-        /// (<paramref name="bottom"/> from the screen's lower edge), which stays as the game draws it.
+        /// Dims what is behind a full screen of panels. At the title it eases out above the game's bottom strip
+        /// (<paramref name="bottom"/> from the screen's lower edge), which stays as the game draws it. The game has no
+        /// strip over the world, so there the veil runs to the screen's foot and a dark band of Modstoke's own, solid
+        /// to the same height and soft above it, holds the key prompts instead of the bright world.
         /// </summary>
         internal static void Backdrop(RectTransform root, float bottom, float fade)
         {
+            if (!FrontEnd.AtTitle)
+            {
+                Fill(Box(root, "Backdrop").Place(0, 0, 1, 1), null, Scrim);
+                Fill(Box(root, "Band").Place(0, 0, 1, 0, 0, 0, 0, -bottom), null, Band);
+                Fill(Box(root, "Band edge").Place(0, 0, 1, 0, 0, bottom, 0, -(bottom + fade)), VeilFoot, Band);
+                return;
+            }
             Fill(Box(root, "Backdrop").Place(0, 0, 1, 1, 0, bottom + fade, 0, 0), null, Scrim);
-            Fill(Box(root, "Backdrop edge").Place(0, 0, 1, 0, 0, bottom, 0, -(bottom + fade)), Fade, Scrim);
+            Fill(Box(root, "Backdrop edge").Place(0, 0, 1, 0, 0, bottom, 0, -(bottom + fade)), VeilEdge, Band);
         }
 
         /// <summary>A color as a rich-text tag value, for text that changes color mid-line.</summary>
@@ -262,12 +385,26 @@ namespace Modstoke.Loader
             return rect;
         }
 
+        /// <summary>Finds the game's brush and glow while a world comes up, so that no panel built in play has to look.</summary>
+        internal static void WarmSprites()
+        {
+            var brush = Brush != null;
+            var glow = Glow != null;
+            if (brush && glow) return;
+            var missing = brush ? "soft brush isn't" : glow ? "brush stroke isn't" : "brush stroke and soft brush aren't";
+            RuntimeEntryPoint.LogSource?.LogInfo("Menus: the game's " + missing + " loaded in this world; panels built in it go without.");
+        }
+
+        // A sprite the game's list lacks, or one that went with the title scene, is looked for among everything loaded:
+        // 20 to 60 ms in a world, where it once landed in the opening toast and the first pause menu. In play that only
+        // happens through WarmSprites, as the world comes up.
         private static Sprite Live(ref Sprite cached, string name)
         {
             if (cached != null && cached) return cached;
             try { cached = SUI.SUI.GetSprite(name); }
             catch (Exception) { cached = null; }
             if (cached != null && cached) return cached;
+            if (Modstoke.Sons.GameRuntime.IsWorldLoaded && !Modstoke.Sons.GameRuntime.IsWorldStarting && !LoadingScreen.Covering) return null;
             foreach (var sprite in Resources.FindObjectsOfTypeAll<Sprite>())
                 if (sprite != null && sprite.name == name) return cached = sprite;
             return null;

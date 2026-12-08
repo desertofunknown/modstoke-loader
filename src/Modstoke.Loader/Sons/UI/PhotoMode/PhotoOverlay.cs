@@ -21,8 +21,10 @@ namespace Modstoke.Loader
         private const float FlashSeconds = 0.28f, ReticleSeconds = 1f, HintSeconds = 8f, HintFade = 0.5f;
         private const float CardHold = 3.5f, CardFade = 0.3f, SweepSeconds = 1.1f;
         private static readonly Color GuideColor = MenuKit.Faded(0.35f);
-        private readonly float _opened;
-        private readonly bool _online;
+        // Kept between visits and only hidden when photo mode closes: building it took the first frame of each visit.
+        private static PhotoOverlay _kept;
+        private float _opened;
+        private bool _online;
         private RectTransform _under, _over, _guides, _reticle, _hint, _card, _sweep, _sweepBand;
         private readonly Image[] _bars = new Image[4];
         private CanvasGroup _reticleGroup, _hintGroup, _cardGroup;
@@ -30,15 +32,50 @@ namespace Modstoke.Loader
         private RawImage _thumb;
         private TextMeshProUGUI _cardTitle, _cardName, _cardLine;
         private int _layout = -1;
+        private string _language;
         private bool _pad;
         private string _guide, _aspect;
         private float _flashAt = -1, _focusAt = -1, _cardAt = -1, _developingAt = -1;
 
+        private PhotoOverlay() { }
+
+        /// <summary>The overlay for a new visit, shown again as the last one left it.</summary>
         /// <param name="online">Online, the hint also says that the world keeps going.</param>
-        internal PhotoOverlay(bool online)
+        internal static PhotoOverlay Open(bool online)
         {
-            _opened = Time.unscaledTime;
-            _online = online;
+            var overlay = _kept ??= new PhotoOverlay();
+            if (overlay._online != online) overlay._layout = -1;
+            overlay._online = online;
+            overlay._opened = Time.unscaledTime;
+            overlay._flashAt = overlay._focusAt = overlay._cardAt = overlay._developingAt = -1;
+            if (overlay._flash != null && overlay._flash) overlay._flash.enabled = false;
+            overlay.SetShown(true);
+            return overlay;
+        }
+
+        /// <summary>Builds it ahead, hidden, under the first world's loading screen.</summary>
+        internal static void Prepare(bool online, PhotoSettings settings)
+        {
+            var overlay = Open(online);
+            overlay.Build();
+            overlay.Frame(settings);
+            overlay.Close();
+        }
+
+        /// <summary>Lets the kept overlay go, with the front end.</summary>
+        internal static void Release()
+        {
+            _kept?.Dispose();
+            _kept = null;
+        }
+
+        /// <summary>Hides it, built, for the next visit.</summary>
+        internal void Close() => SetShown(false);
+
+        private void SetShown(bool shown)
+        {
+            if (_under != null && _under) _under.gameObject.SetActive(shown);
+            if (_over != null && _over) _over.gameObject.SetActive(shown);
         }
 
         /// <summary>The part of a <paramref name="width"/> by <paramref name="height"/> frame inside the chosen shape, centred.</summary>
@@ -56,7 +93,8 @@ namespace Modstoke.Loader
 
         internal void Tick(PhotoSettings settings, bool hidden, bool follow)
         {
-            if (_layout != FrontEnd.LayoutVersion || _pad != FrontEnd.PadActive || _under == null || !_under) Build();
+            // The hint's words are written as it is built, so a language picked since builds it again.
+            if (_layout != FrontEnd.LayoutVersion || _pad != FrontEnd.PadActive || _language != Languages.Current || _under == null || !_under) Build();
             if (_guide != settings.Guide || _aspect != settings.Aspect) Frame(settings);
             var mask = settings.BlackMask ? Color.black : new Color(0, 0, 0, 0.72f);
             foreach (var bar in _bars) bar.color = mask;
@@ -155,6 +193,7 @@ namespace Modstoke.Loader
         {
             Dispose();
             _layout = FrontEnd.LayoutVersion;
+            _language = Languages.Current;
             _pad = FrontEnd.PadActive;
             _guide = _aspect = null;
             var canvas = FrontEnd.Canvas();
@@ -233,7 +272,7 @@ namespace Modstoke.Loader
             var u = (Func<float, float>)FrontEnd.U;
             _card = MenuKit.Box(_over, "Photo").Place(1, 0, 1, 0, -(u(60) + u(380)), u(150), u(60), -(u(150) + u(104)));
             _cardGroup = _card.gameObject.AddComponent<CanvasGroup>();
-            MenuKit.Fill(_card, null, MenuKit.Hex(0x050606, 0.86f));
+            MenuKit.Fill(_card, null, MenuKit.Hex(0x050606, MenuKit.Deep(0.86f)));
             MenuKit.Hairline(_card, "Top", 0);
             var frame = MenuKit.Box(_card, "Picture").At(u(14), u(16), u(128), u(72));
             MenuKit.Fill(frame, null, MenuKit.Cell);

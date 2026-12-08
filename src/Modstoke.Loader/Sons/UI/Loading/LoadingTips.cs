@@ -126,7 +126,8 @@ namespace Modstoke.Loader
             var places = new (string, object)[]
             {
                 ("options", Text["title.options"]), ("modstoke", Text["options.tab.modstoke"]),
-                ("menus", Text["options.section.menus"]), ("language", Text["options.section.language"])
+                ("menus", Text["options.section.menus"]), ("language", Text["options.section.language"]),
+                ("accessibility", Text["options.tab.accessibility"])
             };
             foreach (var tip in chosen)
             {

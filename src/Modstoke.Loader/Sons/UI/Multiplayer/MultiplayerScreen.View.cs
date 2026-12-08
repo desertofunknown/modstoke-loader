@@ -524,7 +524,7 @@ namespace Modstoke.Loader
             for (var i = 0; i < ChipViews.Length; i++)
             {
                 var view = ChipViews[i];
-                view.Fill.color = Chips[i] ? MenuKit.Ink : view.Hovered ? MenuKit.RowSelected : MenuKit.ChipOff;
+                view.Fill.color = Chips[i] ? MenuKit.Ink : view.Hovered ? MenuKit.FocusFill : MenuKit.ChipOff;
                 view.Label.color = Chips[i] ? MenuKit.Dark : MenuKit.Soft;
                 view.Focus.enabled = _zone == Zone.Chips && _tool == i;
             }
@@ -543,7 +543,7 @@ namespace Modstoke.Loader
         private static void PaintSearch()
         {
             if (_searchText == null || !_searchText) return;
-            _searchBox.color = _searching ? MenuKit.RowSelected : MenuKit.Field;
+            _searchBox.color = _searching ? MenuKit.FocusFill : MenuKit.Field;
             _searchFocus.enabled = _zone == Zone.Search;
             var empty = _search.Length == 0 && !_searching;
             _searchText.color = empty ? MenuKit.Faint : MenuKit.Ink;
@@ -613,7 +613,13 @@ namespace Modstoke.Loader
             var entry = Entries[index];
             var on = index == _selected && _zone == Zone.List;
             view.Name.color = view.Players.color = view.Ping.color = on ? MenuKit.OnPlate : MenuKit.Ink;
-            view.Kind.color = on ? MenuKit.OnPlateMuted : MenuKit.Muted;
+            view.Kind.color = on ? MenuKit.OnPlateSoft : MenuKit.Muted;
+            // Dark strokes thin out on the bright plate, so its text takes the plate's heavier face.
+            MenuKit.PlateFace(view.Name, on);
+            MenuKit.PlateFace(view.Players, on);
+            MenuKit.PlateFace(view.Ping, on);
+            MenuKit.PlateFace(view.Kind, on);
+            MenuKit.PlateFace(view.Status, on);
             if (on) view.Status.color = MenuKit.OnPlateSoft;
             else view.Status.color = Describe(StateOf(entry, out var details), details).Color;
             var bars = entry.Ping <= 0 ? 0 : entry.Ping < 60 ? 3 : entry.Ping < 110 ? 2 : 1;

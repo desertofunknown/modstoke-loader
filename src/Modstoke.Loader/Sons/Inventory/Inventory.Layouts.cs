@@ -289,7 +289,9 @@ namespace Modstoke.Sons
         public InventoryLayoutItem Item { get; private set; }
         public bool IsDisposed { get; private set; }
 
-        internal static bool Live(UnityEngine.Object value) => value is not null && !value.WasCollected && value;
+        // The native pointer, read in place: Unity's own test is a call into the game that boxes its answer on the game's
+        // heap, and these run every frame.
+        internal static bool Live(UnityEngine.Object value) => value is not null && !value.WasCollected && value.m_CachedPtr != IntPtr.Zero;
         internal static bool Same(UnityEngine.Object first, UnityEngine.Object second)
             => Live(first) && Live(second) && first.Pointer == second.Pointer;
 

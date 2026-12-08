@@ -1,0 +1,357 @@
+// SPDX-License-Identifier: GPL-3.0-or-later
+// Copyright (C) 2026 Alex Cooper
+
+using System;
+using HarmonyLib;
+using Il2CppInterop.Runtime.InteropTypes;
+using Modstoke.Loader;
+using global::Sons.Weapon;
+using TheForest.Utils;
+using UnityEngine;
+
+namespace Modstoke.Sons.Combat
+{
+    /// <summary>The local player's ranged weapon in the right hand; <see cref="ItemId"/> is 0 when there is none.</summary>
+    public readonly record struct HeldWeapon(int ItemId, bool Aiming, bool Reloading, int Ammo, int MaxAmmo)
+    {
+        public bool IsHeld => ItemId != 0;
+    }
+
+    /// <summary>One shot from the local player's held weapon.</summary>
+    /// <param name="Index">Shots since the weapon was last quiet for <see cref="WeaponHandling.ShotStringSeconds"/>, from 0.</param>
+    public readonly record struct WeaponShot(int ItemId, int Index, float SecondsSinceLast, bool Aiming, int Frame);
+
+    /// <summary>What the local player's body is doing: stamina from 0 to 1, stance, and horizontal speed in m/s.</summary>
+    /// <remarks>Read every frame while a ranged weapon is in hand, and ten times a second otherwise.</remarks>
+    public readonly record struct HandlingBody(float Stamina, bool Crouched, bool Running, bool Grounded, bool Cold, float Speed);
+
+    /// <summary>A rigid offset for both arms and the held weapon, in the camera's frame.</summary>
+    /// <param name="Rotation">Degrees about the camera's own axes as Quaternion.Euler takes them; a muzzle-up kick is negative x.</param>
+    /// <param name="Offset">Metres along the camera's axes; back toward the eye is negative z.</param>
+    public readonly record struct WeaponPose(Vector3 Rotation, Vector3 Offset)
+    {
+        public bool IsNone => Rotation.x == 0 && Rotation.y == 0 && Rotation.z == 0 && Offset.x == 0 && Offset.y == 0 && Offset.z == 0;
+    }
+
+    /// <summary>
+    /// Handling for the local player's held ranged weapon: its state, its shots, and one owner's look offsets, weapon pose
+    /// and FOV punch. Client only and local: nothing here is sent to other players or the server.
+    /// </summary>
+    /// <remarks>
+    /// Everything runs on the game thread. The state is read once a frame before mods update, so an owner reading
+    /// <see cref="Held"/>, <see cref="Body"/> and <see cref="Residual"/> in its Update sees this frame's values.
+    /// Nothing changes how the game plays until a mod takes the outputs with <see cref="TryClaim"/>.
+    /// </remarks>
+    public static partial class WeaponHandling
+    {
+        /// <summary>A pause between shots that starts a new string: the next shot's index is 0 again.</summary>
+        public const float ShotStringSeconds = 1f;
+
+        private const float PollSeconds = .1f;
+
+        private static WeaponHandlingClaim _claim;
+        private static Action<WeaponShot> _shotFired;
+        private static bool _hooked;
+        private static IntPtr _itemObject, _controllerPointer;
+        private static RangedWeapon _weapon;
+        private static RangedWeaponController _controller;
+        private static int _itemId, _ammo, _maxAmmo;
+        private static float _nextPoll;
+        private static int _shotIndex = -1;
+        private static float _lastShot = float.NegativeInfinity;
+        private static global::Sons.StatSystem.StaminaStat _stamina;
+        private static Vitals _vitals;
+        private static FirstPersonCharacter _character;
+        private static Rigidbody _body;
+
+        public static HeldWeapon Held { get; private set; }
+
+        public static HandlingBody Body { get; private set; }
+
+        /// <summary>The last shot, for status lines.</summary>
+        public static WeaponShot LastShot { get; private set; }
+
+        /// <summary>Raised during the game's own fire for each shot of the local player's held weapon; handlers must be quick.</summary>
+        public static event Action<WeaponShot> ShotFired
+        {
+            add
+            {
+                EnsureHooks();
+                _shotFired += value;
+            }
+            remove => _shotFired -= value;
+        }
+
+        /// <summary>
+        /// Scale for the presentation only, from 0 to 1: the weapon pose and the FOV punch. Look offsets are gameplay and
+        /// keep their size. Set from the player's camera-motion comfort setting (Modstoke Accessibility).
+        /// </summary>
+        public static float CameraMotion
+        {
+            get => _cameraMotion;
+            set => _cameraMotion = float.IsFinite(value) ? Mathf.Clamp01(value) : 1f;
+        }
+
+        private static float _cameraMotion = 1f;
+
+        /// <summary>The mod holding the outputs, or null.</summary>
+        public static string Owner => _claim?.Owner;
+
+        internal static WeaponHandlingClaim Claim => _claim;
+
+        /// <summary>Takes the look offsets, weapon pose and FOV punch; one owner at a time.</summary>
+        public static bool TryClaim(string owner, out WeaponHandlingClaim claim, out string status)
+        {
+            claim = null;
+            if (GameBuild.IsDedicatedServer)
+            {
+                status = "A dedicated server has no local player to handle a weapon for.";
+                return false;
+            }
+            if (string.IsNullOrWhiteSpace(owner))
+            {
+                status = "A claim needs the owner's id.";
+                return false;
+            }
+            if (_claim != null)
+            {
+                status = "Weapon handling is already held by " + _claim.Owner + ".";
+                return false;
+            }
+            EnsureHooks();
+            claim = _claim = new WeaponHandlingClaim(owner);
+            StartPresentation();
+            status = "";
+            return true;
+        }
+
+        internal static void Release(WeaponHandlingClaim claim)
+        {
+            if (!ReferenceEquals(_claim, claim)) return;
+            _claim = null;
+            ForgetLook();
+            if (Sights.Count == 0 && AddedPoses.Count == 0) StopPresentation();
+        }
+
+        internal static void Tick()
+        {
+            if (GameBuild.IsDedicatedServer) return;
+            if (!GameRuntime.IsWorldLoaded || !GameRuntime.IsInWorld)
+            {
+                // Under the loading screen the held item's components and the arm rig are looked up ahead and kept through
+                // the opening, so the first frame in the world only reads them; looked up there they cost 2.9 ms. Nothing
+                // is published until then.
+                if (GameRuntime.IsWorldLoaded)
+                {
+                    if (!WorldReveal.Covered) _nextPoll = 0;
+                    else if (Time.time >= _nextPoll)
+                    {
+                        _nextPoll = Time.time + PollSeconds;
+                        Poll();
+                    }
+                    Held = default;
+                    Body = default;
+                }
+                else if (_itemId != 0 || _vitals != null) Clear();
+                CloseLook();
+                return;
+            }
+            var now = Time.time;
+            var polled = now >= _nextPoll || (_controllerPointer != IntPtr.Zero && !Alive(_controller));
+            if (polled)
+            {
+                _nextPoll = now + PollSeconds;
+                Poll();
+            }
+            // Every frame with a ranged weapon in hand; without one, only with the poll.
+            if (polled || _controller != null) ReadBody();
+            ReadHeld();
+            if (_claim != null) SampleLook();
+        }
+
+        // The right hand's item, its ranged weapon and the body parts handling reads. Only a change of item looks up components.
+        private static void Poll()
+        {
+            var inventory = LocalPlayer.Inventory;
+            var item = Alive(inventory) ? inventory.RightHandItem : null;
+            var held = item?.ItemObject;
+            var pointer = Alive(held) ? held.Pointer : IntPtr.Zero;
+            // A held weapon's model, with the pistol's controller in it, loads a few frames after the item comes into the
+            // hand, so a weapon still without its controller is looked at again on the next poll.
+            if (pointer != _itemObject || (_controllerPointer != IntPtr.Zero && !Alive(_controller))
+                || (pointer != IntPtr.Zero && _controller == null && Alive(_weapon)))
+            {
+                _itemObject = pointer;
+                _weapon = pointer != IntPtr.Zero ? held.GetComponentInChildren<RangedWeapon>(true) : null;
+                _controller = Alive(_weapon) ? _weapon._rangedWeaponController : null;
+                // The weapon's own reference is empty on the held pistol; its controller sits on the held object with it.
+                if (!Alive(_controller) && Alive(_weapon)) _controller = held.GetComponentInChildren<RangedWeaponController>(true);
+                if (!Alive(_controller)) _controller = null;
+                _controllerPointer = _controller?.Pointer ?? IntPtr.Zero;
+                _itemId = _controller != null ? item._itemID : 0;
+                _shotIndex = -1;
+                _lastShot = float.NegativeInfinity;
+                ResolveRig(_controller != null ? held : null);
+            }
+            // A respawn or a camera change rebuilds the rig under the same item.
+            else if (_controller != null && (!Alive(_wrist) || !Alive(_camera))) ResolveRig(held);
+            if (_controller != null) (_ammo, _maxAmmo) = ReadAmmo();
+            var vitals = LocalPlayer.Vitals;
+            if (!Same(vitals, _vitals))
+            {
+                _vitals = Alive(vitals) ? vitals : null;
+                _stamina = _vitals?._stamina;
+            }
+            var character = LocalPlayer.FpCharacter;
+            if (!Same(character, _character)) _character = Alive(character) ? character : null;
+            var body = LocalPlayer.Rigidbody;
+            if (!Same(body, _body)) _body = Alive(body) ? body : null;
+            ResolveLook();
+        }
+
+        private static void ReadHeld()
+        {
+            if (_controller == null || !Alive(_weapon))
+            {
+                if (Held.IsHeld) Held = default;
+                return;
+            }
+            // Ammo is read with the poll and after each shot; the aim and reload flags every frame. A bow never aims
+            // with the aim button (its controller can't aim); holding fire draws it, and the draw is its aim.
+            var aiming = _controller._canAim ? _weapon._IsAiming_k__BackingField : _controller._isCharging;
+            Held = new HeldWeapon(_itemId, aiming, _controller._isReloading, _ammo, _maxAmmo);
+        }
+
+        private static (int, int) ReadAmmo()
+        {
+            var ammo = Alive(_weapon) ? _weapon._ammo : null;
+            return ammo != null ? (ammo._currentCount, ammo._maxCount) : (0, 0);
+        }
+
+        private static void ReadBody()
+        {
+            var stamina = _stamina != null && !_stamina.WasCollected && _stamina._max > 0
+                ? Mathf.Clamp01(_stamina._currentValue / _stamina._max) : 1f;
+            var character = _character;
+            var velocity = Alive(_body) ? _body.velocity : Vector3.zero;
+            Body = character == null
+                ? new HandlingBody(stamina, false, false, true, false, 0)
+                : new HandlingBody(stamina, character._IsCrouchActive_k__BackingField, character._isRunning, character._isGrounded,
+                    _vitals != null && _vitals._isCold, new Vector2(velocity.x, velocity.z).magnitude);
+        }
+
+        private static void Clear()
+        {
+            _itemObject = _controllerPointer = IntPtr.Zero;
+            _weapon = null;
+            _controller = null;
+            _itemId = _ammo = _maxAmmo = 0;
+            // Polled again the moment the world view is back.
+            _nextPoll = 0;
+            _vitals = null;
+            _stamina = null;
+            _character = null;
+            _body = null;
+            Held = default;
+            Body = default;
+            ResolveRig(null);
+        }
+
+        private static void EnsureHooks()
+        {
+            if (_hooked || GameBuild.IsDedicatedServer) return;
+            _hooked = true;
+            try
+            {
+                // Bows, crossbows and the shotgun all come through the base FireWeapon (read in the disassembly).
+                var harmony = new HarmonyLib.Harmony(RuntimeEntryPoint.PluginGuid + ".sons-weapon-handling");
+                harmony.Patch(AccessTools.Method(typeof(RangedWeaponController), "FireWeapon", Type.EmptyTypes),
+                    postfix: new HarmonyMethod(typeof(WeaponHandling), nameof(AfterFire)));
+            }
+            catch (Exception error)
+            {
+                RuntimeEntryPoint.LogSource?.LogWarning("Weapon handling sees no shots: " + error.Message);
+            }
+        }
+
+        private static void AfterFire(RangedWeaponController __instance, bool __runOriginal)
+        {
+            // Strict combat's prefix can hold the native fire back; Virginia's and other players' weapons are not ours.
+            if (!__runOriginal || __instance == null || __instance.Pointer != _controllerPointer) return;
+            var now = Time.time;
+            var since = now - _lastShot;
+            _shotIndex = since > ShotStringSeconds ? 0 : _shotIndex + 1;
+            _lastShot = now;
+            (_ammo, _maxAmmo) = ReadAmmo();
+            Held = Held with { Ammo = _ammo, MaxAmmo = _maxAmmo };
+            LastShot = new WeaponShot(_itemId, _shotIndex, float.IsFinite(since) ? since : 0, Held.Aiming, Time.frameCount);
+            Modding.Dispatch("WeaponHandling.ShotFired", _shotFired, LastShot);
+        }
+
+        // The engine object's pointer rather than Unity's bool, which the interop invokes through the game's runtime and
+        // boxes on its heap: this is asked many times a frame.
+        internal static bool Alive(UnityEngine.Object value) => value is not null && !value.WasCollected && value.m_CachedPtr != IntPtr.Zero;
+
+        internal static bool Same(Il2CppObjectBase first, Il2CppObjectBase second) => first is not null && second is not null
+            && !first.WasCollected && !second.WasCollected && first.Pointer == second.Pointer;
+    }
+
+    /// <summary>The one owner's hold on the handling outputs. Dispose it to give them back.</summary>
+    /// <remarks>
+    /// Look offsets go straight onto the game's look rotators, so the shot always follows the view. Call the look methods
+    /// from Update, once a frame; they do nothing while <see cref="WeaponHandling.LookOpen"/> is false.
+    /// </remarks>
+    public sealed class WeaponHandlingClaim : IDisposable
+    {
+        internal WeaponHandlingClaim(string owner) => Owner = owner;
+
+        public string Owner { get; }
+
+        public bool IsReleased { get; private set; }
+
+        /// <summary>Kicks the view by degrees up and right; the recoverable share joins the residual. Returns what was applied.</summary>
+        public Vector2 Kick(Vector2 degrees, float recoverable) => Live ? WeaponHandling.Kick(degrees, recoverable) : default;
+
+        /// <summary>Gives back up to these degrees of the residual, never past it. Returns what was applied.</summary>
+        public Vector2 Recover(Vector2 degrees) => Live ? WeaponHandling.Recover(degrees) : default;
+
+        /// <summary>The sway offset, degrees up and right; only the change from the last value moves the view.</summary>
+        public Vector2 Sway
+        {
+            get => WeaponHandling.Sway;
+            set
+            {
+                if (Live) WeaponHandling.SetSway(value);
+            }
+        }
+
+        /// <summary>The weapon pose for this frame, scaled by <see cref="WeaponHandling.CameraMotion"/>.</summary>
+        public WeaponPose Pose
+        {
+            get => WeaponHandling.Pose;
+            set
+            {
+                if (Live) WeaponHandling.Pose = value;
+            }
+        }
+
+        /// <summary>Degrees the view widens for this frame (0 to 5), scaled by <see cref="WeaponHandling.CameraMotion"/>.</summary>
+        public float FovPunch
+        {
+            get => WeaponHandling.FovPunch;
+            set
+            {
+                if (Live) WeaponHandling.FovPunch = float.IsFinite(value) ? Mathf.Clamp(value, 0, 5) : 0;
+            }
+        }
+
+        private bool Live => !IsReleased && ReferenceEquals(WeaponHandling.Claim, this);
+
+        public void Dispose()
+        {
+            if (IsReleased) return;
+            IsReleased = true;
+            WeaponHandling.Release(this);
+        }
+    }
+}

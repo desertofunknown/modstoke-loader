@@ -93,6 +93,14 @@ namespace Modstoke.Loader
             Aim(eye.rotation);
         }
 
+        /// <summary>Puts the camera at <paramref name="position"/> looking along <paramref name="forward"/>, kept within reach.</summary>
+        internal void Place(Vector3 position, Vector3 forward)
+        {
+            _velocity = Vector3.zero;
+            Position = Constrain(position);
+            Aim(Quaternion.LookRotation(forward));
+        }
+
         /// <summary>
         /// How far away the thing at the centre of the frame is, or null when nothing is within reach. The player
         /// and the held item count while they are in the shot; a ray starting inside the player's own colliders

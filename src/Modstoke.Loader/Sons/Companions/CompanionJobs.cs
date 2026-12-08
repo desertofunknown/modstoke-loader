@@ -83,16 +83,26 @@ public static partial class CompanionJobs
     {
         queue = null;
         problem = "Companion queues are unavailable.";
+        return player != null && Open(player, targetId, out queue, out problem);
+    }
+
+    /// <summary>The same for this machine's own player: single player, which has no player bindings, or the listen host.</summary>
+    internal static bool TryOpenLocal(ulong targetId, out CompanionJobQueue queue, out string problem)
+        => Open(null, targetId, out queue, out problem);
+
+    private static bool Open(PlayerHandle player, ulong targetId, out CompanionJobQueue queue, out string problem)
+    {
+        queue = null;
+        problem = "Companion queues are unavailable.";
         if (!Available() || _authorizing || _submitting != null) return false;
         try
         {
             Pump();
-            if (!WorldRecords.TryGetCurrent(out var world, out _)
-                || !ServerWorld.TryValidatePlayerBinding(player, out _))
+            if (!WorldRecords.TryGetCurrent(out var world, out _) || !PlayerCurrent(player))
             { problem = "The current world and player binding are required."; return false; }
             if (!TryTarget(targetId, out var entity, out var attachment, out var robby, out var actor, out problem)) return false;
             foreach (var current in Queues.Values)
-                if (Same(current.Entity, entity)) { problem = "This companion already has a queue owner."; return false; }
+                if (Same(current.Robby, robby)) { problem = "This companion already has a queue owner."; return false; }
             if (Queues.Count >= MaximumQueues) { problem = "The server already has four companion queues."; return false; }
             if (robby._activeOrder != null || robby._activeOverride != null || robby._currentOrderOverride != null
                 || robby._waitingForOrders || robby._interactingPlayer != null)
@@ -276,7 +286,7 @@ public static partial class CompanionJobs
         _submitting = context;
         try
         {
-            context.Robby.ServerGiveOrders(Robby.OrderType.Get, job.Index, (int)job.DropMode, context.Player.Player.transform);
+            context.Robby.ServerGiveOrders(Robby.OrderType.Get, job.Index, (int)job.DropMode, PlayerTransform(context));
             if (context.Handle.IsClosed) return;
             var running = context.Robby._activeOrder;
             if (context.Refused)

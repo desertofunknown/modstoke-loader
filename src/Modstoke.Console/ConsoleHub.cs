@@ -25,15 +25,23 @@ public static class ConsoleHub
     private static bool _ready;
     private static ConsoleCommandInfo[] _commands = Array.Empty<ConsoleCommandInfo>();
     private static string[] _mods = Array.Empty<string>();
+    private static readonly HistoryTarget Target = new();
 
-    public static void Append(string level, string source, string message)
+    /// <summary>
+    /// Adds a line to the history. The line is queued with the time of the call and reaches the history on the log
+    /// writer's thread, in order with every other log line, so the caller never waits on a reader of the history.
+    /// </summary>
+    public static void Append(string level, string source, string message) =>
+        LogWriter.Enqueue(new LogLine(Target, DateTimeOffset.Now, message ?? "", source ?? "", level ?? ""));
+
+    private static void Add(in LogLine line)
     {
-        var text = Bound(message, MessageLimit);
-        var origin = Bound(source, 128);
-        var severity = Bound(level, 16);
+        var text = Bound(line.Text, MessageLimit);
+        var origin = Bound(line.Source, 128);
+        var severity = Bound(line.Level, 16);
         lock (Sync)
         {
-            History.Enqueue(new ConsoleEntry(++_sequence, DateTimeOffset.Now, severity, origin, text));
+            History.Enqueue(new ConsoleEntry(++_sequence, line.Time, severity, origin, text));
             _characters += text.Length + origin.Length;
             while (History.Count > HistoryLimit || _characters > HistoryCharacterLimit)
             {
@@ -192,5 +200,11 @@ public static class ConsoleHub
     {
         if (string.IsNullOrEmpty(value)) return "";
         return value.Length <= limit ? value : value[..(limit - 1)] + "…";
+    }
+
+    private sealed class HistoryTarget : ILogTarget
+    {
+        public void Write(in LogLine line) => Add(in line);
+        public void Flush() { }
     }
 }

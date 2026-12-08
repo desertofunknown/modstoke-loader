@@ -325,8 +325,8 @@ namespace Modstoke.Loader
             view.Plus.enabled = member == null && view.Invite;
             view.Plus.color = focused ? MenuKit.OnPlate : MenuKit.Soft;
             view.Placeholder.color = member != null ? MenuKit.Cell : view.Invite
-                ? focused ? MenuKit.OnPlateTrack : MenuKit.Faded(0.08f)
-                : MenuKit.Faded(0.03f);
+                ? focused ? MenuKit.OnPlateTrack : MenuKit.Lifted(0.08f)
+                : MenuKit.Lifted(0.03f);
             view.Name.text = member?.Name ?? Text[view.Invite ? "lobby.invite" : "lobby.openSlot"];
             view.Name.color = member == null && !view.Invite ? MenuKit.Faint : focused ? MenuKit.OnPlate : MenuKit.Soft;
             view.Tag.color = focused ? MenuKit.OnPlateMuted : MenuKit.Muted;

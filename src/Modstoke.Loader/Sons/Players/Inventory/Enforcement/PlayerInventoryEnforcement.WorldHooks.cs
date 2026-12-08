@@ -83,6 +83,7 @@ namespace Modstoke.Sons
                 if (InventoryStorage.HasWorldCustody
                     && __instance != null && !__instance.WasCollected && __instance
                     && InventoryStorage.IsWorldHeld(__instance.GetComponent<BoltEntity>())) return false;
+                if (__runOriginal && DroppedItems.WaitsForOther(__instance)) return false;
                 if (!ProtectsInventory(LocalPlayer.Inventory)) return true;
                 if (__runOriginal && !IsNativeInventoryLifecycleHeld(LocalPlayer.Inventory)) _guard?.RequestWorldPickup(__instance);
             }

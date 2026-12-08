@@ -24,6 +24,9 @@ namespace Modstoke.Sons
         private static int _runtimeOwnerThreadId;
         private static bool _runtimeBusy;
 
+        // Moves each time items go into the game's item database, so a frame's check that nothing has is one compare.
+        internal static int Publications { get; private set; }
+
         /// <summary>
         /// Registers a supported simple clone from BaseItemId. CustomItem declarations may
         /// also specify a base. No default donor, generated id, or asset-path resolution is used.
@@ -62,7 +65,7 @@ namespace Modstoke.Sons
 
         private static ItemRegistrationResult ExecuteRegistration(
             CustomItemDefinition definition, ItemData nativeItem, bool cloneBase, int nativeModuleMask = 0,
-            ItemModel model = null)
+            ItemModel model = null, WeaponItem weapon = null)
         {
             if (_runtimeOwnerThreadId == 0 || Environment.CurrentManagedThreadId != _runtimeOwnerThreadId)
                 return Result(false, false, false, "wrong-thread", "Registration requires the initialized Unity lifecycle thread.");
@@ -76,7 +79,7 @@ namespace Modstoke.Sons
                 _runtimeBusy = true;
                 try
                 {
-                    return ExecuteRegistrationCore(normalized, nativeItem, cloneBase, nativeModuleMask, model);
+                    return ExecuteRegistrationCore(normalized, nativeItem, cloneBase, nativeModuleMask, model, weapon);
                 }
                 finally
                 {
@@ -86,7 +89,8 @@ namespace Modstoke.Sons
         }
 
         private static ItemRegistrationResult ExecuteRegistrationCore(
-            NormalizedDefinition definition, ItemData nativeItem, bool cloneBase, int nativeModuleMask, ItemModel model)
+            NormalizedDefinition definition, ItemData nativeItem, bool cloneBase, int nativeModuleMask, ItemModel model,
+            WeaponItem weapon)
         {
             RuntimeRegistration registration = null;
             var attempted = false;
@@ -115,6 +119,9 @@ namespace Modstoke.Sons
                 ModelSources sources = null;
                 if (model != null && !TryPrepareModel(definition, model, donor, cache, items, out sources, out reason, out detail))
                     return Result(false, false, false, reason, detail);
+                // A weapon's definition comes back with its donor's type and capabilities filled in.
+                if (weapon != null && !TryPrepareWeapon(ref definition, weapon, cache, out donor, out reason, out detail))
+                    return Result(false, false, false, reason, detail);
 
                 if (nativeModuleMask != 0 && (cloneBase || model != null || !Live(nativeItem) || !nativeItem._eachInstanceIsUnique))
                     return Result(false, false, false, "unique-authored-item-required",
@@ -125,13 +132,15 @@ namespace Modstoke.Sons
 
                 registration = new RuntimeRegistration
                 {
-                    Database = database, Items = items, Cache = cache, Owned = cloneBase || model != null,
+                    Database = database, Items = items, Cache = cache, Owned = cloneBase || model != null || weapon != null,
                     NativeModuleMask = nativeModuleMask, NativeModuleItemId = definition.ItemId
                 };
                 if (cloneBase)
                     CreateBaseClone(definition, donor, registration);
                 else if (model != null)
                     CreateModeledItem(definition, model, sources, registration);
+                else if (weapon != null)
+                    CreateWeaponItem(definition, weapon, donor, registration);
                 else
                     registration.Item = nativeItem;
 
@@ -161,12 +170,14 @@ namespace Modstoke.Sons
                 var snapshot = DefinitionSnapshot(definition, donor, true);
                 RegisteredDefinitions[key] = snapshot;
                 registration.Published = true;
+                Publications++;
                 if (model != null)
                 {
                     Inventory.AddItemModel(registration.Item, model);
                     Crafting.AddItemModel(registration.Item, model);
                     if (model.Held != null) HeldItems.Add(registration.Item, model.Held, sources.HeldDonor);
                 }
+                if (weapon != null) WeaponItems.Add(registration.Item, weapon, donor);
                 // Publication is already complete. A managed catalog refresh must not roll it back.
                 var refreshDetail = "";
                 try
@@ -556,6 +567,7 @@ namespace Modstoke.Sons
                 }
             }
             if (restored == 0) return;
+            Publications++;
             RuntimeEntryPoint.LogSource?.LogInfo("Restored " + restored + " mod item(s) to the new item database.");
             try
             {

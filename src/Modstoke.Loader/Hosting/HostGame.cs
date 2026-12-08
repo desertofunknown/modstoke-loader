@@ -85,6 +85,11 @@ namespace Modstoke.Loader
                     HostCommands.Respond(request, Modstoke.Sons.Inventory.TrySetGearPage(rest == "on"),
                         "Gear page " + rest + " (the inventory must be open and carry mod gear).");
                     break;
+                case "gearpage" when int.TryParse(rest, out var matPage):
+                    HostCommands.Respond(request, Modstoke.Sons.Inventory.TrySetMatPage(matPage),
+                        "Inventory page " + matPage + " of 0 to " + (Modstoke.Sons.Inventory.MatPageCount - 1)
+                        + ": 0 the game's, 1 mod gear, 2 and up the weapons pages (the inventory must be open).");
+                    break;
                 case "remove" when int.TryParse(rest, out var removeId):
                 {
                     var removed = Modstoke.Sons.Inventory.TryRemoveItem(removeId, 1, out var result);

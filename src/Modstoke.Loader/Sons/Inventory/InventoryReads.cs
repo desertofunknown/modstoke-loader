@@ -248,14 +248,14 @@ namespace Modstoke.Sons
             try
             {
                 var localPlayer = LocalPlayer._instance;
-                if (localPlayer is null || localPlayer.WasCollected || !localPlayer)
+                if (!InventoryLayout.Live(localPlayer))
                 {
                     status = "A live local player is required to read inventory.";
                     return false;
                 }
 
                 var current = LocalPlayer.Inventory;
-                if (current is null || current.WasCollected || !current)
+                if (!InventoryLayout.Live(current))
                 {
                     status = "The local player's inventory is not available.";
                     return false;

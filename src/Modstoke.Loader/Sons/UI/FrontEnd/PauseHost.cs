@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using Sons.Gui;
+using Sons.Save;
 using UnityEngine;
 
 namespace Modstoke.Loader
@@ -12,7 +13,8 @@ namespace Modstoke.Loader
     /// The game's pause menu, as the source for Modstoke's. The game still opens and closes it, so pausing,
     /// the cursor, the hidden HUD, its music and multiplayer behaviour stay its own; only its button bar is made
     /// invisible, from the moment the menu is created, while Modstoke's pause screen shows in its place. The
-    /// game's own pages that Modstoke has no screen for (the shelter save) still show as they are.
+    /// game's own pages that Modstoke has no screen for (the shelter save) still show as they are; its load page
+    /// is opened unseen to load a save picked on Modstoke's list.
     /// </summary>
     internal static class PauseHost
     {
@@ -44,8 +46,10 @@ namespace Modstoke.Loader
                 if (menu == null) return false;
                 try
                 {
-                    return menu._isActive && !menu._saveMenuActive && !menu._loadMenuActive && !menu._playersMenuActive
-                        && !menu._optionsMenuActive && !menu._quitting;
+                    // The load page opened unseen for a load asked for here leaves Modstoke's screens drawn under the
+                    // loading screen as it fades in.
+                    return menu._isActive && !menu._saveMenuActive && (!menu._loadMenuActive || InWorldLoad.Waiting)
+                        && !menu._playersMenuActive && !menu._optionsMenuActive && !menu._quitting;
                 }
                 catch (Exception)
                 {
@@ -108,6 +112,7 @@ namespace Modstoke.Loader
             }
             Hidden.Clear();
             _hiddenFor = 0;
+            InWorldLoad.Reveal();
         }
 
         /// <summary>
@@ -121,7 +126,9 @@ namespace Modstoke.Loader
             if (menu == null) return;
             try
             {
-                menu.ManageInputEvents(!held);
+                // The game's load page takes the Back keys from the menu while it is open, and gives them back as it
+                // closes; a page left showing after a load that never started keeps them as the game set them.
+                if (held || !menu._loadMenuActive) menu.ManageInputEvents(!held);
                 _escapeHeld = held;
             }
             catch (Exception error)
@@ -141,7 +148,9 @@ namespace Modstoke.Loader
             try
             {
                 if (!menu.CanBeOpened()) return false;
-                menu.Open();
+                // Named for captures: the game's own opening, up to 10 ms, lands in the scope of whatever opened it, such as
+                // a mod's page opening itself from the world.
+                using (Timings.MeasureCapture("Sons.FrontEnd.PauseMenu")) menu.Open();
                 return true;
             }
             catch (Exception error)
@@ -154,7 +163,8 @@ namespace Modstoke.Loader
         internal static void Resume()
         {
             HoldEscape(false);
-            Menu?.Close();
+            // The game's own pause menu closing, named apart in captures as its opening is.
+            using (Timings.MeasureCapture("Sons.FrontEnd.PauseMenu")) Menu?.Close();
         }
 
         /// <summary>The game's own options page, for key bindings Modstoke's screen can't read on this install.</summary>
@@ -171,5 +181,51 @@ namespace Modstoke.Loader
             PauseMenu.QuitToTitleSkipConfirm();
         }
 
+        /// <summary>
+        /// Whether a save can be loaded from here: in single player, where the game's pause menu has its load page.
+        /// Online the world is the session's, so the game offers no load there either.
+        /// </summary>
+        internal static bool CanLoad
+        {
+            get
+            {
+                var menu = Menu;
+                if (menu == null || Multiplayer) return false;
+                try
+                {
+                    var load = menu._loadMenu;
+                    return load != null && load;
+                }
+                catch (Exception)
+                {
+                    return false;
+                }
+            }
+        }
+
+        /// <summary>Loads a save picked from Modstoke's list through the game's load page, opened unseen.</summary>
+        internal static bool LoadSave(uint id, GameStateData data)
+        {
+            var menu = Menu;
+            if (menu == null || Multiplayer) return false;
+            try
+            {
+                var page = new List<GameObject>();
+                var parts = menu._activateForLoad;
+                if (parts != null)
+                    for (var i = 0; i < parts.Count; i++) page.Add(parts[i]);
+                return InWorldLoad.Load(menu._loadMenu, page, () =>
+                {
+                    // The page takes the Back keys from the menu as it opens; a hold of them is let go first so the two agree.
+                    HoldEscape(false);
+                    menu.SetLoadMenuActive(true);
+                }, id, data, "load a save from the pause menu");
+            }
+            catch (Exception error)
+            {
+                RuntimeEntryPoint.LogSource?.LogWarning("The game's load page could not be reached from the pause menu: " + error.Message);
+                return false;
+            }
+        }
     }
 }

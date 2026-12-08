@@ -28,7 +28,7 @@ namespace Modstoke.Loader
         private static readonly Color SelectedFill = MenuKit.Hex(0x111212, 0.10f);
         // A dark well under the keycaps rather than the light cell other screens use: blended in linear light, a light
         // fill this size turns into a flat grey slab over the bright world.
-        private static readonly Color Well = MenuKit.Hex(0x050606, 0.42f);
+        private static readonly Color Well = MenuKit.Hex(0x050606, MenuKit.Deep(0.42f));
         private static int _lastTab;
 
         private enum CellState { Idle, Listening, Holding, Refused }
@@ -134,6 +134,13 @@ namespace Modstoke.Loader
             var clashes = GameBindings.Clashes(binding[_column]);
             if (clashes.Count > 0)
                 facts.Add((Text["bindings.shared"], "<color=" + MenuKit.Html(MenuKit.Red) + ">" + string.Join(", ", clashes.Select(clash => clash.Name)) + "</color>"));
+            // A controller button the game also reads outside its bindings, such as the bumpers' Rotate while building.
+            var pad = binding[BindingDevice.Pad];
+            if (pad.Offered && pad.Path.Length > 0)
+            {
+                var also = InputBindings.AllocationNotes(binding.Action, pad.Path);
+                if (also.Count > 0) facts.Add((Text["arbitration.also"], string.Join(", ", also)));
+            }
             return facts;
         }
 

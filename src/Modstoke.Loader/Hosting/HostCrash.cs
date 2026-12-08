@@ -134,11 +134,15 @@ namespace Modstoke.Loader
                 Terminate(TerminatingExitCode);
         }
 
-        /// <summary>Ends the process at once with the given exit code; Unity's shutdown does not run.</summary>
+        /// <summary>
+        /// Ends the process at once with the given exit code; Unity's shutdown does not run. Queued log lines are
+        /// written first.
+        /// </summary>
         internal static void Terminate(int exitCode)
         {
             try
             {
+                LogWriter.Drain(1000);
                 TerminateProcess(GetCurrentProcess(), (uint)exitCode);
             }
             catch (Exception)
@@ -220,6 +224,7 @@ namespace Modstoke.Loader
         {
             try
             {
+                LogWriter.Drain(1000);
                 var last = ConsoleHub.Read(long.MaxValue, 1).LastId;
                 return ConsoleHub.Read(Math.Max(0, last - LogLines), LogLines).Entries
                     .Select(entry => (object)new

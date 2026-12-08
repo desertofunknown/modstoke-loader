@@ -102,8 +102,7 @@ namespace Modstoke.Loader
             Sui._scrollContainerPrefab = Sui._labelDividerPrefab.transform.parent.parent.parent.parent.parent.gameObject;
             Sui._keybindPrefab = controlsOptions.GetComponentInChildren<RebindingInputOptionGui>(true).gameObject;
 
-            var menuButton = GameMenuBridge.FindTitleTemplate();
-            Sui._menuButtonPrefab = menuButton != null ? menuButton.gameObject : null;
+            Sui._menuButtonPrefab = GameMenuBridge.TitleButtonSource();
         }
 
         private static void CopyPrefabs(Transform staging, List<GameObject> createdObjects)

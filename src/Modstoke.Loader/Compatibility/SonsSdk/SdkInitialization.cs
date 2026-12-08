@@ -29,6 +29,7 @@ namespace Modstoke.Loader
         private bool _eventSetupCompleted;
         private bool _dedicatedInitialization;
         private bool _completionStarted;
+        private IDisposable _reveal;
 
         private SdkInitialization() { }
 
@@ -42,6 +43,11 @@ namespace Modstoke.Loader
             if (LoaderEnvironment.IsDedicatedServer || _started || IsCompleted)
                 return;
             _started = true;
+            // The starting screen goes up with the title, after the Endnight video, and comes down when this ends.
+            GlobalOverlays.ToggleOverlay(true);
+            // A world continued the moment the title shows loads while this still runs: the SUI prefabs, tooltips and
+            // the mods' own setup then finish under its loading screen, not in the player's first seconds.
+            _reveal = global::Modstoke.Sons.WorldReveal.HoldUntil("Shared SDK", () => IsCompleted);
 
             try
             {
@@ -123,6 +129,8 @@ namespace Modstoke.Loader
         private void PublishCompletion(Exception exception)
         {
             IsCompleted = true;
+            _reveal?.Dispose();
+            _reveal = null;
             var completed = Completed;
             Completed = null;
 
@@ -224,12 +232,19 @@ namespace Modstoke.Loader
             var catalogs = LoadCatalogs();
 
             GameResources.Load();
-            yield return InitializeUiPrefabs();
+            // SUI's prefabs come from the game's options scene, which normally loads within a frame or two, and start-up
+            // keeps its order. When a world the player has already chosen is loading, Unity holds that scene back; the
+            // save tools, world records and networking must not wait behind it, or the world arrives before them.
+            var prefabs = new SideStep(InitializeUiPrefabs(), "SUI prefabs could not be prepared; screens built from them stay unavailable");
+            yield return prefabs.Wait(UiPrefabHeadStart);
 
             yield return AddProgress(0.15f);
             yield return catalogs;
             yield return WaitForServices(InitializeServices());
             yield return AddProgress(0.15f);
+            // Mods may build SUI screens as soon as the SDK reports ready. The prefab step ends by its own time limit.
+            yield return prefabs.Wait(float.PositiveInfinity);
+            RetryClientUi();
 
             var subscribers = SdkEvents.OnSdkInitialized.BeginInvocation();
             for (var i = 0; i < subscribers.Length; i++)
@@ -251,10 +266,79 @@ namespace Modstoke.Loader
             if (ownsScene)
             {
                 extraction.Load();
-                yield return null;
+                var started = UnityEngine.Time.realtimeSinceStartup;
+                var deadline = started + UiSceneWaitSeconds;
+                var again = false;
+                do
+                {
+                    yield return null;
+                    // A world chosen from the title loads in Single mode once Unity lets the held-back load through,
+                    // which unloads the options scene again; it is asked for once more as soon as that world is loaded,
+                    // still behind the loading screen (InitTitleScene holds it there).
+                    if (!again && !extraction.Loaded && (global::Modstoke.Sons.GameRuntime.IsWorldLoaded
+                        || UnityEngine.Time.realtimeSinceStartup > started + UiSceneRetrySeconds))
+                    {
+                        again = true;
+                        extraction.Load();
+                    }
+                }
+                while (!extraction.Loaded && UnityEngine.Time.realtimeSinceStartup < deadline);
+                if (!extraction.Loaded)
+                    throw new TimeoutException("The options scene SUI copies its prefabs from did not load within "
+                        + UiSceneWaitSeconds + " s.");
             }
 
             SUI.SUI.InitPrefabs();
+        }
+
+        private const float UiSceneWaitSeconds = 90f, UiSceneRetrySeconds = 30f, UiPrefabHeadStart = 2f;
+
+        /// <summary>A start-up step run beside the others, whose failure is reported without stopping them.</summary>
+        private sealed class SideStep
+        {
+            internal SideStep(IEnumerator step, string failure)
+            {
+                LegacyRedLoaderCompatibility.StartObservedCoroutine(Run(step, failure), error =>
+                {
+                    ReportError(failure, error);
+                    Done = true;
+                });
+            }
+
+            internal bool Done { get; private set; }
+
+            internal IEnumerator Wait(float seconds)
+            {
+                var deadline = UnityEngine.Time.realtimeSinceStartup + seconds;
+                while (!Done && UnityEngine.Time.realtimeSinceStartup < deadline)
+                    yield return null;
+            }
+
+            private IEnumerator Run(IEnumerator step, string failure)
+            {
+                try
+                {
+                    while (true)
+                    {
+                        object current;
+                        try
+                        {
+                            if (!step.MoveNext()) yield break;
+                            current = step.Current;
+                        }
+                        catch (Exception error)
+                        {
+                            ReportError(failure, error);
+                            yield break;
+                        }
+                        yield return current;
+                    }
+                }
+                finally
+                {
+                    Done = true;
+                }
+            }
         }
 
         private static Task InitializeServices()
@@ -287,19 +371,38 @@ namespace Modstoke.Loader
         // (its modal manager comes up with the title scene, not always before this runs) must not take the save,
         // network and world services after it down too; dialogs set themselves up again when first shown.
         internal static void SetUpClientUi()
-        {
-            foreach (var (stage, setUp) in new (string, Action)[]
+            => _clientUiLeft = SetUp(new (string, Action)[]
             {
                 ("client input", global::SonsSdk.GlobalInput.Init), ("modal dialogs", GenericModalDialog.Setup),
                 ("tooltips", TooltipProvider.Setup), ("linked UI", SonsUiTools.Init)
-            })
+            }, " could not be set up yet: ");
+
+        // Steps that failed before SUI's prefabs were ready (each returns at once when already set up); tried once more.
+        private static List<(string Stage, Action SetUp)> _clientUiLeft;
+
+        private static void RetryClientUi()
+        {
+            var left = _clientUiLeft;
+            _clientUiLeft = null;
+            if (left == null || LoaderEnvironment.IsDedicatedServer) return;
+            if (SetUp(left, " could not be set up: ") == null)
+                RuntimeEntryPoint.LogSource?.LogInfo("Shared SDK " + string.Join(", ", left.Select(step => step.Stage))
+                    + " set up once SUI's prefabs were ready.");
+        }
+
+        private static List<(string Stage, Action SetUp)> SetUp(IEnumerable<(string Stage, Action SetUp)> steps, string failed)
+        {
+            List<(string, Action)> left = null;
+            foreach (var (stage, setUp) in steps)
             {
                 try { setUp(); }
                 catch (Exception error)
                 {
-                    RuntimeEntryPoint.LogSource?.LogWarning("Shared SDK " + stage + " could not be set up yet: " + error.Message);
+                    (left ??= new List<(string, Action)>()).Add((stage, setUp));
+                    RuntimeEntryPoint.LogSource?.LogWarning("Shared SDK " + stage + failed + error.Message);
                 }
             }
+            return left;
         }
 
         private static IEnumerator WaitForServices(Task services)

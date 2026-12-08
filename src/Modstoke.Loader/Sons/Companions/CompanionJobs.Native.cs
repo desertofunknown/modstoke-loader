@@ -33,7 +33,7 @@ public static partial class CompanionJobs
             return CompanionReadStatus.Unavailable;
         try
         {
-            if (!BoltNetwork.isRunning || !BoltNetwork.isServer) return CompanionReadStatus.NotServer;
+            if (!Gameplay.GameplayAuthority.IsAuthority) return CompanionReadStatus.NotServer;
             // GetCurrent would retire a stale queue; observation must leave its jobs and receipts alone.
             if (queue == null || queue.IsClosed || !Queues.TryGetValue(queue, out var context) || !Current(context))
                 return CompanionReadStatus.ContextChanged;
@@ -99,18 +99,30 @@ public static partial class CompanionJobs
     private static bool Same(Il2CppObjectBase first, Il2CppObjectBase second) => first != null && second != null
         && !first.WasCollected && !second.WasCollected && first.Pointer == second.Pointer;
 
+    // Single player has no Bolt entity on either side; both missing is the same companion.
+    private static bool Matches(Il2CppObjectBase first, Il2CppObjectBase second) => first == null && second == null || Same(first, second);
+
     private static bool TryTarget(ulong id, out BoltEntity entity, out Bolt.Entity attachment,
         out Robby robby, out VailActor actor, out string problem)
     {
         entity = null; attachment = null; robby = null; actor = null;
         problem = "A live, uninjured, server-owned companion is required.";
         if (id == 0) return false;
-        entity = BoltNetwork.FindEntity(new Bolt.NetworkId(id));
-        if (entity == null || entity.WasCollected || !entity || !entity.isAttached || !entity.isOwner) return false;
-        attachment = entity._entity;
-        if (attachment == null || attachment.WasCollected
-            || !MultiplayerUtilities.TryGetComponentInEntityChildren<Robby>(entity, out robby, false)
-            || robby == null || robby.WasCollected || !robby || !robby.isActiveAndEnabled) return false;
+        if (!BoltNetwork.isRunning)
+        {
+            // Single player runs without Bolt: the companion is the one CompanionCommands knows by this id.
+            if (!CompanionCommands.TryFind(id, out robby) || robby == null || robby.WasCollected || !robby
+                || !robby.isActiveAndEnabled) return false;
+        }
+        else
+        {
+            entity = BoltNetwork.FindEntity(new Bolt.NetworkId(id));
+            if (entity == null || entity.WasCollected || !entity || !entity.isAttached || !entity.isOwner) return false;
+            attachment = entity._entity;
+            if (attachment == null || attachment.WasCollected
+                || !MultiplayerUtilities.TryGetComponentInEntityChildren<Robby>(entity, out robby, false)
+                || robby == null || robby.WasCollected || !robby || !robby.isActiveAndEnabled) return false;
+        }
         actor = robby._actor;
         if (actor == null || actor.WasCollected || !actor || !actor.isActiveAndEnabled
             || actor.IsDead() || actor.IsDying() || actor.IsRobbyInjured()
@@ -138,11 +150,9 @@ public static partial class CompanionJobs
     {
         try
         {
-            if (!Available() || context.Handle.IsClosed || !context.World.IsCurrent
-                || !ServerWorld.TryValidatePlayerBinding(context.Player, out _)
-                || context.Player.SourceSession != null && ServerSessions.HasDisconnectAttempt(context.Player.SourceSession)
+            if (!Available() || context.Handle.IsClosed || !context.World.IsCurrent || !PlayerCurrent(context.Player)
                 || !TryTarget(context.Handle.NetworkId, out var entity, out var attachment, out var robby, out var actor, out _)
-                || !Same(entity, context.Entity) || !Same(attachment, context.Attachment)
+                || !Matches(entity, context.Entity) || !Matches(attachment, context.Attachment)
                 || !Same(robby, context.Robby) || !Same(actor, context.Actor)) return false;
             if (robby._waitingForOrders || robby._interactingPlayer != null) return false;
             if (ReferenceEquals(context, _submitting)) return true;
@@ -151,6 +161,21 @@ public static partial class CompanionJobs
         }
         catch (Exception error) { Report(error); return false; }
     }
+
+    // A joined or host player by their retained binding; with none, this machine's own player (single player or the
+    // listen host's local queue), who must still be in the world.
+    private static bool PlayerCurrent(PlayerHandle player)
+    {
+        if (player != null)
+            return ServerWorld.TryValidatePlayerBinding(player, out _)
+                && (player.SourceSession == null || !ServerSessions.HasDisconnectAttempt(player.SourceSession));
+        if (Gameplay.GameplayAuthority.IsDedicated) return false;
+        var local = TheForest.Utils.LocalPlayer.Transform;
+        return local != null && !local.WasCollected && local;
+    }
+
+    private static UnityEngine.Transform PlayerTransform(QueueContext context)
+        => context.Player == null ? TheForest.Utils.LocalPlayer.Transform : context.Player.Player.transform;
 
     private static bool Idle(QueueContext context)
     {

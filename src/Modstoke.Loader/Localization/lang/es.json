@@ -126,7 +126,9 @@
       "volume": "Volumen",
       "sound": "Sonido",
       "menus": "Menús",
-      "language": "Idioma"
+      "narration": "Narración",
+      "language": "Idioma",
+      "developer": "Desarrollo"
     },
 
     "item": {
@@ -204,8 +206,15 @@
       "proximityChat": { "name": "Chat de voz", "about": "Cómo funciona tu micrófono en multijugador: pulsar para hablar o siempre activo." },
       "menus": { "name": "Menús", "about": "Los menús de Modstoke o los del propio juego tal como eran. Para volver desde los menús del juego, abre Mods > Runtime Preferences y desactiva Classic Menus." },
       "menuSize": { "name": "Tamaño de los menús", "about": "El tamaño de los menús de Modstoke y de su texto." },
+      "narration": { "name": "Narración de menús", "about": "Una voz de Windows lee en voz alta los menús de Modstoke: el nombre de cada pantalla y, después, lo que seleccionas y su valor. Usa las voces instaladas en Windows; añade voces para otros idiomas en la configuración de Windows, en Hora e idioma." },
+      "narrationSpeed": { "name": "Velocidad de narración", "about": "La rapidez con la que lee la voz." },
+      "narrationDetails": { "name": "Leer descripciones", "about": "Tras el nombre y el valor de un ajuste, la voz lee lo que hace y su valor predeterminado." },
+      "narrationMessages": { "name": "Leer los mensajes del juego", "about": "Durante la partida, la voz lee los mensajes y avisos del juego en cuanto aparecen: objetos recogidos, consejos, objetivos y advertencias, con la tecla que indique el mensaje." },
+      "highContrast": { "name": "Alto contraste", "about": "Los menús de Modstoke tienen un fondo más oscuro, texto secundario más claro y líneas y recuadros más marcados, y los mensajes, rótulos y placas de estado en partida van sobre fondos más oscuros, para que destaquen mejor sobre el mundo." },
+      "reduceMotion": { "name": "Reducir movimiento de menús", "about": "En los menús de Modstoke la selección salta en lugar de deslizarse, el texto ya no tiembla ni parpadea, las pantallas aparecen sin subir y las imágenes de carga se quedan quietas." },
       "loadingScreen": { "name": "Pantalla de carga", "about": "La pantalla de carga de Modstoke, con imágenes de la isla y tus propias fotos, o la del juego." },
       "loadingArt": { "name": "Imágenes de carga", "about": "Tus fotos del mundo que se carga y luego las imágenes de la isla de Modstoke. O solo las de Modstoke, o primero tus fotos de cualquier mundo." },
+      "logWindow": { "name": "Ventana de registro", "about": "Una ventana aparte junto al juego con el registro en directo, para creadores de mods. Se aplica la próxima vez que se inicie el juego." },
       "textLanguage": { "name": "Idioma de Modstoke", "about": "El idioma de los textos propios de Modstoke, como estos menús. «Seguir al juego» usa el idioma del juego." }
     },
 
@@ -220,6 +229,9 @@
     "value": {
       "on": "Activado",
       "off": "Desactivado",
+      "slow": "Lenta",
+      "fast": "Rápida",
+      "fastest": "Muy rápida",
       "enabled": "Activado",
       "disabled": "Desactivado",
       "ultra": "Ultra",
@@ -279,6 +291,19 @@
       "loadingArtPhotos": "Primero tus fotos"
     }
   },
+
+  "companions": {
+    "range": "Kelvin está demasiado lejos para oírte.",
+    "injured": "Kelvin está herido. Ayúdalo a levantarse primero.",
+    "busy": "Kelvin está ocupado con otra persona.",
+    "working": "Kelvin está con otra tarea. Inténtalo cuando termine.",
+    "order": "Kelvin no puede aceptar esa orden.",
+    "rate": "Demasiadas órdenes a la vez.",
+    "bound": "Ahora no puedes dar órdenes.",
+    "none": "Kelvin no está aquí.",
+    "queue": "La lista de Kelvin está llena."
+  },
+  "arbitration": { "also": "También", "rotate": "Girar al construir" },
 
   "bindings": {
     "title": "Teclas y botones",
@@ -501,7 +526,7 @@
         "photoHere": "Las fotos que hagas en un mundo aparecen aquí la próxima vez que lo cargues.",
         "photoFolder": "Las fotos se guardan en Imágenes > Sons Of The Forest y también pueden ir a tus capturas de Steam.",
         "mods": "Abre tus mods desde la pantalla de título o el menú de pausa.",
-        "menuSize": "¿Menús demasiado pequeños o grandes? Cambia su tamaño en {options} > {modstoke} > {menus}.",
+        "menuSize": "¿Menús demasiado pequeños o grandes? Cambia su tamaño en {options} > {accessibility}.",
         "classic": "¿Prefieres los menús originales del juego? Elígelos en {options} > {modstoke} > {menus}.",
         "language": "Los menús de Modstoke pueden tener su propio idioma: {options} > {modstoke} > {language}.",
         "loadingArt": "Elige las imágenes que se muestran aquí en {options} > {modstoke} > {menus}."
@@ -522,10 +547,12 @@
       "world": "Mundo",
       "survival": "Supervivencia",
       "enemies": "Enemigos",
-      "rules": "Reglas"
+      "rules": "Reglas",
+      "modstoke": "Modstoke"
     },
 
     "section": {
+      "preset": "Preajuste",
       "seasons": "Estaciones y clima",
       "player": "Jugador",
       "supplies": "Suministros",
@@ -565,7 +592,61 @@
       "immortal": { "name": "Modo dios", "about": "Los jugadores no pueden morir. Requiere la construcción creativa." },
       "placeFullLoad": { "name": "Colocación en grupo", "about": "Coloca de una vez todo lo que llevas en las manos. Requiere la construcción creativa." },
       "noCuttings": { "name": "Sin restos de madera", "about": "Evita que aparezcan restos de madera al cortar. Requiere la construcción creativa." },
-      "oneHitTrees": { "name": "Tala instantánea de árboles", "about": "Los árboles caen de un solo golpe. Requiere la construcción creativa." }
+      "oneHitTrees": { "name": "Tala instantánea de árboles", "about": "Los árboles caen de un solo golpe. Requiere la construcción creativa." },
+      "preset": { "name": "Preajuste", "about": "Ajusta todas las reglas de Modstoke a la vez. Si después cambias una regla, el mundo pasa a Personalizado." }
+    }
+  },
+
+  "rules": {
+    "heading": "Este mundo",
+    "none": "Ningún mod ha añadido todavía reglas del mundo.",
+    "liveNote": "Los cambios se aplican al instante y se avisa a todos los jugadores.",
+    "needsChoice": "Este mundo se creó antes de las reglas de Modstoke, así que seguirá en Vanilla hasta que elijas un preajuste.",
+    "readOnly": "Solo el anfitrión y los administradores pueden cambiar esto.",
+    "changed": "{who} ha cambiado {rule} a {value}.",
+    "presetChanged": "{who} ha elegido el preajuste {preset}.",
+    "refused": "El servidor ha rechazado el cambio.",
+    "refusedCreation": "{rule} se elige al crear el mundo y ya no se puede cambiar.",
+    "refusedHost": "Solo el anfitrión puede cambiar {rule}.",
+    "refusedAdmin": "Solo el anfitrión y los administradores pueden cambiar {rule}.",
+
+    "section": {
+      "preset": "Preajuste",
+      "multiplayer": "Multijugador"
+    },
+
+    "by": {
+      "host": "El anfitrión",
+      "config": "El servidor",
+      "console": "El servidor",
+      "system": "Modstoke",
+      "player": "Un jugador"
+    },
+
+    "preset": {
+      "vanilla": "Vanilla",
+      "story": "Historia",
+      "standard": "Estándar",
+      "hard": "Difícil",
+      "hardcore": "Hardcore",
+      "custom": "Personalizado"
+    },
+
+    "presetAbout": {
+      "vanilla": "Ningún sistema de Modstoke interviene: el juego tal como salió.",
+      "story": "Suave. Aprendes rápido y pierdes poco.",
+      "standard": "Modstoke tal y como está pensado para jugarse.",
+      "hard": "Más duro, para jugadores que conocen la isla.",
+      "hardcore": "Implacable. Solo se aplica si lo eliges tú, nunca por defecto.",
+      "custom": "Reglas cambiadas respecto al preajuste del que partían."
+    },
+
+    "choice": {
+      "off": "Desactivado",
+      "on": "Activado",
+      "low": "Bajo",
+      "normal": "Normal",
+      "high": "Alto"
     }
   },
 
@@ -623,12 +704,26 @@
     "joining": "Entrando en la partida…"
   },
 
+  "gameover": {
+    "title": "Fin de la partida",
+    "loadLast": "Cargar la última partida",
+    "saves": "Todas las partidas",
+    "newGame": "Nueva partida",
+    "newGameTitle": "¿Empezar una nueva partida?",
+    "newGameBody": "Una nueva partida empieza desde el principio. Tus partidas guardadas se quedan como están.",
+    "survived": "Sobreviviste",
+    "days": { "one": "{count} día", "other": "{count} días" },
+    "time": "{hours} h {minutes} min"
+  },
+
   "pause": {
     "title": "En pausa",
     "titleOnline": "Menú",
     "resume": "Reanudar",
+    "survivor": "Superviviente",
     "photo": "Modo foto",
     "players": "Jugadores",
+    "rules": "Reglas",
     "day": "Día {day}",
     "playing": { "one": "{count} jugador en esta partida", "other": "{count} jugadores en esta partida" },
     "quitTitle": "Salir a la pantalla de título",
@@ -636,6 +731,15 @@
     "quitTitleTitle": "¿Abandonar esta partida?",
     "quitTitleBody": "Perderás todo lo que hayas hecho desde la última vez que guardaste.",
     "quitTitleBodyOnline": "Sales de la partida. Si eres el anfitrión, terminará para todos."
+  },
+
+  "loadGame": {
+    "title": "Cargar partida",
+    "load": "Cargar",
+    "current": "Esta partida",
+    "confirmTitle": "¿Cargar esta partida guardada?",
+    "confirmBody": "Perderás el progreso desde la última vez que guardaste.",
+    "failed": "No se pudo cargar esa partida. El registro del Loader indica el motivo."
   },
 
   "photo": {
@@ -766,6 +870,7 @@
     "issues": { "one": "{count} requiere atención", "other": "{count} requieren atención" },
     "noIssues": "Todo funciona",
     "openHint": "Selecciónalo para abrir sus ajustes y detalles.",
+    "openDetailsHint": "Selecciónalo para abrir sus detalles.",
 
     "tab": {
       "all": "Todos",
@@ -1150,6 +1255,7 @@
     "checkUnfinished": "Tu juego no terminó la comprobación de mods de este servidor. Actualiza Modstoke a la versión del servidor y vuelve a unirte.",
     "checksMods": "Este servidor comprueba los mods antes de dejar entrar a los jugadores. Instala la versión actual de Modstoke y los mismos mods, y luego únete desde la lista de servidores de Modstoke: {mods}.",
     "installModstoke": "Este servidor comprueba los mods antes de dejar entrar a los jugadores. Instala Modstoke y únete desde la lista de servidores de Modstoke.",
+    "listNote": "requiere Modstoke de Nexus",
     "installModAdmission": "Este servidor comprueba los mods instalados antes de dejar entrar a los jugadores. Instala Modstoke, activa en él la admisión de mods y luego únete a este servidor desde la lista de servidores de Modstoke.",
     "turnOnModAdmission": "Este servidor comprueba tus mods instalados antes de dejarte entrar, y tu Modstoke no participa en esa comprobación. Activa la admisión de mods en Modstoke y vuelve a unirte.",
     "otherVersion": "Este servidor usa otra versión de Modstoke. Instala la versión del servidor para unirte.",
@@ -1172,5 +1278,69 @@
     "vanillaAllowed": "Este servidor también deja entrar a jugadores sin mods, así que los objetos de mods no se pueden compartir aquí.",
     "serverLacks": "Este servidor no usa tus mods, así que sus objetos no se pueden compartir aquí.",
     "unchecked": "Esta sesión no comprueba los mods, así que los objetos de mods no se pueden compartir aquí."
+  },
+  "standing": {
+    "virginia": {
+      "bond": "Vínculo con Virginia",
+      "mood": "Sentimientos de Virginia",
+      "acquaintance": "Conocida",
+      "familiar": "Familiar",
+      "trusted": "De confianza",
+      "close": "Cercana",
+      "afraid": "Asustada",
+      "wary": "Recelosa",
+      "neutral": "Neutral",
+      "friendly": "Amistosa",
+      "devoted": "Entregada"
+    }
+  },
+  "survivor": {
+    "title": "Superviviente",
+    "section": "Páginas",
+    "empty": "Aún no hay páginas."
+  },
+  "objectives": {
+    "rule": {
+      "section": "Guía",
+      "name": "Guía",
+      "about": "Cuánto te indican el camino el HUD y el reloj. Pistas nombra el siguiente paso; Marcadores añade su rumbo y su distancia. Desactivada deja los objetivos solo en el diario.",
+      "off": "Desactivada",
+      "leads": "Pistas",
+      "markers": "Marcadores"
+    },
+    "bannerTest": "Prueba de cartel"
+  },
+  "hints": {
+    "rule": {
+      "name": "Consejos",
+      "about": "El máximo de consejos que permite este mundo. Cada jugador puede elegir menos en sus opciones."
+    },
+    "level": {
+      "off": "Desactivados",
+      "essentials": "Esenciales",
+      "helpful": "Útiles",
+      "all": "Todos"
+    }
+  },
+  "hud": {
+    "section": "HUD",
+    "breakFree": "Mantén pulsado para liberarte",
+    "waitForSave": "Un momento: quien soltó esto todavía está guardando.",
+    "readKey": "{message}. Tecla: {key}",
+    "readButton": "{message}. Botón: {key}",
+    "profile": {
+      "name": "HUD",
+      "about": "Cuánto muestra la pantalla. Inmersivo deja solo los mensajes en pantalla y pasa el resto al reloj; Campo muestra lo que importa mientras importa; Completo lo muestra todo siempre.",
+      "immersive": "Inmersivo",
+      "field": "Campo",
+      "full": "Completo"
+    }
+  },
+  "heldReflection": {
+    "section": "Objetos en la mano",
+    "name": "Reflejos",
+    "about": "Lo que reflejan el metal y las superficies pulidas que llevas en las manos. Entorno muestra tanto cielo como te llega, más tenue bajo los árboles y oscuro en cuevas y refugios. Original mantiene en todas partes el único reflejo de bosque del juego. Con él, el metal oscuro de algunas armas de Modstoke Armory se ve casi negro.",
+    "surroundings": "Entorno",
+    "original": "Original"
   }
 }
