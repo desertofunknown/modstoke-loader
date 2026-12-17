@@ -61,7 +61,8 @@ namespace Modstoke.Preloader
                 if (!OperatingSystem.IsWindows() || RuntimeInformation.ProcessArchitecture != Architecture.X64)
                     throw new NotSupportedException("Early native type publication requires Windows x64.");
 
-                var directory = Path.GetDirectoryName(Path.GetFullPath(gameAssemblyPath));
+                // The host is found by its export, wherever it was loaded from: the game folder for an installed copy, or
+                // Modstoke's own folder when the runner started the game.
                 IntPtr query = IntPtr.Zero;
                 using (var process = Process.GetCurrentProcess())
                 {
@@ -69,9 +70,7 @@ namespace Modstoke.Preloader
                     {
                         using (module)
                         {
-                            if (!string.Equals(Path.GetDirectoryName(Path.GetFullPath(module.FileName)), directory,
-                                StringComparison.OrdinalIgnoreCase) ||
-                                !NativeLibrary.TryGetExport(module.BaseAddress, "OpenACAI_IsIl2CppBootstrapWindow", out var candidate))
+                            if (!NativeLibrary.TryGetExport(module.BaseAddress, "OpenACAI_IsIl2CppBootstrapWindow", out var candidate))
                                 continue;
                             if (query != IntPtr.Zero)
                                 throw new NotSupportedException("More than one native bootstrap host is loaded.");

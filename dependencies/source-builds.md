@@ -29,6 +29,22 @@ unrelated enclosing repository; the informational version uses the pinned source
 Native compiler versions and build timestamps can change hashes; this is not a claim
 of bit-for-bit reproducibility. Existing Dobby compiler warnings are not hidden.
 
+## Il2CppInterop
+
+The packaged Il2CppInterop Common, Runtime and HarmonySupport assemblies and
+`Il2CppInterop.Native.dll` come from
+[BepInEx/Il2CppInterop](https://github.com/BepInEx/Il2CppInterop)
+`61f44a5801c28add90c541b162bdf7c9951f0026` with the `patches/il2cppinterop`
+series applied in order (LGPL-3.0). The Generator stays the upstream 1.5.2 build.
+
+Clone the upstream repository into `Forks/Il2CppInterop` and run
+`tools/Build-Il2CppInterop.ps1` with a new absolute `-OutputDirectory`. It
+needs the .NET 11 SDK selected by this suite's `global.json` and the MSVC CMake
+wrapper. HarmonySupport compiles against the MonoMod assemblies in the
+dependency cache unless `-MonoModReferenceRoot` names others. The managed
+assemblies build without debug information and are deterministic for a given
+SDK; the native library's hash can change with the compiler version.
+
 Before promoting a candidate, review its source and public API compatibility,
 compile affected consumers, and verify the supported startup and hook lifecycle.
 Keep the previous cache available for rollback. Update the inventory and signing

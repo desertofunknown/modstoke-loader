@@ -380,7 +380,8 @@ namespace Modstoke.Loader
             if (_intent.Known) _pendingRecord = (_intent.Kind, CopyMarks());
             _inWorldAt = -1;
             RuntimeEntryPoint.LogSource?.LogInfo("Loading screen hidden after " + seconds.ToString("0.0", CultureInfo.InvariantCulture)
-                + " s (" + Track.Ending + ").");
+                + " s (" + Track.Ending + "). Since the game started, " + System.Runtime.JitInfo.GetCompiledMethodCount() + " methods were compiled in "
+                + System.Runtime.JitInfo.GetCompilationTime().TotalMilliseconds.ToString("0", CultureInfo.InvariantCulture) + " ms.");
             PerformanceCapture.Mark("loading-screen", new { state = "lowered", path = _intent.Kind, ending = Track.Ending, seconds, shown = Track.Shown });
         }
 

@@ -371,7 +371,7 @@ namespace Modstoke.Loader
 
         private static string GameRoot()
         {
-            try { return FullPath(Paths.GameRootPath); }
+            try { return FullPath(LoaderPaths.HomeDirectory); }
             catch { return null; }
         }
 

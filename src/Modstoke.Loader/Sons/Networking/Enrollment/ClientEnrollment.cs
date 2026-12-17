@@ -136,8 +136,10 @@ namespace Modstoke.Sons
         private static double Now => Stopwatch.GetTimestamp() / (double)Stopwatch.Frequency;
         /// <summary>Whether this start negotiates at all, for a plugin or for the content check.</summary>
         internal static bool Selected => _selected || _contentSelected;
-        // Every Loader that speaks this version can answer a content declaration, with or without mods of its own.
-        private static ulong LocalCapabilities => _localCapabilities | ContentAgreement.Capability;
+        // Every Loader that speaks this version can answer a content declaration, with or without mods of its own, and
+        // reads the sender the host names on a relayed SDK packet.
+        private static ulong LocalCapabilities => _localCapabilities | ContentAgreement.Capability
+            | global::Modstoke.Loader.Packets.RelaySenderCapability;
         private static ulong RequiredClientCapabilities => _requiredClientCapabilities
             | (_contentRequired ? ContentAgreement.Capability : 0);
 

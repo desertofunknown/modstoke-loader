@@ -22,6 +22,10 @@ public enum GameplayEventKind : ushort
     WeaponFired,
     /// <summary>An item left this machine's player's inventory for the ground; ItemId, Amount as the count, Position where it lies.</summary>
     ItemDropped,
+    /// <summary>This machine's player drank: from open water or a cooking pot (ItemId 0), or from a flask or another
+    /// container in the inventory (ItemId the container). Key is the game's drink recipe by its asset name, which tells
+    /// lake water, dirty and boiled water and each stew apart; Amount is the hydration the recipe gives.</summary>
+    Drank,
     /// <summary>First value for mod-defined kinds; tell them apart by <see cref="GameplayEvent.Key"/>.</summary>
     Custom = 1024
 }
@@ -42,13 +46,18 @@ public enum EventSide : byte
 /// <summary>One thing a player did, copied out of native code at once and delivered at the end of the frame.</summary>
 /// <remarks>
 /// Fields a kind doesn't use stay zero. Per kind: pickups, crafts, prints, consumes and lifts carry ItemId (pickups
-/// and lifts also Amount as the count); WeaponSwung carries Amount as the stamina cost, ItemId as the held item and Key as
+/// and lifts also Amount as the count); ItemConsumed carries Key as the food's state when it spoils (raw, cooked, dried,
+/// stale, rotten, burnt), or pickup when eaten straight from the world; WeaponSwung carries Amount as the stamina cost, ItemId as the held item and Key as
 /// what it paid for when not a plain swing or stab (tree, ground, dig, and saw or chainsaw for half a second of the
 /// chainsaw in a tree or not);
 /// TreeFelled carries NodeId as the tree's instance id; Moved carries Amount as metres over the last second and Key
 /// as the <see cref="MoveMode"/> name; Slept carries Amount as game hours asleep; NpcHurt and NpcKilled carry
-/// ActorTypeId, Amount as health removed, NodeId as the actor's instance id and Key as how (melee, ranged, explosion,
-/// trap, other); StrengthGained carries Amount and the new level in ItemId. Other native events carry what the game
+/// ActorTypeId, Amount as health removed, NodeId as the actor's instance id and Key as how (melee, ranged, nonlethal, explosion,
+/// trap, other); PlayerHurt carries Amount as the damage the game was asked to deal (before armour and blocking), Key
+/// as how (melee, ranged, explosion, demonic, fall, other: poison, fire and traps), ItemId 1 when the player blocked it
+/// and Position as where the attacker stood when the game gave one; each machine reports its own player's hits, and a
+/// server the hits it routes to joined players, whose block only their own machine knows (ItemId 0 there);
+/// StrengthGained carries Amount and the new level in ItemId. Other native events carry what the game
 /// passes: a number in ItemId or Amount, text in Key.
 /// </remarks>
 public readonly struct GameplayEvent

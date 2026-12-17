@@ -13,9 +13,9 @@ public static partial class PlayerModifiers
     // hook goes in the first time its channel is modified and costs one comparison per call while it isn't.
     private static HarmonyLib.Harmony _scalarHarmony;
     private static Action<string> _scalarWarning;
-    private static bool _swingHooked, _liftHooked;
+    private static bool _swingHooked, _liftHooked, _capHooked;
     [ThreadStatic] private static int _lifting;
-    private static float _swingFrom = float.NaN, _swingTo, _liftFrom = float.NaN, _liftTo;
+    private static float _swingFrom = float.NaN, _swingTo, _liftFrom = float.NaN, _liftTo, _capFrom = float.NaN, _capTo;
 
     /// <summary>Takes the Harmony instance the gameplay runtime gates on; null where Harmony isn't safe.</summary>
     internal static void InstallScalars(HarmonyLib.Harmony harmony, Action<string> warning)
@@ -43,6 +43,15 @@ public static partial class PlayerModifiers
             Patch(AccessTools.Method(typeof(Vitals), nameof(Vitals.GainStrength), new[] { typeof(float) }), nameof(BeforeStrength),
                 priority: HarmonyLib.Priority.First + 200);
         }
+        if (!_capHooked && IsActive(ModChannel.StaminaCap))
+        {
+            _capHooked = true;
+            // PlayerStats.UpdateVitality is compiled into PlayerStats.Update, so it can't be hooked itself. Every caller of
+            // SetVitality works its value out afresh (from hydration, fullness and rest, or the full ceiling) and SetVitality
+            // only clamps and stores it, so scaling each call never compounds.
+            Patch(AccessTools.Method(typeof(Vitals), nameof(Vitals.SetVitality), new[] { typeof(float) }), nameof(BeforeVitality));
+        }
+        EnsureMovementHooks();
     }
 
     private static void Patch(System.Reflection.MethodInfo target, string prefix, string finalizer = null, int priority = HarmonyLib.Priority.Normal)
@@ -90,10 +99,24 @@ public static partial class PlayerModifiers
         _liftTo = __0;
     }
 
+    // The local player's vitality only; the ceiling is set again every frame, so it follows the channel within a frame and
+    // is the game's own again once the last modifier goes.
+    private static void BeforeVitality(Vitals __instance, ref float __0)
+    {
+        if (!IsActive(ModChannel.StaminaCap) || !(__0 > 0) || __instance.Pointer != NativeSinks.LocalVitals) return;
+        var scale = Compose(ModChannel.StaminaCap, 1f);
+        if (!float.IsFinite(scale)) return;
+        _capFrom = __0;
+        __0 *= Math.Clamp(scale, 0f, 1f);
+        _capTo = __0;
+    }
+
     private static bool TryDescribeScalar(ModChannel channel, out string text)
     {
         text = channel switch
         {
+            ModChannel.StaminaCap => Scalar("scales the stamina ceiling the game sets each frame (Vitals.SetVitality)", _capHooked, _capFrom,
+                _capTo, "ceiling"),
             ModChannel.SwingStaminaCost => Scalar("scales each swing's stamina cost (PlayerStats.OnSwingWeapon)", _swingHooked, _swingFrom, _swingTo,
                 "swing"),
             ModChannel.LiftStrengthGain => Scalar("scales the strength a lift gives (Vitals.GainStrength inside GainStrengthFromLiftingItem)",

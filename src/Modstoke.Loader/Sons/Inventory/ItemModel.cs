@@ -72,6 +72,12 @@ namespace Modstoke.Sons
 
         private readonly ItemMatAction? _matAction;
 
+        /// <summary>
+        /// For <see cref="ItemMatAction.Use"/>: what a click on one on the mat does, given its item id. The line it
+        /// returns is shown to the player; null or empty shows nothing.
+        /// </summary>
+        public Func<int, string> Use { get; init; }
+
         /// <summary>Makes the item equippable with its own held model and a native item's hold animation.</summary>
         /// <remarks>Requires a spawnable definition, since the game drops held items in several of its paths.</remarks>
         public HeldModel Held { get; init; }
@@ -90,6 +96,8 @@ namespace Modstoke.Sons
         /// </summary>
         Combine,
         /// <summary>Equip it in the hand; items with a <see cref="ItemModel.Held"/> model only.</summary>
-        Equip
+        Equip,
+        /// <summary>Run the item's own <see cref="ItemModel.Use"/> with the inventory open.</summary>
+        Use
     }
 }

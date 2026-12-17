@@ -865,6 +865,11 @@ namespace Modstoke.Loader
                 return "Disabled package or assembly path";
             }
 
+            if (HostRun.Holds(!string.IsNullOrWhiteSpace(candidate.Id) ? candidate.Id : candidate.DisplayName))
+            {
+                return HostRun.HeldDetail;
+            }
+
             if (candidate.IsLibrary)
             {
                 return "RedLoader library assembly";

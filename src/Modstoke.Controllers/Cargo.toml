@@ -1,0 +1,21 @@
+[package]
+name = "modstoke-controllers"
+version = "0.1.0"
+edition = "2024"
+publish = false
+description = "Drives the controller in the player's hands for Modstoke Loader: DualSense reports and Xbox trigger motors."
+
+[lib]
+name = "modstoke_controllers"
+crate-type = ["cdylib", "rlib"]
+
+[dependencies]
+
+[build-dependencies]
+cc = "1.2"
+
+[profile.release]
+codegen-units = 1
+lto = "thin"
+opt-level = "s"
+strip = "symbols"

@@ -25,6 +25,9 @@ internal static class DefinitionAdmission
 {
     private const int MaxReports = 16, MaxText = 64;
     private static readonly Dictionary<string, NetRefusal> Received = new(StringComparer.Ordinal);
+    // The server's reports already logged this session; a server swapping them on every welcome logs each once, up to a bound.
+    private static readonly HashSet<NetRefusal> Logged = new();
+    private const int LoggedBound = 4 * MaxReports;
     private static readonly Dictionary<string, string> Versions = new(StringComparer.Ordinal);
 
     internal readonly record struct Report(string ModId, string Version, string Digest);
@@ -101,13 +104,17 @@ internal static class DefinitionAdmission
         {
             var refusal = new NetRefusal(Text(reader), Text(reader), Text(reader));
             Received[refusal.ModId] = refusal;
-            if (!before.ContainsKey(refusal.ModId))
+            if (!before.ContainsKey(refusal.ModId) && Logged.Count < LoggedBound && Logged.Add(refusal))
                 RuntimeEntryPoint.LogSource?.LogWarning("Gameplay: " + Describe(refusal) + " The server keeps this mod's state for you, "
                     + "but sends none of it until the versions match.");
         }
     }
 
-    internal static void Clear() => Received.Clear();
+    internal static void Clear()
+    {
+        Received.Clear();
+        Logged.Clear();
+    }
 
     internal static string Describe(NetRefusal refusal) => DisplayName(refusal.ModId) + " differs from the server's: it runs "
         + refusal.ServerVersion + " and this player " + (refusal.ClientVersion.Length > 0 ? refusal.ClientVersion : "an older build") + ".";

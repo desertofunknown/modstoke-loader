@@ -80,7 +80,7 @@ namespace Modstoke.Sons
         private const string MainName = "SaveData.json";
         private const string EntryFile = "entry.json";
         private const string SlotFolder = "slot";
-        private const string ModsFolder = "mods";
+        internal const string ModsFolder = "mods";
         private const string DamagedFolder = "damaged";
         private const string IncomingPrefix = ".incoming-";
         private const string ImportedFile = "game-backups.txt";
@@ -96,16 +96,23 @@ namespace Modstoke.Sons
         /// </summary>
         internal static string HistoryDirectory(string root, string slotDirectory)
         {
-            if (string.IsNullOrWhiteSpace(root) || string.IsNullOrWhiteSpace(slotDirectory))
-                return null;
-            var slot = Normalize(slotDirectory);
-            var kindPath = Path.GetDirectoryName(slot);
-            var profile = Path.GetFileName(Path.GetDirectoryName(kindPath ?? "") ?? "");
-            var kind = Array.Find(Kinds, name => string.Equals(name, Path.GetFileName(kindPath), StringComparison.OrdinalIgnoreCase));
-            var id = Path.GetFileName(slot);
-            if (kind == null || string.IsNullOrEmpty(profile) || !IsSlotName(id))
+            if (string.IsNullOrWhiteSpace(root) || !TrySlot(slotDirectory, out var profile, out var kind, out var id))
                 return null;
             return Path.Combine(root, profile, kind, id);
+        }
+
+        /// <summary>The profile, kind and id of a slot folder the game names Saves/profile/kind/id.</summary>
+        internal static bool TrySlot(string slotDirectory, out string profile, out string kind, out string id)
+        {
+            profile = kind = id = null;
+            if (string.IsNullOrWhiteSpace(slotDirectory))
+                return false;
+            var slot = Normalize(slotDirectory);
+            var kindPath = Path.GetDirectoryName(slot);
+            profile = Path.GetFileName(Path.GetDirectoryName(kindPath ?? "") ?? "");
+            kind = Array.Find(Kinds, name => string.Equals(name, Path.GetFileName(kindPath), StringComparison.OrdinalIgnoreCase));
+            id = Path.GetFileName(slot);
+            return kind != null && !string.IsNullOrEmpty(profile) && IsSlotName(id);
         }
 
         internal static string Normalize(string directory) => Path.TrimEndingDirectorySeparator(Path.GetFullPath(directory));
@@ -148,12 +155,11 @@ namespace Modstoke.Sons
 
                 // Every capture carries a mods folder, empty or not; a restore then knows to bring sidecars back in step.
                 var mods = Directory.CreateDirectory(Path.Combine(incoming, ModsFolder)).FullName;
-                var key = Path.GetFileName(Normalize(slotDirectory));
                 if (!string.IsNullOrEmpty(modsRoot) && Directory.Exists(modsRoot))
                 {
                     foreach (var mod in Directory.GetDirectories(modsRoot))
                     {
-                        var sidecars = Path.Combine(mod, "Slots", key);
+                        var sidecars = SaveSidecars.ReadFolder(mod, slotDirectory);
                         if (!Directory.Exists(sidecars))
                             continue;
                         var target = Directory.CreateDirectory(Path.Combine(mods, Path.GetFileName(mod))).FullName;
@@ -396,8 +402,9 @@ namespace Modstoke.Sons
         /// <summary>
         /// Puts an entry's files back in the slot folder, file by file through a temporary name in the same folder so
         /// each one is replaced whole; SaveData.zip goes last, so until it is in place the slot still loads as it was.
-        /// Files the entry doesn't have are removed, and the mods' sidecar files follow the entry when it has them.
-        /// Restored files are stamped now, so Steam Cloud takes them as the newest change.
+        /// Files the entry doesn't have are removed, and the mods' sidecar files follow the entry when it has them, recorded
+        /// as going with its world. Restored files are stamped now, so Steam Cloud takes them as the newest change. Doing
+        /// it again puts back the same files, so a restore cut short can be finished.
         /// </summary>
         internal static void Restore(SaveHistoryEntry entry, string slotDirectory, string modsRoot, DateTime nowUtc)
         {
@@ -425,16 +432,17 @@ namespace Modstoke.Sons
             var saved = Path.Combine(entry.Directory, ModsFolder);
             if (!Directory.Exists(saved) || string.IsNullOrEmpty(modsRoot))
                 return;
-            var key = Path.GetFileName(Normalize(slotDirectory));
             var mods = new HashSet<string>(Directory.GetDirectories(saved).Select(Path.GetFileName), StringComparer.OrdinalIgnoreCase);
             if (Directory.Exists(modsRoot))
                 foreach (var mod in Directory.GetDirectories(modsRoot))
-                    if (Directory.Exists(Path.Combine(mod, "Slots", key)))
+                    if (Directory.Exists(SaveSidecars.ReadFolder(mod, slotDirectory)))
                         mods.Add(Path.GetFileName(mod));
             foreach (var mod in mods)
             {
                 var copy = Path.Combine(saved, mod);
-                var live = Path.Combine(modsRoot, mod, "Slots", key);
+                var modDirectory = Path.Combine(modsRoot, mod);
+                // A slot the game doesn't name as one has no folder of its own; its files keep the older place.
+                var live = SaveSidecars.Prepare(modDirectory, slotDirectory) ?? SaveSidecars.Legacy(modDirectory, slotDirectory);
                 var wanted = Directory.Exists(copy) ? Directory.GetFiles(copy, "*.json").Select(Path.GetFileName).ToList() : new List<string>();
                 if (wanted.Count > 0)
                     Directory.CreateDirectory(live);
@@ -445,9 +453,12 @@ namespace Modstoke.Sons
                     File.Move(staged, Path.Combine(live, name), true);
                 }
                 if (Directory.Exists(live))
+                {
                     foreach (var file in Directory.GetFiles(live, "*.json"))
                         if (!wanted.Contains(Path.GetFileName(file), StringComparer.OrdinalIgnoreCase))
                             File.Delete(file);
+                    SaveSidecars.Record(live, entry.Hash);
+                }
             }
         }
 

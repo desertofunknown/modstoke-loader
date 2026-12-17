@@ -84,8 +84,9 @@ public static class CombatEvidence
         return __exception;
     }
 
-    // fromPlayer (15) and fromPlayerTrap (16) as ServerProcessImpact's callers set them; impactType is argument 5.
-    private static void BeforeImpact(VailActor __instance, ImpactType __5, bool __15, bool __16, bool __runOriginal, out Before __state)
+    // fromPlayer (15) and fromPlayerTrap (16) as ServerProcessImpact's callers set them; impactType is argument 5 and
+    // the projectile's kind 6.
+    private static void BeforeImpact(VailActor __instance, ImpactType __5, int __6, bool __15, bool __16, bool __runOriginal, out Before __state)
     {
         __state = null;
         if (!__runOriginal || !__15 && !__16 || __instance is null || __instance.WasCollected) return;
@@ -95,7 +96,7 @@ public static class CombatEvidence
             Via = __16 ? "trap" : __5 switch
             {
                 ImpactType.Melee => "melee",
-                ImpactType.Projectile => "ranged",
+                ImpactType.Projectile => __6 == (int)ImpactProjectileType.NonLethal ? "nonlethal" : "ranged",
                 ImpactType.Explosion => "explosion",
                 _ => "other"
             }

@@ -424,6 +424,12 @@ namespace Modstoke.Sons
             };
         }
 
+        /// <summary>Whether this host enrolled the client on that connection, and it offered all of these capabilities.</summary>
+        internal static bool Offers(BoltConnection connection, ulong capabilities)
+            => OnOwnerThread && connection != null && !connection.WasCollected && FindEntry(connection) is
+                { State: EnrollmentState.Enrolled } entry && entry.Peer.ServerSession != null
+                && (entry.OfferedCapabilities & capabilities) == capabilities;
+
         private static Enrollment FindEntry(BoltConnection connection)
         {
             foreach (var entry in Entries.Values)

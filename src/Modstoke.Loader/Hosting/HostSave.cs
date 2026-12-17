@@ -27,6 +27,8 @@ namespace Modstoke.Loader
         private const int StopLimitMs = 50000;
         private const int QuitLimitMs = 15000;
         private const int FlushLimitMs = 2000;
+        // How much longer a stop waits past its limit for a world save still being written.
+        private const int SaveGraceMs = 120000;
         private const string ArchiveName = "SaveData.zip";
         private const string RefusedDetail = "The save was refused so Modstoke world records are not lost. See the log.";
 
@@ -526,8 +528,27 @@ namespace Modstoke.Loader
 
         private static void Watch()
         {
-            while (Environment.TickCount64 < Interlocked.Read(ref _deadline))
+            var lastChance = Interlocked.Read(ref _deadline) + SaveGraceMs;
+            var waited = false;
+            while (true)
+            {
+                var now = Environment.TickCount64;
+                if (now < Interlocked.Read(ref _deadline))
+                {
+                    Thread.Sleep(250);
+                    continue;
+                }
+                // Ending the process in the middle of a save can leave the world's archive half written.
+                if (!Saving || now >= lastChance)
+                    break;
+                if (!waited)
+                {
+                    waited = true;
+                    try { RuntimeEntryPoint.LogSource?.LogWarning("The server is past its stop limit but still saving; waiting for the save."); }
+                    catch (Exception) { }
+                }
                 Thread.Sleep(250);
+            }
             try
             {
                 RuntimeEntryPoint.LogSource?.LogWarning("The server did not stop in time. Ending the process.");

@@ -89,6 +89,11 @@ namespace Modstoke.Sons
                 _nextPrune = now + 5;
                 foreach (var gone in Rows.Where(row => row.Value.Item == null || !row.Value.Item || !row.Value.Badge).Select(row => row.Key).ToArray())
                     Rows.Remove(gone);
+                // Answers no row shows any more are dropped once long out of date; browsing again asks afresh.
+                if (Servers.Count > 256)
+                    foreach (var old in Servers.Where(entry => entry.Value.Done && now > entry.Value.Expires + 600
+                        && !Rows.Values.Any(row => row.Key == entry.Key)).Select(entry => entry.Key).ToArray())
+                        Servers.Remove(old);
             }
         }
 

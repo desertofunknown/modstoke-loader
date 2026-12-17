@@ -14,13 +14,13 @@ namespace Modstoke.Sons
     /// <summary>
     /// The Modstoke details a dedicated server publishes as Steam server rules, so the server browser can show
     /// them before a join: the Loader version, the mod content fingerprint, the join negotiation label, whether
-    /// vanilla players are let in, and the listed mods with their versions.
+    /// vanilla players are let in, the world's ruleset, and the listed mods with their versions.
     /// </summary>
     internal sealed class ServerDetails
     {
         internal const string FormatKey = "ms_format";
         private const string LoaderKey = "ms_loader", ContentKey = "ms_content", VanillaKey = "ms_vanilla";
-        private const string NegotiationKey = "ms_negotiation";
+        private const string NegotiationKey = "ms_negotiation", RulesKey = "ms_rules";
         private const string ModCountKey = "ms_mods", ModChunkKey = "ms_mod", ChunkCountKey = "ms_modchunks";
         private const string Format = "1";
         // Rule values are kept short so they survive every Steam rules reply.
@@ -42,6 +42,8 @@ namespace Modstoke.Sons
         /// </summary>
         internal string Negotiation { get; private init; }
         internal bool AllowsVanilla { get; private init; }
+        /// <summary>The world rules' preset (Vanilla, Story, Standard, Hard, Hardcore or Custom), or "" from an older Loader.</summary>
+        internal string Rules { get; private init; } = "";
         internal IReadOnlyList<Mod> Mods { get; private init; } = Array.Empty<Mod>();
         /// <summary>How many mods the server has; more than <see cref="Mods"/> when the list did not fit.</summary>
         internal int ModCount { get; private init; }
@@ -55,12 +57,20 @@ namespace Modstoke.Sons
                 Content = ContentAgreement.Fingerprint,
                 Negotiation = ContentAgreement.NegotiationLabel,
                 AllowsVanilla = ContentAgreement.AllowsVanilla,
+                Rules = Preset(),
                 Mods = mods,
                 ModCount = mods.Count
             };
         }
 
         private static IReadOnlyList<Mod> _localMods;
+
+        // Read on each publish: the host may move the world to another preset in play.
+        private static string Preset()
+        {
+            try { return Gameplay.WorldRules.Preset.ToString(); }
+            catch (Exception) { return ""; }
+        }
 
         internal static IReadOnlyList<Mod> LocalMods()
         {
@@ -94,6 +104,7 @@ namespace Modstoke.Sons
             yield return new(ContentKey, Content);
             yield return new(NegotiationKey, Negotiation ?? "");
             yield return new(VanillaKey, AllowsVanilla ? "1" : "0");
+            if (Rules.Length > 0) yield return new(RulesKey, Rules);
             yield return new(ModCountKey, ModCount.ToString());
             var chunks = new List<string>();
             var chunk = new StringBuilder();
@@ -122,19 +133,22 @@ namespace Modstoke.Sons
             if (rules == null || !rules.TryGetValue(FormatKey, out var format) || format != Format) return null;
             var mods = new List<Mod>();
             var chunks = int.TryParse(Get(rules, ChunkCountKey), out var count) ? Math.Clamp(count, 0, MaxChunks) : 0;
+            // Any listed server writes these. Values are cut to the size this Loader publishes, so a server can't make
+            // thousands of mod records, and no tag in them restyles the browser's text.
             for (var i = 0; i < chunks; i++)
-                foreach (var entry in Get(rules, ModChunkKey + i).Split(';', StringSplitOptions.RemoveEmptyEntries))
+                foreach (var entry in Fit(Get(rules, ModChunkKey + i)).Split(';', StringSplitOptions.RemoveEmptyEntries))
                 {
                     var fields = entry.Split(',');
-                    if (fields.Length >= 2 && fields[0].Length > 0)
-                        mods.Add(new Mod(fields[0], fields[1], fields.Length > 2 ? Client(fields[2]) : "unknown"));
+                    if (fields.Length >= 2 && Plain(fields[0]).Length > 0)
+                        mods.Add(new Mod(Plain(fields[0]), Plain(fields[1]), fields.Length > 2 ? Client(fields[2]) : "unknown"));
                 }
             return new ServerDetails
             {
-                Loader = Get(rules, LoaderKey),
-                Content = Get(rules, ContentKey),
-                Negotiation = rules.TryGetValue(NegotiationKey, out var negotiation) ? negotiation ?? "" : null,
+                Loader = Plain(Get(rules, LoaderKey)),
+                Content = Plain(Get(rules, ContentKey)),
+                Negotiation = rules.TryGetValue(NegotiationKey, out var negotiation) ? Plain(negotiation) : null,
                 AllowsVanilla = Get(rules, VanillaKey) == "1",
+                Rules = Plain(Clean(Get(rules, RulesKey))),
                 Mods = mods,
                 ModCount = int.TryParse(Get(rules, ModCountKey), out var modCount) ? Math.Max(modCount, mods.Count) : mods.Count
             };
@@ -164,6 +178,9 @@ namespace Modstoke.Sons
             => new string((text ?? "").Where(c => c != ',' && c != ';' && !char.IsControl(c)).ToArray()).Trim();
 
         private static string Fit(string text) => text.Length <= MaxValueChars ? text : text.Substring(0, MaxValueChars);
+
+        private static string Plain(string text)
+            => new string(Fit(text ?? "").Where(c => c != '<' && c != '>' && !char.IsControl(c)).ToArray()).Trim();
     }
 
     /// <summary>Publishes this dedicated server's <see cref="ServerDetails"/> as Steam server rules, and the name it lists under.</summary>

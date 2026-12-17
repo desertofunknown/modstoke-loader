@@ -18,8 +18,8 @@ For Bolt packet policies, event payload reads, and stream, state, command and
 entity lifecycle observations, see [Bolt networking](BOLT_NETWORKING.md).
 The [event policy reference](BOLT_EVENT_POLICY.md) covers pre-routing event decisions.
 Gameplay mods build on the [Gameplay SDK](gameplay-sdk.md): player keys, the gameplay
-gate and clock, gameplay events, world records, definitions, world rules and
-replicated state.
+gate and clock, gameplay events, world records, definitions, world rules,
+replicated state, and the water, breathing and swimming around a player.
 
 ## Direction
 
@@ -114,6 +114,18 @@ method bodies are not restored and they throw `NotSupportedException`. A
 GameAssembly that does not match, as the dedicated server's does not, keeps
 Il2CppInterop's own resolver; the types are then not published and using one
 throws `InvalidOperationException`.
+
+## Offsets far from the origin
+
+World positions are single floats, so far from the map's centre they are
+rounded: to 0.06 mm past 512 m and 0.12 mm past 1 km. Two world positions a
+few centimetres apart then differ by up to a tenth of a millimetre from frame
+to frame, which turns a held item or a sight line by a few hundredths of a
+degree. `Modstoke.Sons.LocalOffsets` works through the transforms' local
+places instead: `Between` gives the offset from one transform to another in
+world axes, `Into` turns a world offset into a transform's own space, and
+`Move` shifts a transform by a world offset through its local position, so
+nothing is written back as a rounded world position.
 
 ## Client command replies
 
@@ -265,6 +277,11 @@ Reading:
 Two contexts join the existing ones. `InputContexts.GameControlsOn` is the world on
 foot, with the game's own controls live. `InputContexts.GameControlsOff` is the world
 while a seat or full-screen device holds the game's input in its Console state.
+`InputContexts.Inventory` is the player's roll bag open, with no menu or dialog over
+it. The game reads only its inventory map and item hotkeys then, so these keybinds are
+checked against those keys and against keybinds that still answer there (`InWorld`,
+`GameScene` and `GameControlsOn`). The Loader's page keys use it: Q and E, or the
+bumpers.
 
 For prompts, `InputBindings.CurrentDevice` follows the game's own keyboard or
 controller flag. `InputGlyphs.Name` names a key in the player's layout and language,
@@ -337,6 +354,19 @@ moving Jump onto the same key is still warned about. The list is in
 `KeybindSnapshot.SharedGameActions`. Calling again replaces it, and no names clears
 it.
 
+A keybind can have its controller button to itself for a while, when the other
+keybinds on that button have nothing to do then: a bumper another mod holds for
+inspecting a weapon, say, taken while the player swims and the game has put the
+weapon away.
+
+```csharp
+var handle = InputBindings.TakePadButton(id);   // dispose to hand the button back
+```
+
+Until the handle is disposed, keybinds bound to that button alone don't see it
+pressed; chords on it still do, and keys are untouched. It follows the keybind's
+current button.
+
 Holding both bumpers turns the game's rotate both ways, which cancels, so that chord
 is clean in the world. A chord clashes with a keybind on one of its buttons, but not
 with another chord that only shares a button. `GameControlsOff` keybinds clash with
@@ -397,8 +427,12 @@ the log file. `help` lists the commands there, and `confirm <command>`
 runs one that asks for confirmation. Each game or server process also publishes its
 console pipe in `Modstoke/UserData/console-endpoint.json` (`Schema`, `Pipe`,
 `ProcessId`, `StartedUtc`) so the Manager or a desktop console can attach; check
-that the process is still running before trusting a leftover file. The pipe uses
-the same length-prefixed JSON exchange as `ConsoleWire`.
+that the process is still running before trusting a leftover file. Only the
+Windows user who started the game can open the pipe. Other local users can still
+write in the game folder, though, so before sending anything a client asks Windows
+which process serves the pipe (`GetNamedPipeServerProcessId`) and goes on only if
+it is the `ProcessId` the pipe is named for; `ConsoleWire` and the Manager both do.
+The pipe uses the same length-prefixed JSON exchange as `ConsoleWire`.
 
 For test runs, a player's game also takes these from the desktop console only:
 
@@ -458,6 +492,17 @@ server's handling of each request as `Gameplay.Net.Intent.<mod>/<name>`, and
 each listener of `NpcAwareness.Changed` inside `Npc.Awareness.Changed` as
 `Npc.Awareness.Changed.<its class>`.
 
+## Patches that keep throwing
+
+A call into a patched game method whose patch throws gives the game a default value (zero, null or false) in place of
+the method's result; the game's own code for that call doesn't run. When a mod's patch on one method has failed 20
+times in a run, the Loader takes that mod's patches off that method only and logs which mod, which method and the last
+error; the mod's other patches and callbacks carry on. A dedicated server also sends a `patch-removed` event. The
+interop logs each method's first five failed calls, then the tenth, hundredth and so on.
+
+The patch is found from the error's stack: the patch method itself, or else the outermost frame from an assembly with
+a patch on that method. A transpiler's code runs inside the patched method and can't be told apart, so it stays.
+
 ## Log writes off the game thread
 
 A log call never waits on a file or a console. `ManualLogSource.Log*` still formats its line on the calling thread
@@ -468,8 +513,14 @@ queued, so a slow disk, the file's timed flush, a pipe reader holding the histor
 selection stalls only that thread. `ConsoleHub.Append` is queued the same way; a `Read` straight after an append may not
 show it yet.
 
-- Nothing is dropped. A caller waits only when 65,536 lines are still queued. A fatal line is in the file before its call
-  returns (the caller waits up to half a second).
+- Nothing is dropped from the queue. A caller waits only when 65,536 lines are still queued. A fatal line is in the file
+  before its call returns (the caller waits up to half a second).
+- The file keeps itself in bounds; the console and its history still get every line.
+  - **Repeats:** a warning or error repeated word for word is written ten times, then at 100, 1000 and so on with its
+    count. Unity's own diagnostics stop after three.
+  - **Size:** past `[Logging.Disk] MaxFileSizeMB` (64 by default, 0 for no cap) the file's content moves to
+    `LogOutput.earlier.log`, replacing the one before, and the log starts again with a line saying so. The next fresh
+    start moves that file to `LogOutput.previous.earlier.log`, beside `LogOutput.previous.log`.
 - Queued lines are written before the file closes: on quit (the last step of `OnApplicationQuit`), at process exit, on
   an unhandled exception (before the crash report reads the history) and before the Loader ends the process itself.
 - `ILogListener`s that mods add still receive every event on the calling thread, as BepInEx promises; one that writes
@@ -598,16 +649,100 @@ native calls for each event with a sound playing.
   position, `Audibility`) for each playing instance above `floor`, 0.01 by
   default. Silent, virtual and stopping instances are left out. `Listener()` is
   where the player hears from: the camera, which carries the game's listener.
+- `TryPlay(path, position)` plays one of the game's events once at a place in
+  the world, on this machine only; false (with one warning in the log) when the
+  event can't be played. `TryPlay(path, position, volume)` plays it at a level
+  from 0 to 1 of its own: the game's one-shot takes a volume and never sets it,
+  so this one starts the event's instance itself.
 - `Available` is false when the game's FMOD can't be read; `Problem` says why.
+- `SetOutput(mono, balance)` sets the game's output mix through its master
+  channel group, which mixes in 7.1.4 (12 channels) whatever the speakers are
+  and is folded to them afterwards. Mono gives each left and right pair their
+  average; the balance (-1 left to 1 right) folds the centre into the front
+  pair and turns one side down, and the LFE drops to the two sides' mean. The
+  layout's width is read off the group's meter, as the game sets no matrix
+  there; FMOD's own is put back when both are off, and the mix is checked once
+  a second in case FMOD starts over. `OutputAvailable` says whether it can be
+  reached.
+- `Travel` lets distant sounds reach the player as late as sound in air would
+  (343 m/s): a shot 170 m away is heard half a second after its flash, thunder
+  seconds after the lightning. Every placed one-shot the game plays on this
+  machine goes through `FMOD_StudioSystem.PlayOneShot`, after the copy for
+  other players has been sent; a postfix there starts each 3D event more than
+  30 m from the listener (and within its reach) paused, and lets it go once
+  distance / 343 s of game time has passed, at most 15 s. The game keeps its
+  handle, so it can still stop or read the sound; a paused or slowed world
+  holds its sounds with it. Other players hear each sound by their own
+  distance. Off until a mod turns it on; `TravelAvailable` is false when the
+  hook failed. `Listen` leaves paused instances out, so captions arrive with
+  the sound. Distant footsteps are held too (about 0.13 s at 45 m), as they
+  would be.
+
+The game's gun reports already change with distance: each fire event has an
+FMOD distance parameter (`Pistol Distance` 0-180 m, `RifleDistance` and
+`Revolver Distance` 0-150 m, the shotgun's `Distance` 0-120 m) that blends its
+close, mid and far layers. What they lacked was the travel time.
 
 The console's `sounds` lists the banks. `sounds events [text]` writes every
 path to `UserData\Diagnostics`, and `sounds heard [seconds]` records each new
 sound heard, with its distance and bearing, to `game-sounds-heard.txt` there.
+`sounds about <text>` prints the matching events' reach, length, parameters
+(name, kind, range) and user properties. `sounds output [mono|stereo
+[balance]]` sets the mix and prints the speaker mode, the matrix and each
+channel's level from the master's meter; `sounds output record [seconds]`
+writes each channel's level 20 times a second to `game-sounds-levels.txt`,
+with a mark line where `sounds travel test` plays. `sounds travel [on | off |
+trace on|off | test <text> [metres]]` shows the counts (seen, held, let go,
+waiting, the longest), switches it until a setting sets it again, logs each
+hold and release, or plays the first matching placed one-shot straight ahead.
+Measured with the recorder: a rifle report 100 m ahead reached the speakers
+0.13 s after the call with travel off and 0.37 s with it on, for a 0.29 s
+hold sampled every 0.05 s.
 
-Modstoke Accessibility builds its sound captions and direction marks on it. Its
+Modstoke Combat turns `Travel` on with its Sound travel option (Combat
+feedback, on by default).
+
+Modstoke Accessibility builds its sound captions and direction marks on it,
+and its Mono audio and Balance settings on `SetOutput`. Its
 `SoundRules` table maps parts of a path to a caption, a tone and how long the
 caption holds; the first match wins. It listens 10 times a second, at about
 0.3 ms a listen beside a cannibal village in testing.
+
+## Controller haptics
+
+`Haptics` (namespace `Modstoke.Sons`) owns the pad's two motors. It takes over the game's
+`InputSystem.Rumble`, both the named profiles and the flat levels, so every rumble the game asks
+for (gunfire, hits, death, camera shakes) and every one a mod plays goes through one mixer instead
+of the game's one-at-a-time worker, which cut each rumble off with the next.
+
+- `Play(pulse, scale, delay, name)` plays a `HapticPulse(Low, High, Seconds, Hold)`: Low is the
+  heavy motor, felt as weight, High the light quick one, felt as a crack. Each holds its level for
+  `Hold` seconds and eases out to nothing by `Seconds`.
+- `PlayGame(profile, stretch, low, high, delay)` plays one of the game's profiles by name, its time
+  stretched and each motor scaled; false when there is none. `TryDescribe` gives a profile's length
+  and each motor's peak. The game has seven: `Test`, `FireGun` (0.3 s), `FireShotgun` (0.5 s),
+  `PlayerHitSmall`, `PlayerHitMed`, `PlayerHitLarge` and `PlayerDeath`.
+- `GameRumbleRequested` is raised with a `GameRumble` (`Id`, `Kind`, `Handled`) before each rumble
+  the game asks for plays. `Kind` is `Fire` for the held gun's fire rumble. A handler that plays its
+  own sets `Handled` and the game's is dropped.
+- The mixer takes each motor's highest pulse every frame and sets the motors only on a change.
+  `Strength` (0 to 1) scales everything, the game's rumbles included; Modstoke Accessibility sets it
+  from its Controller vibration slider. The game's own Rumble setting off stops everything, and so
+  does a game in the background or input from the keyboard and mouse. `Felt` says whether a pulse
+  would be felt now; `Stop()` ends them all.
+- If the mixer fails it stops the motors, logs once and hands rumble back to the game.
+
+Modstoke Combat gives each gun class its own fire: a light crack and the slide's knock for a
+pistol, one heavy buck from a revolver, a deep shove from the shotgun, a strong push from a rifle,
+a snap from the crossbow and a twang from a bow, scaled by the kick the attachments leave. Each
+round or magazine seated ticks, a trigger that fires nothing clicks (`WeaponHandling.DryFired`),
+a pump or bolt slides and knocks in the hand that works it (`WeaponHandling.ActionWorked`), and a
+held breath is felt as a heartbeat that quickens as the breath runs out.
+
+The `input.rumble` console command reads it: `status`, `profiles`, `curve <profile>` (sampled),
+`trace on|off` (each rumble and each motor level in the log), `play <profile> [stretch]`,
+`pulse <low> <high> <seconds> [hold]` and `stop`. `pad on` is a test switch that reads the input as
+a pad's and keeps mixing with the game in the background, where Unity holds a pad's motors still.
 
 ## Movement grants
 
@@ -757,6 +892,17 @@ writes the list, so treat it as what other players are shown, not proof.
   as evidence only. A packet the host relays costs the sending client one more
   for each client it goes to. A relay the remaining allowance can't cover goes
   to no one and counts as one drop, so every recipient sees the same relays.
+- A relayed packet reaches the other clients from the host's connection, so on
+  its own it reads like one the host sent. While a `NetEvent`'s `Read` runs on a
+  client, `Packets.RelayedFrom` holds the Steam ID of the player whose packet
+  the host relayed, and 0 for one the host sent itself. A Modstoke host names
+  the sender only to Modstoke clients it admitted (enrollment capability bit
+  17); RedLoader clients and older Loaders get the packet unchanged, and any
+  other host relays without saying, so there 0 proves nothing. On the host it
+  is always 0: `fromConnection` is the sender.
+- `PacketPayloads.Read` throws `EndOfStreamException` when the packet holds
+  fewer bytes past its position than asked for, instead of filling the rest
+  from whatever an earlier packet left in the buffer.
 - An SDK packet must fit one datagram: the socket's datagram size less the
   transport's own header. Sending a larger one throws an `ArgumentException`
   naming both sizes, and nothing is sent, instead of failing inside the native
@@ -1199,6 +1345,7 @@ find an implementation. The main entry points include:
 | Save registration | [SaveRegistry.cs](../src/Modstoke.Loader/Sons/Saves/SaveRegistry.cs) |
 | Save history | [SaveHistory.cs](../src/Modstoke.Loader/Sons/Saves/SaveHistory.cs) |
 | Map layers | [MapLayers.cs](../src/Modstoke.Loader/Sons/World/MapLayers.cs) |
+| Local offsets | [LocalOffsets.cs](../src/Modstoke.Loader/Sons/Runtime/LocalOffsets.cs) |
 
 `Modstoke.Loader.Modding` exposes loader state:
 
@@ -1644,6 +1791,10 @@ if (Modding.TryGetService("openacai.sons.state", out State state)
 
 var env = GameRuntime.Environment;
 var gameSaveRoot = env.SaveDataDirectory;
+// Settings files go in ModstokeConfigDirectory (BepInEx's config folder), data in ModstokeUserDataDirectory. Both
+// are in the Modstoke home, which is the game folder only for an installed copy: never build them from
+// GameRootDirectory.
+var settingsPath = Path.Combine(env.ModstokeConfigDirectory, "example.mod.json");
 var itemCatalog = ItemCatalog.Catalog;
 if (ItemCatalog.TryFindItem(618, out var printedArrow))
 {
@@ -1838,7 +1989,17 @@ native save entry point returns no result.
 
 Sidecar writes flush a temporary file before replacing the previous file. This
 protects an individual sidecar from a partial overwrite, but does not make the
-native save and Modstoke records one transaction. The existing registry also does
+native save and Modstoke records one transaction.
+
+For a slot the game names `Saves/<profile>/<kind>/<slot>`, a mod's sidecars go
+under `Slots/<profile>/<kind>/<slot>/` in its save-data folder, with `world.sha256`:
+the hash of the slot's SaveData.zip when they were last written. Earlier Loaders
+used `Slots/<slot>/`, which slots of two kinds or profiles could share; that folder
+is read until the slot's own one exists, and the first save copies its files over.
+When a load finds another copy of the world than the one a mod's sidecars were
+written with (Steam Cloud or one of the game's backups put it back), it reads the
+sidecars Save History kept with that copy. If Save History kept none, it reads
+the mod's own sidecars as they are and logs a warning. The existing registry also does
 not establish durable world identity; new ownership systems need an explicit
 world binding before using it for permissions or resources.
 
@@ -1869,6 +2030,15 @@ input stays unavailable. Inspection of the shared main envelope is bounded at
 64 MiB. Unknown inner record formats are retained unchanged; a world save is
 refused if existing records cannot be retained safely. `LastProblem` explains
 the unavailable state without exposing record contents.
+
+Records the load didn't hand over (a file another program held during the check,
+an entry the game skipped or one that wouldn't parse) are read again straight
+from the save the world loaded from: right after the load, then before each
+save. Records that decode come back, with a new live context for mods waiting on
+`TryGetCurrent`; bytes that don't are kept and saved back unchanged; a save
+proven to hold none starts empty. Two inputs for the entry stay unavailable.
+The player is told on screen when saving is paused at load, when a world or
+player save is refused, and when saving works again.
 
 This does not migrate or replace the older sidecar registry or the legacy
 `Mod` serializer. Back up and restore the complete native world save, including
@@ -2106,9 +2276,12 @@ Each read considers at most 256 active actors, with eight reads per Unity frame.
 Incomplete or unavailable reads produce no count and cannot authorize deferral.
 Requests close when the callback returns and cannot be used from another thread.
 
-No subscriber leaves selection unchanged. Observation or handler failures also
-leave the native result unchanged. Keep handlers bounded and avoid invoking game
-actions from them. This is an advisory crowding control, not a guaranteed global
+The hooks go on with the first `Considering` handler: every thought an NPC
+weighs passes through them, so they stay off while nothing listens. Add the
+handler on the game thread. No subscriber leaves selection unchanged.
+Observation or handler failures also leave the native result unchanged. Keep
+handlers bounded and avoid invoking game actions from them. This is an advisory
+crowding control, not a guaranteed global
 NPC limit: unsupported thoughts and reads beyond the budget continue normally.
 It adds no shared enemy knowledge, health modifiers, movement overrides or new
 stimuli. Death, stun, scripting and ordinary interruption continue through the
@@ -2162,10 +2335,12 @@ var hold = NpcThoughtPolicy.Hold("EnterCombat", NpcScope.Family(familyId), secon
   defers it and runs the named group for that NPC on the next frame, under that group's own conditions.
 - A policy cannot make the game accept a thought it refused, and thoughts started through `NpcActions` are not shown to
   policies, so a mod can start what it holds back.
-- Cost: with no subscription the hook is one test per thought the game tries (26 to 34 ns measured, about 0.005 ms a
-  frame near a village). With subscriptions it is one lookup by the group's address (115 ns with the bench's own
-  timer running, 0.02 ms a frame with 16 holds and a family in combat); handlers run only for their groups and scope.
-  `ai.policy bench [seconds]` measures it in place, and performance captures show the handlers as `Npc.Policy`.
+- Cost: the hooks go on with the first subscription. Around a village the game tries some 25,000 thoughts a second
+  while its NPCs decide, and each passes through two hooked methods; the hooks on them cost about 0.08 ms a frame there
+  (measured with and without them, nothing allocated), and nothing away from NPCs. Our own part is one lookup by the
+  group's address (115 ns with the bench's own timer running); handlers run only for their groups and scope.
+  `ai.policy bench [seconds]` measures our part in place, performance captures count the calls under `hookCalls` and
+  show the handlers as `Npc.Policy`.
 - Keep handlers short and start nothing native inside them. A failing handler is reported once and the thought stays
   as the game chose it.
 
@@ -2190,6 +2365,7 @@ reason.
 | `Throw(npcId, player, reach, aim, load)` | Throws what it carries, or the load given, at the nearest enemy it sees within reach | `ThrowSpear`, `ThrowRock` |
 | `ThrowAt(npcId, targetNpcId, reach, aim, load)` | Throws at that NPC, a mutant attacking its family say, run with the target's own stimulus through the call the game's choice ends in. The thrower must be in a fight (`Refused` otherwise): a calm one drops the throw at once, even with its Anger raised. A target whose own stimulus is off, as a tied captive's is, answers `NoTarget`: the game lets go of such a target before the spear leaves the hand | `ThrowSpear`, `ThrowRock` |
 | `TakeCover(npcId, player, metres)` | Goes to ground out of a player's sight and crouches there for the game's own hold. It is the women's own cover run (run to a place behind the target away from the enemy, hold, crouch), copied once a session with its move aligned away from the nearest player, since the game's own looks for an enemy within 40 m only; men borrow the copy, which their rig plays (it sets only `Crouch`), and muddies hide with their own, which peeks round. The place is the nearest within `metres` (12 by default), behind a tree or anywhere round the NPC (a hut, a rock, a fold of the ground), where the NPC can stand and the lines from the player's eyes to a body there (knee, chest and head) are cut, among up to sixteen checked in at most a millisecond, and not one another NPC went to in the last 12 s; one of the next two places that hides the chest a shoulder's width either side too is taken before it. `NoTarget` with no such place (common in the open middle of a village), saying how the places checked failed; `NoBehaviour` for a rig with no crouch or a run with no thoughts. The game may break the run off for something it rates higher (a hit, a startle): `InCover(npcId)` says whether it is still on it. The copy is made while the world comes up, from the women's rig in the game's actor pools (failing that, in a frame of its own as soon as a rig that lists the women's run has been read), never in the call that asks for cover: until then a man answers `NoBehaviour`. Places are gathered once there too, so the first search of a session does not pay for them cold. The search for a place is timed as `Npc.Actions.Hide`, the places gathered (the trees near it and the rings round it) as `Npc.Actions.Hide.Places`. `Done` means the run is queued: it starts in the next frame (`Npc.Actions.Cover.Run`), so the search and the game's own move and path are never paid in one, and an NPC that dies or goes before then never starts it (`InCover` stays false). The game ends the run 1 to 1.2 m past the mark it aims at, which stands that far short of the place. `CoverNote` says what it was made from and what was changed, or why the game's data would not allow a copy, which is then not tried again that session | `RunBehindFriend` (copied), `HideBehindTree` for muddies |
+| `Surround(npcId, player, bearing, out hidden, metres, spread)` | Goes round a player to a flank point: a place at `bearing` degrees from him (the angle of the flat line from him to it, z over x; `TryReadFacing(player, out bearing)` reads which way his body faces in the same terms), `metres` out (6 unless given) and within `spread` degrees of it (35), behind cover from his eyes where there is any. It is the game's own surround, `CombatSurroundTarget` ("Surround my target", a move in the combat state) aimed at the game's `SurroundTargetStimuli` placed there for 15 s, run lifted from its Ignored priority as a forced `Run` is: circling the player close in, an attack in reach or a hit still break it off, and a man already swinging in reach keeps swinging. The places tried are 0.7 m behind each standing tree on the arc, away from him, and points along it at the distance and two metres in and out, nearest the bearing first: the first where the lines from his eyes to a body there are all cut and the NPC can stand is taken, among up to fourteen checked in at most a millisecond, or else the first it can stand on; `hidden` says which. `NoTarget` when none of the places checked can be stood on; `NoBehaviour` for rigs without it (only the regular men's lists it). The move starts in the next frame | `CombatSurroundTarget` |
 | `AddLight(scope, on, metres)` | Gives off light the AI sees, as a player's torch does (15 m by default), or stops. The game's torch in an NPC's hand gives the AI nothing to see, so the Puffies' run from light never answers one; this adds the game's own light stimulus to the NPC, taken back when it leaves the world or dies | none (a `LightStimuli` on the actor) |
 | `PlacePrayer(family, place, minutes, ringMetres)` / `Pray(scope)` | Puts a prayer spot for a family at a place, a copy of a game prayer spot found once a world (bare, with no model, when that one sits on a carved effigy, the only kind found so far), and sends members to pray at it. A family has one placed spot: placing another moves it. With `ringMetres` the praying stand on six places that far round the spot, facing it, as a family stands round a body. A prayer there lasts as long as the spot, and one at prayer does not fall when killed until it ends: `RemovePrayer(family)` takes the spot away, which ends every prayer at it | `WorldPray` |
 | `Mourn(npcId, bodyNpcId)` | Mourns a dead member of its family where the body lies: a woman kneels and wails over him (28.5 s), a man crouches to look at him (9 s). Only the rig and the body are needed, not the game's own wish to mourn. Heavies, the fat and the muddy women have no mourning (`NoBehaviour`); heavies' and the faceless' bodies, and a burning one, carry nothing the game mourns at (`NoTarget`) | `MournLovedOne` (women), `WorldMournBody`, `CombatMournBody` in a fight |
@@ -2201,7 +2377,7 @@ reason.
 | `Approach(scope, reach)` | Walks toward its enemy and stops well short, as a wary one does | `CombatGetCloser`, `StepForwardCurious`, past their conditions |
 | `Watch(scope, reach)` | Stands where it is and watches its enemy | `CombatWatchEnemy`, `CombatIdleFaceEnemy`, past their mood conditions |
 | `Hear(npcId, place, metres)` | Hears a sound from a place, such as a tree coming down: the game's own medium noise is made up to 8 m from the NPC toward the place (half way for a nearer one), and the game's `HeardNoise` answers it with a turn and a few steps toward the noise. `metres` is earshot in the open; half of it carries through the ground or a built wall between them, and past it the answer is `OutOfReach`. The game's hearing carries about 20 m, so others near the NPC may answer the same noise | `HeardNoise` |
-| `Run(scope, group, force, reach)` | Runs any group by name; `force` skips its conditions, `reach` looks for its target within plain metres | the named group |
+| `Run(scope, group, force, reach)` | Runs any group by name; `force` skips its conditions, `reach` looks for its target within plain metres. A group with the Ignored priority (the regular men's surround and their order to surround, a burning man's rush) is dropped by the game the moment it starts, so forced it runs as a copy at the priority of the rig's own flank (`CombatFlankPlayer`), `NoBehaviour` for a rig without one; `ai.inspect` shows the copy as `<group> (at Low)` | the named group |
 | `Run(scope, group, thought, force)` | The same with one of the group's thoughts named by its own message; the others are not tried | the named group |
 | `AtFire(scope, group, thought)` | Runs a group aimed at the camp fire of the NPC's own village, through the call the game's own choice ends in, whatever fire is nearer and whatever the group's conditions say: `WorldSitByFire` sits by it, `DanceInVillage` with `Dance by Fire` dances by it (the game's own dance waits for night and a fire within 5 m). The fire need not be lit. Heavies and muddies have no sit (`NoBehaviour`) | the named group |
 | `HoldSeat(npcId, place)` | Holds the seat of the NPC's village fire nearest a place (within a metre) for him, the way the game holds the seat its own sit picks, so his next sit by that fire (`AtFire`) goes there and not to a free seat of the game's choosing; a seat he held before is let go. It lasts until that sit ends. `Refused` while someone else holds the seat, `NoTarget` when the fire has no seat that near (`NpcVillages.CopyFireSeats` gives where they lie) | none (the game's own hold on the seat) |
@@ -2247,7 +2423,7 @@ reason.
   to reach 24 m, and no aim carries one much past 25 m. It takes a projectile out of the air once the weapon's lifetime
   is spent (6 s for a spear), which never cuts a throw short. `ai.throws npc <id>` shows those numbers.
 - **Spears.** Only actors the game saved with a spear (Eddy, a few others) can throw one. The game hands each one to
-  three when it wakes them and never lets them pick one up; `Rearm` refills the pack, `CountSpears` reads it, and `HasThrow` says whether an NPC has anything to throw now (a spear, or its rig's rock throw).
+  three when it wakes them and never lets them pick one up; `Rearm` refills the pack, `CountSpears` reads it, and `HasThrow` says whether an NPC has anything to throw now (a spear, or its rig's rock throw). `HasGroup(npcId, group)` says whether its rig lists a group at all, so a mod can pick a move that type has before asking for it: the heavy cannibal has no flank, for one. `IsLeader(npcId)` says whether the game counts it as its family's leader, by the leadership its traits give it (what the game's own leader conditions read) or by its type (the gold mask and Frank).
 - `SendParty` lets the game choose where the party starts and spawns it as a new family: it is the island's answer,
   not a named family's. Creative and peaceful worlds spawn no enemies, so no party.
 - `TryReadReach(npcId, player, out reach)` says whether the player stands on ground the NPC's navigation covers
@@ -2291,10 +2467,11 @@ Console, on the authority:
 | Command | What it does |
 |---|---|
 | `ai.inspect [n]` | Now also the policy's subscriptions and counts, the last actions with their answers, the gatherings open with each member's part and the last ones that ended, and per NPC its position, family, Fear, Anger and Energy, whether it can walk to the player, its water depth, spears and the last action asked of it |
-| `ai.act <flee\|withdraw\|stepback\|home\|frighten\|enrage\|calm\|stash\|unstash\|approach\|watch\|rearm\|torch\|notorch\|light\|nolight\|search\|throw\|throwat\|cover\|sight\|run\|borrow\|bash\|climb\|prayspot\|pray\|mourn\|ignite\|fire\|ring\|party> [nearest\|<npc id>\|family <id>] ...` | Asks an action and prints the answer, such as `flee npc 1758 -> Done: FleeArea (reach 80)` or `throw npc 1760 -> NotArmed: its spears are spent`; `throwat` takes the target's id and a reach, and both end with `load <name> <damage> <speed> [drag]` to throw with those numbers, `cover` sends it to the nearest place within metres (12 unless given) where your eyes do not reach it and prints what the cover run was copied from, `sight` says how much of it your eyes reach, `light` metres, `prayspot` a place (or yours) and minutes, `mourn` the dead NPC's id; `ignite` sets the body of the NPC named burning; `fire` takes a group and a thought for `AtFire`, `ring` takes `FightClub` or `FightClubJoin`, with `open` before it to end the ring's rest first |
+| `ai.act <flee\|withdraw\|stepback\|home\|frighten\|enrage\|calm\|stash\|unstash\|approach\|watch\|rearm\|torch\|notorch\|light\|nolight\|search\|throw\|throwat\|cover\|sight\|surround\|run\|borrow\|bash\|climb\|prayspot\|pray\|mourn\|ignite\|fire\|ring\|party> [nearest\|<npc id>\|family <id>] ...` | Asks an action and prints the answer, such as `flee npc 1758 -> Done: FleeArea (reach 80)` or `throw npc 1760 -> NotArmed: its spears are spent`; `throwat` takes the target's id and a reach, and both end with `load <name> <damage> <speed> [drag]` to throw with those numbers, `cover` sends it to the nearest place within metres (12 unless given) where your eyes do not reach it and prints what the cover run was copied from, `sight` says how much of it your eyes reach, `surround` sends it round you to a flank point at a bearing and metres (behind you and 6 m unless given) and says whether your eyes reach the place, `light` metres, `prayspot` a place (or yours) and minutes, `mourn` the dead NPC's id; `ignite` sets the body of the NPC named burning; `fire` takes a group and a thought for `AtFire`, `ring` takes `FightClub` or `FightClubJoin`, with `open` before it to end the ring's rest first |
 | `ai.fights [n]`, `ai.fires [n]`, `ai.bodies [n]` | The last hits between NPCs, the last things that caught fire and whose fire it was, the last bodies carried, dropped, burned or gone |
 | `ai.throws [n \| npc <id>]` | The last throws actions started, with what they carried, how far, how deep the thrower stood, what they hit and where each came down; `npc` shows what that NPC's throw fires, how it aims, how long it flies and the flight's air and gravity |
 | `ai.policy [hold <group> [seconds] [scope] \| watch <group> \| release \| bench [seconds]]` | The policy's state; `hold` defers a group, `watch` only counts it, `bench` times the hook |
+| `ai.spawn <type>[,<type>...] [count] [metres]` | For tests: spawns that many actors of the game's types (Danny, Eddy, HeavyMale and so on, taken in turn, so `GoldMask,Danny,Eddy 6` is a family of six with a leader; with none named it lists the cannibal types) in a ring that far round this machine's player, as a family of their own, which has no home to go to |
 | `ai.truce [hold\|release <family> [steam id] \| exempt\|include <npc id> \| clear]` | The pairs held, the hook's state and its counts; `hold` and `release` act on this machine's player, or on the player named (a dedicated server has none of its own), for tests |
 | `ai.villages [family \| zone <id> \| hide\|show\|native <zone> <index> [owner] \| grow <zone> <index> <day> [pop chance life cooldown] \| population <zone> <max\|native>]` | The villages with their zone key, scene name and people; with a family or zone, its camp fire (lit or out, seats taken, and each seat with who holds it) and fight ring (open, resting, who waits or fights, places held), and each piece with its shown flag, hold and growth fields; the rest hold pieces for tests |
 | `ai.structures [n \| log \| quiet]` | The last structures built or destroyed and by whom; `log` writes each change (and each planting, filling and stocking end) to the log |
@@ -2305,7 +2482,7 @@ Console, on the authority:
 | `ai.barrier [nearest\|<npc id>]` | What stands between that NPC and you, and what its rig can do about it |
 | `ai.build ground [here\|x y z] [clear] [away]` | What `TryPlace` finds at a place, clear ground or the reason it refuses (clear 0 and away 6 unless given) |
 | `ai.build import <name> [here\|x y z] [yaw] \| export <name> [radius] \| gate <ref\|last> [end] \| refresh [radius] [load] \| clear [radius]` | Structure fixtures: `import` loads `UserData/Structures/<name>.json`, written in the game's own construction save format (the `Constructions` object: `Version` and 54 lists by TypeID), around a place on the ground and turned to a heading, through the game's own save loader, so walls, palisades and their supports come out as ordinary player pieces with their climb places and path cuts; `export` writes every structure within the radius of you the same way; a saved upright post's position is its middle, so a post stands on the ground saved half its length less a sink above it; `gate` sets a gate into a palisade of five posts through `NpcBuild.Gate`, made from the side you stand on and hung from its first post (`end`: its last); `refresh` sets the climb places and path cuts of walls and palisades near you again; `clear` takes down what stands near you |
-| `ai.rig where \| stand \| light \| viewer add [x y z] \| viewer remove <id\|all> \| viewer list \| face <npc id\|at x y z> [metres] \| aim <npc id> [height] [seconds] \| target [nearest\|<npc id>] [metres] [minutes] \| target release \| foe <npc id> [minutes] \| foe release \| kill <npc id\|nearest>` | The test rig: where this machine's player stands and looks, and his stance; `stand` lets go of a crouch and runs the game's stand-up; `light` sets the molotov or torch in your hand alight the way the game's fire lights one, for throws the lighter key will not start; `viewer` adds eyes the game counts as a player's (the game's own `PlayerViewLocation`), so a village with nobody near comes alive, and goes again when the viewer is removed; `face` takes you to that distance from an NPC that stays put (a tied mutant) or a place, facing it; `aim` says how far, across and down in degrees, the view has to turn to look at an NPC's chest (1.2 m up) or the height given, and with seconds keeps the view on it that long (20 s at most) through the game's own look controls, so a test shot is still the player's own, fired by the mouse; `target` puts an NPC down in front of you and holds every group its rig has (a calm one stays; one in a fight walks back to you within seconds). `face` and `target` are 28 m unless given. `foe` switches a tied captive's own stimulus back on (capture switches it off, and the game drops a throw at it), so the game counts it as an enemy and throws at it where it is tied, until released or its time is up (10 minutes unless given); the family may go for it as well. `kill <npc id\|nearest>` puts an NPC down with the game's own damage and nobody's hand in it, for what follows a death |
+| `ai.rig where \| stand \| light \| viewer add [x y z] \| viewer remove <id\|all> \| viewer list \| face <npc id\|at x y z> [metres] \| aim <npc id> [height] [seconds] \| target [nearest\|<npc id>] [metres] [minutes] \| target release \| foe <npc id> [minutes] \| foe release \| kill <npc id\|nearest>` | The test rig: where this machine's player stands and looks, and his stance; `stand` lets go of a crouch and runs the game's stand-up; `light` sets the molotov or torch in your hand alight the way the game's fire lights one, for throws the lighter key will not start; `viewer` adds eyes the game counts as a player's (the game's own `PlayerViewLocation`), so a village with nobody near comes alive, and goes again when the viewer is removed; `face` takes you to that distance from an NPC that stays put (a tied mutant) or a place, facing it; `aim` says how far, across and down in degrees, the view has to turn to look at an NPC's chest (1.2 m up) or the height given, and with seconds keeps the view on it that long (20 s at most) through the game's own look controls, so a test shot is still the player's own, fired by the mouse; `target` puts an NPC down in front of you and holds every group its rig has (a calm one stays; one in a fight walks back to you within seconds). `face` and `target` are 28 m unless given. `foe` switches a tied captive's own stimulus back on (capture switches it off, and the game drops a throw at it), so the game counts it as an enemy and throws at it where it is tied, until released or its time is up (10 minutes unless given); the family may go for it as well. `kill <npc id\|nearest>` puts an NPC down with the game's own damage and nobody's hand in it, for what follows a death; `hurt <npc id\|nearest> [share]` takes it down to that share of its health (0.05 unless given), low enough that a cannibal falls dying |
 | `ai.anim [apply [metres] \| sets [metres] \| wear <npc id> <set\|default> \| set <npc id\|nearest> <parameter> <true\|false\|number> \| play <npc id\|nearest> <state> \| state [npc id\|nearest] [state]]` | The clips mods bring for NPC rigs (`NpcClips`): what is replaced and what it cost; `apply` gives the NPC animators this machine runs within metres of its player (100 unless given, every one on a dedicated server; a client finds its copies through their replicators) the set each should wear; `sets` lists those NPCs by network entity, with the set each wears here and should wear and the clip it plays, so the lists of the server and of each client compare; `wear` puts an NPC in a named set on the server, which tells Modstoke clients; `set` sets an animator parameter of an NPC on the server, so its controller takes its own transition, which every client is sent; `play` crossfades an NPC into a state by its full path, seen on that machine only; `state` reads what an NPC's base layer plays on this machine (on a client, the nearest NPC), its clips and whether it is the state named |
 | `ai.loadout [metres \| hold <npc id\|nearest> <weapon\|own> \| grip <weapon> <x y z> <pitch yaw roll> \| hand <npc id\|nearest>]` | The weapons mods give NPCs (`NpcWeapons`; the command is there once a mod registers one) and the NPCs this machine runs within metres of its player (30 unless given, every one on a dedicated server), each with what it holds here and should hold and its club's damage and weight against its own; `hold` puts a weapon in an NPC's hand on the server, which tells Modstoke clients; `grip` moves the weapon's model in the hand on this machine, for fitting it; `hand` reads the hand a weapon goes in, in its pose now (the node's place and scale, the bones above it and the meshes under it in its frame, its blows), for fitting a model there |
 
@@ -2509,14 +2686,15 @@ ordinary saved structure every client sees: `Effigy(at, yaw, buildId)`, `StartPa
 `Sharpen(palisade, near)`, `Fire`, `PutOut(fire)` (the flames go and a burnt-out fire stays), `TryReadFire(ref, out
 lit)`, `TryFindFire(at, out ref)` (the fire standing within half a metre of a place, by its key now), `Shelter` (a
 tarp), `Destroy(ref)`, `Gate(palisade, from, atLast)`, and the placings past Kelvin's calls: `Spikes(at, yaw)`,
-`Ladder(wall, from)`, `Bridge(beam, beam)`, `Blueprint(recipeId, at, yaw, fill, by)` and `Stock(near, itemId, count)`. Each answers `NpcBuildResult` with the token and
+`Ladder(wall, from)`, `Bridge(beam, beam)`, `Blueprint(recipeId, at, yaw, fill, by)`, `Stock(near, itemId, count)` and `Take(near, itemId, count)`. Each answers `NpcBuildResult` with the token and
 key, and at most one starts a frame (a second answers Budget). `CopyBuildables` lists the game's cannibal build data:
 the three heads and the seven totems the game ships switched off; `Effigy` builds any id (an id out of range is refused,
 where the game would quietly clamp it). `TryPlace(near, clear, out ground, out reason, away)` finds clear ground the way
 the game checks its own effigy spots: the nearest ground its NPCs walk outside player bases, up to 8 m from the place,
 with `clear` metres of room above it (0 asks for none). With `away` above 0 (at most 12 m) it also refuses ground with
 anything built that near but fires and effigies (walls, floors, blueprint builds, whoever built them), and the reason
-names the nearest.
+names the nearest. Ground the sea washes over (under 0.3 m above the game's sea level) or in a lake's or river's water
+is refused, where the game's own check would take the sea floor.
 
 - `Fire` lays the same pieces as the game's own `BuildFire` (the fire structure, its fire piece, two sticks, and two
   frames later its flames), but a frame apart: the game's call does them in one frame, 2 to 3.9 ms in play. The
@@ -2591,6 +2769,14 @@ names the nearest.
   (`WeaponItem.ReplacesDonor`) has the donor's rack slots: stock it by its own id (the Armory's 2001, not the game's
   355). `CopyStock(near, span)` gives what the racks, shelves and holders within 3 m of a place hold, an
   `NpcStock(ItemId, Count)` for each item.
+- `Take(near, itemId, count)` takes up to 12 items off the holder nearest a place (within 3 m) that holds them, the
+  way a player takes the last one put there but into nobody's hands (`InWorldLayoutItemGroup.RemoveItem`): a log
+  holder's logs, a stick rack's sticks. Weapon racks are left alone. The answer says how many came off.
+- `TryFindBuilt(near, recipeId, metres, out at)` says whether a finished blueprint of a recipe stands within some
+  metres of a place, and where: the game names a finished blueprint for its recipe (the `StorageLogsLargeRecipe` builds
+  a `StorageLogsLargeStructure`) at the top of its hierarchy, and a ghost still filling is not one. It reads the
+  physics scene, so call it now and then, not every frame. The console's `ai.build built <recipe id> [metres] [x y z]`
+  shows it with what else stands there.
 - `Plant(npcId, at, yaw, buildId)` is the played route: the game's own build spot is put at the ground found, and the
   NPC runs `PlaceEffigy`, the game's walk to it. An NPC whose rig has effigy hands carries a head on the way and plants
   with the game's 4.8 s clip; the clip's "place" builds `buildId` there instead of what it carried. The village males
@@ -2843,7 +3029,12 @@ binds game wrapper types by name. Nothing is run: code is compiled and wrappers 
 makes its interop constructor (Il2CppInterop's `InitializerStore<T>`; abstract types are skipped), which the interop
 otherwise compiles the first time it wraps an object of that type (0.2 to 0.4 ms each), so the first wrap in play
 costs nothing. `Prepare` binds the type each game call it follows returns, a field read's included, beside the type
-that declares the call. Call them while the mod starts or a world loads.
+that declares the call. Call them while a world loads, or use `Warmup.PrepareSoon(types)` while the mod starts:
+it does the same work a few milliseconds each frame on the game thread (12 ms under the loading screen, 4 ms in the
+menus and on a server, 1 ms in a world in view), so the warm-up doesn't hold the title screen back. A world loaded before that
+work is done stays behind the loading screen until it is. One log line says how many methods were made ready, over how
+many frames and how long each mod's share took; another, after the mods start, names the slowest starts with the part
+spent loading their assembly.
 The Loader does it for its own NPC code, the codex and their listeners on the loading screen. A server makes the
 gameplay requests ready in its first tick while nobody is on (`Gameplay.Net.Warm`): the mods' definition digests, the
 channel's own code, and for every request registered with `NetIntents.Handle` an empty one written and read back
@@ -3099,30 +3290,100 @@ Hud.TryRegister("author.mymod.bearing", new Bearing());
 
 - Regions: `TopCenter`, `Center` (around the crosshair), `ScreenEdge` (the whole screen,
   for marks at its edges), `RightCenter`, `BottomCenter`, `BottomLeft` (above the
-  toasts) and `StatusRow` (a row at the lower right, above the game's vitals). Within a
-  region `Order` sorts the widgets, lowest underneath.
+  toasts), `StatusRow` (a row at the lower right, above the game's vitals dial) and
+  `Weapon` (the lower right, left of the vitals dial or of what draws the vitals in its
+  place, its foot level with the toasts', for what is in the player's hands, as Combat's
+  ammo count; Combat's reload prompt sits in `Center`, under the crosshair). Within a region
+  `Order` sorts the widgets, lowest underneath.
 - `Hud.Context` is what the player is doing: `InWorld`, `Aiming` or `Vehicle` (the golf
   cart or gliding) while widgets can show, and `Inventory`, `Dialog`, `Menu`,
-  `Cutscene`, `Photo` or `Hidden` while they can't. `Hud.Profile` is the player's
+  `Cutscene`, `Photo` or `Hidden` while they can't. `Hidden` covers loading, the game's
+  HUD turned off, and dying, from its first frame through the wake-up. `Hud.Profile` is the player's
   `Immersive`, `Field` (the default) or `Full`, chosen under Options > Gameplay > HUD.
   With Immersive, Field Devices takes the game's vitals onto the watch.
-- A state worth a plate while it lasts goes in the effect row at the start of the status
-  row: `HudStatus.Set(id, new StatusPlate(text, StatusTone.Warning, order))`, and
-  `HudStatus.Clear(id)` when it ends. Shown `Effects` join it with the time they have
-  left. The row hides with Immersive; `HudStatus.CopyActive` lets other displays show
-  the same states. The row leaves the status row's last 56 design units to a glyph at
-  its end, such as Wilds' eye.
+- A state worth showing while it lasts goes on the game's vitals dial as a badge:
+  `HudStatus.Set(id, new StatusPlate(text, StatusTone.Warning, order) { Glyph = StatusGlyph.Bone })`,
+  and `HudStatus.Clear(id)` when it ends. Badges take the free places on the dial's own
+  icon circle after the game's icons, in `Order`, at the size and spacing of the game's.
+  The ring shows the tone (Quiet is the game's teal, then Good, Warning and Urgent) and
+  `Meter` (0 to 1) draws it part of the way round, for a time or an amount left. The
+  Loader draws every `StatusGlyph`, so all mods' badges read as one set.
+- With Field a badge's text shows beside it for 5 s after it changes, with Full always;
+  Immersive hides the badges. `Place = StatusPlace.Stealth` puts a plate in the slot of
+  the game's own stealth eye while that is hidden (Wilds' concealment eye) and moves it
+  aside when the game shows its own. Shown `Effects` join as badges with the time they
+  have left, and past eight badges one "+N" stands for the rest. `HudStatus.CopyActive`
+  lets other displays show the same states, and `HudStatus.CopyShown` gives them as the
+  badges show them, in order, with the shown effects as plates. `StatusArt.Glyph`,
+  `Disc`, `Ring` and `Tone` draw them in the badges' look.
+- A widget can stand in for the game's vitals dial and its minimap. `HudVitals.Claim(id)`
+  hides both while the claim holds and `HudVitals.Release(id)` gives them back; a
+  widget's fault or removal releases its claim, and a failing HUD releases them all, so
+  the player is never left without health. `HudVitals.TryRead(out VitalsReading)` reads
+  what the dial shows: health and the health still to come back, stamina and its ceiling,
+  fullness, hydration and rest with their buffs, cold, sickness, the strength level,
+  stealth and cooking. `HudVitals.DialArea` gives the dial's centre and radius on screen,
+  so a stand-in can sit where the player looks for it. Field Devices' watch face is one.
+  A stand-in larger than the dial reports the screen rect it covers with
+  `HudVitals.Cover(id, rect)` while its claim holds, so the `Weapon` region keeps clear
+  of it; report it at rest, without any sway, or what stands beside it moves too.
 - `WantsVisible` is asked every frame the HUD shows, so keep it to a few reads. `Tick`
   runs every frame the widget shows. Nothing runs while no widget is registered.
 - `Build` runs before the widget first shows, and again from scratch whenever the screen's
   width, height or the front end's scale changes, so a widget may measure the screen
   there. A `Build` that throws takes only that widget off. `HudCanvas` gives the widget's box (`Root`, stretched over its region),
   the front end's scale (`Unit`, pixels per design unit) and its fonts and colors
-  (`Text`, `Fill`, `Box`, `Ink`, `Muted`, `Accent`).
+  (`Text`, `Fill`, `Box`, `Ink`, `Muted`, `Accent`). `Shade(rect, spill, alpha)` lays the
+  front end's soft dark glow behind a box so text reads over a bright world, and
+  `GameKey(parent, name, action, height)` gives a `HudKey`: the key or pad button bound to
+  one of the game's actions (its binding name, as `Reload`), in the front end's keycaps.
+  It follows rebinding and the device the player last used; call `Refresh()` from `Tick`
+  while it shows (it returns true when the key changed, so the layout can move), and
+  `Size`, `Bound` and `Tint` place and colour it.
 - A widget that throws is logged once and taken off the HUD. `Hud.Remove(id)` takes one
   off on shutdown. Game thread only; nothing registers on a dedicated server.
-- `gameplay.hud` lists the context, profile and widgets; `gameplay.hud profile <name>`
-  sets the profile for the session, for testing.
+- `gameplay.hud` lists the context, profile and widgets, where it read the vitals dial,
+  each badge with its slot, and the last mod toasts with what became of each;
+  `gameplay.hud profile <name>` sets the profile for the session, for testing,
+  `gameplay.hud toast <text>` and `gameplay.hud banner <text>` post a test toast or
+  banner, `gameplay.hud vitals` prints who holds the dial, what it reads and the state of
+  the game's minimap, `gameplay.hud prompts` prints each prompt label's words, its counts
+  and the parts of the game's prompt it sits against (`prompts all` adds the hidden parts,
+  each by its path in the prompt, and the prompt's components), `gameplay.hud device pad|keys|auto`
+  holds the game's prompts on a controller's buttons or on keys through the game's own
+  force flags (for tests that can't send pad input to a game in the background), and
+  `gameplay.hud back` presses
+  Back on the front-end page over the world.
+- The game's interaction prompts are drawn icons over a key: they say what to press, not
+  what the press does. `PromptLabel` adds the words on a plate as tall as the game's
+  keycap, just right of it, for every prompt the game draws on screen. A take gets the
+  item's name and how many the player carries of how many they can ("Rope 2 / 10"); with
+  no room left the count reads "Full" in amber, and look narration reads it too ("Rope,
+  Full"). The limit is the game's own (`GetMaxAmountOf`, so bags count); a one-of-a-kind
+  item shows only its name until it is carried. Any other prompt gets its action, chosen
+  by the prompt's id, its icon and, where those are shared, what it sits on: Open,
+  Unlock, Climb, Row, Refill, Fill, Drink, Sleep, Save, Store, Feed, Reload, Trigger,
+  Take, Push, Ride, Drive, Get in, Grab, Carry, Kick, Revive, Help up, Tap shoulder, Give
+  item, Orders, Light fire, Cook, Reset and Break free, under `hud.prompt.*` in every
+  language. "Can't sleep now" is in amber. Where the game shows prompts side by side
+  (save and sleep at a tent), each one's words go under its own key, pushed apart when
+  they are wider than the keys are apart. A kind of prompt with no words yet is logged
+  once ("No words yet for the game's prompt ...").
+- A store (a rack of sticks or stones, a log holder, the other storage structures) has
+  one prompt with two keys: take on the interact key, shown while it holds any, and
+  store on its own key, shown while the player carries something it takes. Each key gets
+  its own word, Take or Store, beside it and clear of the game's arrow, and the store's
+  count ("Take 5 / 30", or "Store 0 / 30" when only store shows) goes on the take's
+  plate, in amber once the store is full. The count comes from the store's layout group
+  (`GetCurrentCount`, `MaxAmount`); the game's own bare "5/30" left of the key is hidden
+  while the label carries it and shown again when the label goes. Look narration reads
+  "Take, Store", and "Take, Full" at a full store. Feeders and trap reloads keep their
+  own word.
+- On a controller the game draws a button (Xbox A, B, X, or the DualShock's) in place of
+  the keycap and its letter, and a hold action rings it. The labels find the button the
+  game's input icon shows and size to it, and keep the plate clear of the ring: under
+  B and A at a tent, beside A and X at a store. A change of device mid-look is followed
+  within two polls (0.2 s).
 
 ## Pages and the Survivor hub
 
@@ -3233,7 +3494,12 @@ A restore keeps the slot as it is as an earlier save first, so it can be undone 
 same way, then puts back the copy's files and sidecars. Players restore from Saved
 Games at the title (Earlier saves, Y or F2); `saves history` and `saves restore`
 do it from the console. On a dedicated server, or with a world running, the restore
-is staged and lands at the next start, before any world loads.
+is staged and lands at the next start, before any world loads. A restore writes
+`History/restoring.json` before it replaces the first file and removes it after the
+last, and SaveData.zip goes last. If the game stops part-way, the next start
+finishes the restore when the slot still holds what it held before, or already the
+restored world. A slot saved since then is left alone. A staged restore's note is
+removed once that journal is written, so a restore never lands twice.
 
 - `SaveHistory.List(slotDirectory)` returns a slot's whole copies, newest first, as
   `SaveHistoryEntry` (`Id`, `Saved`, `Day`, `SizeBytes`, `Reason`: `save`, `load`,
@@ -3289,7 +3555,9 @@ hotkeys), so a world opens without the mod and shows the game's weapon with its 
 and attachments where it was left.
 `TryGetReplacement(donorItemId, out itemId)` tells a mod that names a game weapon by id which
 item stands there in the current session, and `GameItemOf(itemId)` the game weapon an item
-stands for, which is what a mod's own table keyed by the game's ids is read with. Recipes
+stands for, which is what a mod's own table keyed by the game's ids is read with.
+`WeaponItemIds()` lists every weapon item registered so far, replacements and new guns alike; mods
+register them in the first frames the item database is up, on the title screen. Recipes
 registered through `CraftingRecipeRegistration`, `WeaponAttachments` targets, `ItemCondition`
 records and codex entries name the game's weapon and follow its replacement by themselves. In
 a network session replacements stand back for
@@ -3316,11 +3584,111 @@ player has carried one. Such a weapon is saved under its own id, so its world ne
 the mod; opened without it, the weapon is left out and the rest of the inventory loads.
 
 `ItemRegistration.ExecuteAmmunitionRegistration(CustomItemDefinition, AmmunitionItem)`
-registers ammunition of a calibre the game does not have, from one of the game's own
-(`AmmunitionItem.DonorItemId`): data, pickup, projectile and mat rows are the donor's with the
-new id. A weapon item that replaces nothing loads it instead of its donor's when it names it
-in `WeaponItem.AmmoItemId`; register the ammunition first. The donor weapon has to load
-exactly one kind of round.
+registers ammunition of its own, from one of the game's rounds (`AmmunitionItem.DonorItemId`):
+data, pickup, projectile and mat rows are the donor's with the new id, and the round data is a
+copy, so the new rounds fly and hit as themselves. A weapon item that replaces nothing loads it
+instead of its donor's when it names it in `WeaponItem.AmmoItemId`; register the ammunition
+first. The donor weapon has to load exactly one kind of round.
+
+`AmmunitionItem.ReplacesDonor` puts the rounds in the donor's place as `WeaponItem.ReplacesDonor`
+does a weapon: grants, pickups, loot rolls and fixed placements of the donor give the new rounds,
+the donor's mat place is theirs, every gun that loads the donor loads them in its place (on its
+item's list of rounds and in its magazine), and reloads take them from the inventory. Saves name
+the donor wherever they name the rounds, the magazine of a gun included, so a world opens without
+the mod with its guns loaded as the game's. In a network session they stand back with the weapon
+replacements: lists and magazines name the donor again.
+
+On the mat the rounds lie as the donor's do: a box for every 20 pistol rounds, shells or stun
+cartridges, and a box for each rifle round up to the rows the donor has. `AmmunitionItem.OneOnMat`
+lays them as one row, the donor's first, for as long as any are carried: for a mod that dresses that
+row's model (`WeaponModels.Ready`, `WeaponModelUse.Mat`) as one box holding all it carries.
+
+`AmmunitionItem.Round` (an `AmmunitionRound`) says what the rounds do beyond the donor's. Null,
+or `AmmunitionRound.Game`, keeps the donor's. Null fields leave the copy as the donor's:
+
+| Member | What |
+|---|---|
+| `Damage` | damage at the muzzle (the game's 9 mm does 35) |
+| `Pellets`, `PelletCone` | pellets per shot (1 fires one) and the spread in degrees, edge to edge: the game throws each pellet up to half of it off the bore, up and sideways apart, so the pattern is square |
+| `Projectile` | the game's projectile kind (`ImpactProjectileType`: bullet, buckshot, slug, non-lethal...) |
+| `Dismember`, `Ricochet` | dismember chance (0 to 1) and the ricochet chance scale |
+| `Effect`, `EffectSeconds` | a status effect a hit gives (`StatusEffectType`), in place of the donor's; `KnockDown` puts a creature down wherever the round lands, and it falls and gets up with its own animations |
+| `Penetration` | share of a solid round's depth in a surface under `BallisticTuning` (a hollow point less than 1); also what it does at a body (below) |
+| `Kick` | scale on the gun's kick (`HandlingProfile`), up, back and to the side |
+| `Loudness` | scale on how far the AI hears an open shot; above 1 carries further |
+| `SuppressedLoudness` | how far, as a share of an open shot, the AI hears it with a suppressor on the compact pistol; 0, the default, is the game's silent shot |
+| `Wear`, `Faults` | scales on the wear a shot puts on the gun and on its fault chance, for mods that keep them |
+| `Flash` | scale on the local player's muzzle flash: the fireball grows by its square root, the lights by its fourth root (at most √2), so a bright round never whites out a night view through the fog |
+| `Tracer` | the round burns a trace along its own flight: it lights 13 to 140 m from the muzzle and burns out at 900 to 950 m, timed by the round's speed and drag |
+| `Reach` | metres of wire a tethered round pays out (a TASER cartridge's probes); 0 for a free round. A probe that lands further than this from the muzzle does nothing there |
+
+Each is read off the round the held gun is loaded with: `WeaponRounds.RoundOf(roundItemId)`
+gives a registered round's data, and the game's own rounds give `AmmunitionRound.Game`. A
+mod's own figures for a shot (Workshop's wear, Combat's kick) multiply by it.
+
+While a ballistics claim flies the local player's rounds by their energy (`claim.DamageBySpeed`),
+the round decides what happens where one lands, on the machine that fired it:
+
+- A probe past its `Reach` lands harmlessly.
+- At an intact armour plate, a round with `Penetration` below 1 (hollow and soft points, lead,
+  bean bags) stops in it: the plate takes the whole hit and nothing reaches the body, and it breaks
+  by its own strength or the damage zone's rule. One above 1 (AP, hard cast, rifle ball) breaks the
+  plate off and goes on into the body, keeping `1 - 0.3 / Penetration` of its damage (85 % for AP
+  at 2). At exactly 1 the plate is the game's.
+- A bullet or slug with `Penetration` of 1 or more that struck a body goes on out of its far side
+  with the energy the flesh left it (about 750 J a metre at a 9 mm's frontal area, measured through
+  that body's own colliders) and strikes whatever stands behind on its line, with damage by its
+  speed as any round's; one that broke a plate goes through with the share it kept. Pellets, bean
+  bags and hollow points stay in the body.
+
+`WeaponRounds` (namespace `Modstoke.Sons`) holds which rounds each gun loads, in the order the
+game switches through them (reloading while looking down):
+
+| Member | What |
+|---|---|
+| `TryAdd(modId, weaponItemId, roundItemId, out problem)` | the gun loads the round too, after the rounds it already takes |
+| `TryRemove(modId, weaponItemId, roundItemId, out problem)` | it no longer does; a gun keeps at least one round |
+| `Of(weaponItemId)` | the rounds it loads now |
+| `RoundOf(roundItemId)` | a round's `AmmunitionRound` |
+
+It works on any ranged weapon: the game's own, replacements and new weapon items. A weapon item is
+a copy of its donor's list made when it registers, so add a round to it as well as to the donor
+once both are items. The game's switch walks the list from the loaded round to the next one the
+player carries, hands back what was loaded and reloads; the readout names the round.
+
+Lists match a round by its id in the session: a list that still names a replaced round (the
+game's 9 mm where the Armory's 9 mm FMJ stands in) counts as naming its replacement, and the
+other way round in a network session. After `TryRemove`, a copy of the gun found loaded with a
+round it no longer takes, from a save or a prefab, loads the first round on its list in its place
+with the same count, as a replaced round does.
+
+`ItemRegistration.ExecuteAmmunitionBoxRegistration(CustomItemDefinition, AmmunitionBox)`
+registers a box of rounds: an item that is only a pickup, started from one of the game's
+ammunition boxes (`DonorItemId`: 370 the pistol box, 371 buckshot, 372 slugs, 457 stun
+cartridges). Taking it gives `RoundItemId`, a round registered first, `MinRounds` to `MaxRounds`
+of them (zero for both keeps the donor box's count), and the game halves that under its
+reduced container ammunition setting as it does for its own boxes. A box takes no mat place.
+`ReplacesDonor` gives the box the donor box's entries in the loot tables; the game's boxes laid in
+the scenes stay its own and give the donor's round, which a replacing round then stands in for.
+Add a new box to the tables with `LootTables.TryAdd` as any item.
+
+On the inventory mat the game lays its pistol rounds, shells and stun cartridges out as boxes,
+one for every 20 carried, by those items' ids; ammunition registered from one of them is counted
+into boxes the same way.
+
+`WeaponItem.Rounds` gives the weapon's magazine its own size where the real weapon's differs
+from its donor's model (the Armory's G19 holds 15 on the compact pistol, whose model holds 12).
+Zero keeps the donor's; at most 255. Attachments add to it (`WeaponAttachmentHandling.Rounds`).
+The game keeps a magazine's size on each copy of the gun and never saves it, so the SDK writes it
+each time the game refreshes a weapon, on every peer, before the saved count goes in: a size is
+never set below what the gun holds there, and the gun in the local player's hand then settles to
+it, handing the rounds over it back to the inventory loose (not under strict inventory).
+
+`WeaponItem.ReloadsAtOnce` makes one reload pass put in every round that fits, where the donor
+loads a round a pass and plays its loading loop again for the next (the game's rifle, shotgun and
+revolver): for a gun fed from a detachable magazine, such as the Armory's MK22, whose ten rounds
+went in one at a time over nine loops. The donor's arm animation still plays, once. It is set on
+each held copy of the item as the game loads it.
 
 Where a new weapon is found and made goes through the same calls as any mod item, since a
 weapon item has its donor's kind of pickup: `LootTables.TryAdd` for the containers and bodies
@@ -3365,14 +3733,51 @@ and the server judges hits as before. A dedicated server runs none of it.
 Read once a frame, before mods update:
 
 - `Held`: the item id (0 without a ranged weapon in the right hand), aiming, reloading,
-  ammo and magazine size.
+  ammo and magazine size; `AmmoItemId`, the rounds it takes now (it changes as a shotgun
+  switches shells), `Carried`, how many of those the inventory holds outside the weapon,
+  and `Magazine`, whether the weapon holds its rounds itself as a gun or crossbow does
+  (a bow draws each arrow from the inventory).
 - `Body`: stamina from 0 to 1, crouched, running, grounded, cold and horizontal speed;
   ten times a second while no ranged weapon is in hand.
+- `BodyVelocity`, the player's velocity in metres a second, and `BodyVelocityChange`, how
+  much it changed since the last frame along the view (x right, y up, z forward): what a
+  held weapon feels as a landing, a jump or a run's start and stop reach the arms. The
+  change is zero after a frame without a read and for one over 20 m/s, a teleport or a
+  seat rather than the body moving.
 - `LookOpen`, `Residual`, `Sway`, and `LookRate`, the player's own turning in degrees
   a second without the handling offsets.
 - `ShotFired` is raised during the game's own fire for each shot of the held weapon,
   bows and the crossbow included. Its index counts the shots of a string from 0, which
   restarts after a second's pause or a change of weapon. Handlers must be quick.
+- `DryFired` is raised with the item id when the trigger clicks and nothing fires: an
+  empty gun (the game's fire input does nothing then), a misfire or a jam
+  (`WeaponFaults`). A bow never dry fires. The game plays no sound for it, though its banks
+  hold a dry-fire event for each gun (`.../Weapons/PistolTactical/PistolDryFire`,
+  `.../Rifle/rifle_dryfire`, `.../shotgun_dryFire` and the like); Modstoke Combat plays the
+  held gun's through `GameSounds.TryPlay` and shows its reload prompt.
+- `TryPullTrigger(out fired)` pulls the held gun's trigger as the fire button does, for
+  tests and scripted play: a loaded gun fires through its own controller, an empty one
+  raises `DryFired`. False with no ranged weapon in hand.
+- `ActionWorked` is raised as the hand works the held gun's action, a pump's forend or a bolt,
+  as the game's animation moves it: after a shot, through a reload, and as a rifle comes out. Each
+  `WeaponAction` gives the item, whether it is a bolt (the trigger hand's) or a forend, and the
+  stroke in cycle order: `Lifted` (a bolt's handle up), `Opening`, `Opened` (at the back),
+  `Closing`, `Forward` (a bolt home, handle still up) and `Closed`; `Opened`, `Forward` and
+  `Closed` carry how long the way there took. `HeldAction` is where it is now. The strokes go by the
+  game's part (`ShotgunMagpulMesh`, `RifleBolt`), so replacement art that keeps it reads the same;
+  a twitch before a hip rack and the bounce after it are no strokes, and the forend counts as home
+  once 70% of the way back, where the game eases it in.
+- `HoldsReload` (a `Func<bool>`) is asked as the reload press reaches the local player's held
+  gun, before the game reloads it or switches its rounds; true holds the press back, so a mod can
+  wait to see whether the button is held. One mod at a time, game thread. A press held back is the
+  mod's to finish.
+- `TryReload(lookDownSwitches = true)` sends the press on as the game takes it: a reload, or with
+  the view turned well down the next round the player carries. With `false` it only reloads. False
+  with no ranged weapon in hand.
+- `TryLoadRound(roundItemId, out problem)` loads the held gun with another of the rounds it takes,
+  through the game's own switch: what it held goes back to the inventory and it reloads. False, with
+  the reason, when none is carried, the gun doesn't take it, it is already loaded with it, or the
+  game won't switch now.
 
 `TryClaim(owner, out claim, out status)` hands one mod the outputs; another claim is
 refused until that one is disposed.
@@ -3395,6 +3800,48 @@ refused until that one is disposed.
   the support hand stays on the gun.
 - `claim.FovPunch` widens the view by up to 5° for the frames it is set. It goes on
   the main camera only while the frame renders.
+- `claim.HipCone` (0 to 15°) sends each shot taken with the aim down in a direction rolled
+  at random inside that cone about the view, uniform over its area. It closes as the aim
+  comes up, by the aim's weight where the weapon has a `weapon.aim`, else by the game's aim
+  flag. The roll for the next shot is made after each shot, so the gun points one way until
+  it fires. The view never moves; 0 leaves shots where the game aims them.
+
+`AimTargets.TryFind(bubble, range, out target)` finds the living cannibal, mutant or animal
+whose aim point (its upper-torso damage node, else a metre above its feet) is nearest the
+view's centre, within `bubble` metres of it at its distance (counted as 1.5° to 8°), within
+`range` and with no ground, rock, tree or building between. Players, companions and NPCs the
+game classes as neither are never found, so aim assistance built on it is against the world
+only. It reads the game's active actors (single player and a host) and casts one ray a frame
+it is asked; the answer is kept for the frame.
+
+`PullBackAtWalls` lets the gun give way where its muzzle would go into the world: a wall, a tree,
+a rock, a building's frame. It needs no claim and goes on top of every pose. Each frame a ranged
+weapon is in hand and pointing ahead, four rays from abreast of the eye out along the barrel to
+4 cm past the muzzle (on its line, and 2.5 cm above, below and right of it) are cast against
+terrain, scenery, trees and built structures, never creatures or players, through the engine's
+own call, so they make no garbage. The muzzle is the gun's real tip: measured once it is in hand,
+and again when its sights, muzzle point or attachments change, as the farthest any part it shows
+reaches along the bore, which comes from the sights where the gun has them. A modded gun longer
+than the game's rig it rides is read to its end. At the hip the gun draws back along itself
+first, up to 7 cm; then the arms turn it from the middle of the shoulders away from the surface,
+as far as keeps the muzzle 4 cm off it and at most 70°: down and a little in to a low ready
+against a wall ahead, aside along a wall at a slant, and only a little up off something below
+(raised far from the game's low carry, a gun comes up into the face). Aimed, it keeps its place
+at the eye and only turns. It eases in over about 0.05 s and out over 0.12 s of game time. Only
+what the player sees moves: shots still leave on the game's line or the sights', and photo mode
+leaves it out. `MuzzleBlocked` is how far the muzzle reached into the world on the last frame, in
+metres past the 4 cm, and `PulledBack` how far the gun has given way, from 0 to 1. Modstoke Combat
+turns it on with its Pull back at walls option (Aiming, on by default).
+
+The game has its own wall check, `wallTriggerSetup`: a trigger in front of the player drives the
+animator float `weaponClipBlend` from 0 to 10. It rises near a wall with a gun in hand too, but in
+testing only melee holds moved with it; the rifle's barrel went on into the wall. `weapon.wall [on
+| off | trace on|off | lean <in> <down>]` prints the reading (how the gun was measured, how far it
+is blocked, drawn back and turned, the collider struck and `weaponClipBlend`), switches it until a
+setting sets it again, logs it twice a second near something, or sets how far a gun leans in and
+down from a wall met head on (0.25 and 1) until the game closes. Measured at a palisade: the Model
+700 turned 30° with 0.21 m to give, 50° with 0.39 m and 57° with 0.55 m; the USP Compact 52° with
+0.31 m and the most, 70°, with 0.51 m.
 
 `CameraMotion`, from 0 to 1, scales the pose and the FOV punch but never the look
 offsets; Modstoke Accessibility sets it from its Camera motion row. A mod that draws a
@@ -3402,7 +3849,10 @@ sight's own view calls `ReportSight(magnification)` each frame the eye is at it:
 FOV punch holds off, and `SightMagnification` lets the owner scale the sway.
 `TryGetShotLine` gives where the next shot leaves from and goes as the game aimed it
 before the pose, so a reticle drawn on that line stays on the shot while the gun kicks
-in the hands.
+in the hands. `TryGetShotDrop(range, out drop)` and `TryGetShotTime(range, out seconds)`
+say how far the held weapon's shot falls below its line by a range and how long it takes
+to get there, as the round loaded now flies (with any `BallisticTuning` claim), else at
+the speed the weapon's aim gives; a zeroed aim raises the shot by that drop.
 
 `SetSights(held, rear, front)` gives a held weapon iron sights, as points in the held object's
 own space (the right-hand item's `ItemObject`); `ClearSights(held)` takes them away. While the
@@ -3475,6 +3925,155 @@ pose is meant for the photo as well. A reader that throws is logged once and lef
 Dispose the handle to take the pose off. Modstoke Armory's weapon inspect works this way,
 and its photo hold keeps a long gun's stock out of the player's head in photo mode.
 
+## Ballistic tuning
+
+`BallisticTuning` (namespace `Modstoke.Sons.Combat`) gives the game's own bullet simulation
+(the Bullet Ballistics package's `BulletHandler`) honest numbers. The game flies a round with
+drag of the air's density times the round's drag times its speed squared, gravity, and inside
+a surface a loss of the material's joules a metre from the round's half m v squared. As shipped,
+the rifle round leaves at 600 m/s with no drag, the pistol's has a third of its real drag, and
+every solid surface stops every round.
+
+`TryClaim(owner, out claim, out status)` gives one mod the numbers; another claim is refused
+until it is disposed. Set what the claim changes, then call `claim.Update()` once a frame: the
+values are written into the game's assets when a world has its handler and item database, again
+in each new world, and the game's own values go back when the claim is turned off
+(`claim.Active = false`), cleared or disposed. A dedicated server applies its claim too, so its
+ballistic snapshots (`ServerWorld.TryReadBallisticWeapon`) read what players fly.
+
+- `claim.SetRound(ammoItemId, new RoundBallistics(muzzleSpeed, speedAt100, mass, diameter))`:
+  the speed at 100 m sets the drag (speed falls by e^-kx), and mass over frontal area sets how far
+  the round gets into a surface, times the round's `AmmunitionRound.Penetration` (a hollow point
+  opens up and stops sooner). Buckshot gives one pellet. An item that shares its round data with
+  another (the Armory's .338 was cloned from the rifle round) needs its own before it can differ:
+  ammunition registered with `WeaponItems` that doesn't land as a pickup gets a copy, and the weapons
+  that load it fire it.
+- `claim.SetSurface(materialName, new SurfaceBallistics(resistance, ricochetHeadOn, ricochetGrazing))`
+  changes a ballistic material of the game's by asset name (`WoodBallisticMaterial`). Resistance is
+  joules a metre from a round of a 9 mm's frontal area; infinity stops every round at the surface.
+  The game rolls for a ricochet only when a round fails to get through a surface it is not marked
+  to stop at, so a hard surface that should throw rounds off takes a huge finite value instead.
+- `claim.SetUnmarkedSurface(kind, surface, patterns, looksLike)` gives a material to colliders the
+  game leaves without a ballistic object, which stop every round on its default material: rock, hut
+  sticks and roofs, some trees. Patterns are parts of a collider's name, or `root/part` for one under
+  a root whose name has `root` (`Villages/RoofCollision`, `MergedWorldCollision/` for every collider
+  under it). The first kind set that matches wins. A hit looks as one on the game material named by
+  `looksLike` does, as on the default with null, and leaves no mark with `""`. The local player's
+  rounds tag each such collider (adding a `BallisticObject`) as they come up to it; turning the claim
+  off removes the tags. Colliders with a rigidbody are left alone.
+- `claim.OpenTriggers` lets rounds through trigger volumes the game gives no ballistic object
+  (invisible zones) instead of stopping them in mid-air. The game's own ballistic objects keep their
+  materials: a village wall's damage box still stops a round and breaks the wall.
+- `claim.DamageBySpeed` scales the local player's bullet, buckshot and slug damage by
+  `DamageShare(impactSpeed)`: all of it while the round keeps nine tenths of its muzzle speed, so a
+  hit at fighting range takes the damage the game tuned its creatures and walls to; beyond, the
+  speed kept over that, down to a tenth. The server's damage ceiling is unchanged.
+  `claim.DamageByEnergy` makes the share follow the energy kept instead, the speed share
+  squared (the 9 mm keeps 85 % at 100 m, the .308 61 % at 300 m). It also brings in what rounds do
+  where they land (plates, pass-through, a TASER's reach; see the rounds above).
+- `claim.SetMuzzleSpeed(weaponItemId, ammoItemId, metresPerSecond)` gives the speed one gun's barrel
+  sends a round out at, where it isn't the barrel the round's own speed is for (a carbine's 9 mm, a
+  snub revolver's .357). The round slows by its own drag from there. Only the local player's held gun.
+
+`TryGetFlight(ammoItemId, out muzzleSpeed, out dragPerMetre)` reads how a round flies now, claimed
+or not; Optics and the weapon aim read it for drop, zero and wind hold.
+
+`combat.ballistics` in the console shows the claim; `rounds` and `surfaces` list the game's
+values; `barrels` the speeds each gun gives rounds where its barrel differs; `tracers` what the last
+frame drew of tracer rounds (`tracers test [seconds] [metres]` draws one ahead of the view); `flash`
+the last muzzle flash's lights and particles (`flash <share>`, or `flash <light> <fireball> [fog]`,
+fires the next flashes at those shares, `flash off` by their rounds again); `census` counts ballistic objects by material; `probe [metres]` and `line x y z [metres]`
+name what rays round the player, or a round from the eye through a point, meet and the material the
+game reads for each; `trace on` logs each local hit with its speed and damage share; `follow
+[seconds]` logs each round of the held weapon: how far off the view it left, what slowed it and
+where it ended. A round that ends within its first frame (a rifle round into a wall a few metres
+off) is never seen by `follow`.
+
+## Weapon faults
+
+`WeaponFaults` lets one mod make the local player's guns misfire and jam. The mod claims it with
+`TryClaim(owner, judge, out claim, out status)`; the judge is asked with the held item's id on every
+pull of the trigger that would fire a round, and answers `None`, `Misfire` or `Jam`. Keep it quick
+and allocation free. There is no claim on a dedicated server, which has no trigger.
+
+- On a fault the round is spent through the game's own call, so the magazine, the inventory and the
+  item's saved count agree, and the gun clicks with the game's dry-fire sound for its kind (pistol,
+  revolver, rifle, shotgun). No round leaves and the server sees no shot.
+- `Misfire` loses the round and the next pull fires the next one, as a revolver does.
+- `Jam` loses the round and every pull clicks until the player presses reload. The game then reloads
+  where it can; with nothing to reload, the action is worked by hand for 0.7 s with the game's
+  chambering sound. A jam held over a gun put away stays with that gun; leaving the world clears it.
+- `Jammed` is true while the gun in hand is jammed (the ammo count shows it in red with the reload
+  key). `Faulted` is raised with the item and the fault, `Cleared` with the item when a jam goes.
+- `TryClear(owner, itemId)` clears a jam without the reload input, as cleaning the gun does; only the
+  claim's owner may, and the item may be any id of the same game weapon.
+
+Workshop judges it from `ItemCondition`: below half condition each pull fails with a chance that
+grows with the square of the dirt, times the loaded round's `AmmunitionRound.Faults`, a revolver
+misfires and other guns jam, and cleaning on the crafting mat clears a jam.
+
+## Melee guard
+
+`MeleeGuard` (namespace `Modstoke.Sons.Combat`) is the local player's melee block, built on the
+game's own block and parry rather than beside them. It does nothing until a mod adds a handler to
+one of its events or calls `Use()`, and its game hooks go on with the first world, never on a
+dedicated server.
+
+- `ParryWindow` is how long a freshly raised guard parries, in seconds (0 to 1; 0, the default,
+  leaves only the game's own parry states). The guard sets the parry state on the player's damage
+  nodes, the one the game's parry animations set: a hit the game counts as parriable that lands
+  inside it does no damage, costs no stamina, and the attacker plays its parried reaction. A block
+  raised sooner than `ParryRecovery` (0.5 s) after the last one ended opens no window, so tapping
+  the button can't hold one open. Hits from behind land on nodes the guard doesn't cover and stay
+  ordinary hits.
+- `Parried`, `Blocked`, `GuardBroken` and `Landed` report a parried hit, a blocked one (after the
+  game took its stamina: `GuardEvent.Stamina` is what is left, as a share), a broken guard, and a
+  swing that struck a creature (`MeleeLanded` carries the weapon's weight, whether it ended a
+  combo and whether it was charged). A handler that throws is logged once and dropped.
+- Creatures block swings too (the game bounces the arms off and the creature takes a little):
+  `SwingBlocked` reports it. With `ChargeBreaksBlocks` on, a charged swing (the attack button held
+  until the weapon's charged swing starts; the game marks its hit as a power attack) goes through
+  the block: the game counts the hit as unblocked, with its full damage and the creature's own
+  reaction, and `BrokeThrough` reports it before the damage. `ChargedSwing` says whether one is
+  under way.
+- `BreakGuard(seconds)` drops the block at the end of the frame and refuses a new one for that long
+  (at most 5 s) and until the button is pressed again. `Broken` says whether that is still so.
+- `HitStop(seconds, speed)` holds the player's animator at a speed of 0.01 to 1 for up to a second,
+  then gives it back to the game; a weapon's own on-hit slowdown picks up where it ends.
+- `Stamina` is the local player's stamina as a share of the most, for mods that don't reference
+  the game's stat assembly.
+
+Single player and the host see the attacker's parried reaction; on a joined client a parry stops
+the damage on that client's side only, as the game's own parry does. The console line
+`combat.melee [status | trace on|off | break [seconds] | stop [ms] | stamina <share> | npcguard <npc id> on|off]`
+shows the counts (the attackers that played their parried reaction among them), traces each
+window, parry, block, charged swing and hit under the guard with the hit's damage and the stamina
+it was dealt at, breaks the guard or stops the animator by hand, and for a test sets the player's
+stamina or holds a creature's block up (`VailActor.UpdateBlocking`, until its own animation next
+changes it). The game's god mode refills stamina before a hit lands, so test stamina with it off.
+
+`CameraShakes.Play(CameraShakeSize)` plays one of the game's own camera shakes (small, medium,
+large, very large) on the local player's head camera, so the player's camera-shake setting scales
+it as it does the game's. After one failure it stays off for the session.
+
+Modstoke Combat uses all of this for the **Melee** world rule (`combat.melee`: vanilla, forgiving,
+standard, strict; vanilla on the Vanilla preset, forgiving on Story, standard on Standard and Hard,
+strict on Hardcore). Its parry window is 0.3, 0.22 or 0.15 s; a parry plays a 90 ms hit-stop, a
+small shake and a metal block sound; a block taken with no stamina left breaks the guard for 1.2 s
+with a medium shake; a landed swing stops 40 to 80 ms by the weapon's weight (20 ms more on a combo
+ender, 30 ms more charged); a charged swing breaks through a creature's block with a 120 ms stop, a
+medium shake and a crack; and below 30% stamina a swing's damage falls towards 70% (stamina comes
+back fast, so only a run of swings gets there). Vanilla turns all of it off.
+
+### Hooking game methods with empty bodies
+
+IL2CPP folds identical method bodies into one piece of code. An empty method (the melee
+controller's own `OnDamageSuccess`, for one) shares its code with thousands of others, 8156 in that
+case, so a Harmony patch on it runs for every one of them on whatever each is called with, and the
+game crashes inside the first call that isn't the one meant. `HarmonySupport.IsEmptyGameMethod`
+says whether a game method's code is a bare return; skip those and hook the overrides that have a
+body.
+
 ## After-animation layers
 
 `AfterAnimation.TryAddLayer(id, order, apply, out layer, out status)` runs `apply` once
@@ -3516,7 +4115,23 @@ pose, the first frame something is held as much as any later one, and a state wi
 keys leaves the game's pose exactly.
 
 The hand that carries the held item moves on it: the item is put back where the game had
-it, so a weapon and its sight line stay where the game drew them. The arms and the item go
+it, so a weapon and its sight line stay where the game drew them. A state can move it from
+there for a moment, as a hand brings a revolver in to the other hand to strike a speedloader
+home: its entry lists `held`, rows `[x, y, z, rx, ry, rz]` over the state's normalized time
+like a hand's keys (time only; an entry whose keys also run over `params` is refused). Each
+row turns the item about the carrying wrist by a rotation vector in degrees and shifts it
+metres, both along the carrying hand bone's own axes as the game posed it that frame (Unity's
+axes, unscaled, as a prop's placed key is), so the move rides the game's arm and aim and needs
+nothing about where the player faces. The layer blends these rows as it blends the hand's: the
+two keys either side, toward the state it fades into by the fade (a state without `held` counts
+as no move), then by the layer's weight over the layers under it, and a claimed carrying hand
+gives the item back to the game's place as far as it gives back its turns. The item is placed
+where the move puts it in place of the game's place, so it eases in and out with the entry, and
+the next frame starts from the game's place again: nothing stays moved once the entry ends, is
+cut short or the item is put away. A row past 500 mm or 90 degrees is refused as a bake gone
+wrong. A track without `held` reads nothing more for it, and only the local player's held item
+moves: a shot, the aim and what the game reads off the item (its sights and muzzle) are as the
+game had them, and other players and the server see the game's pose. The arms and the item go
 back to the game's pose once the main camera has drawn, so the game's own update and arm
 IK never see them, but layers after 95 do. A finger bone the animator did not write again
 since the layer turned it keeps the game's pose it had, so nothing piles up in a paused
@@ -3559,6 +4174,33 @@ rotation vectors (`MonotoneCurve`: it meets each baked point, bends smoothly thr
 never overshoots where the game's pose levels off), and over time it slerps between the two
 keys either side: the pose is still a function of the animator's state, time and inputs alone.
 
+A state the game plays two ways by where it came from (a pistol's reload from
+`PlayerAnim_PistolEmptyIdle` or `PlayerAnim_PistolEmptyToReload` is the empty gun's, from
+the loaded idle a partial one) can have a second entry with `after`, the full path hash of
+the state it follows or a list of them, and a name of its own: the layer plays that entry
+while its layer came into the state from one of those (the layer remembers each layer's
+state before the current one, and a crossfade into the state counts the state it leaves),
+and the plain entry otherwise. `HandTrack.Entries` gives each entry's `After` (none for the
+plain one), and a reading's `State` or `Next` is then that entry's own key, not the hash.
+
+Where the game plays the same states whether the gun was empty or not (a bolt rifle's
+magazine change), an entry can say `"when": "empty"`: the layer plays it in place of the
+entry with the same `after` (or the plain one) while the held item's ranged weapon had no
+round loaded. The count is read once, as the layer comes into (or starts to fade into) a
+state with such an entry from one without, and it holds through the states after it that
+have one, since the reload fills the gun partway through; an item without a ranged weapon
+counts as loaded. `HandTrack.Entries` gives each entry's `Empty`.
+
+Where a reload plays the same states whether it takes loose rounds or a carried magazine or
+speedloader (a revolver's intro, loops and outro, one round a pass or six at once), an entry
+can say `"when": "loader"`: the layer plays it in place of the entry with the same `after`
+(or the plain one) while the reload will seat one, as `WeaponMagazines.WillSwap` answers for
+the gun in hand. It is read with the rounds loaded, once as the layer comes into a state with
+an entry for either condition, and holds through the states after it that have one: by the
+outro the loader is spent and the gun full; the last filled one dropped after that read leaves
+the hands bringing a loader while the gun takes loose rounds. A state with entries for both plays the loader's
+on a reload with one, and `HandTrack.Entries` gives each entry's `Loader`.
+
 In a crossfade the layer blends the two states' keys as the animator blends their poses,
 and the game's blended pose is neither state's, so a track can also list `fades`: each
 with its `layer`, the `from` and `to` states (full path hashes), a `name`, and each hand's
@@ -3574,7 +4216,10 @@ a function of what the animator reads.
   { "name": "idleStick", "layer": "upperBody", "state": -7654321, "loop": false,
     "params": [ { "name": "weaponClipBlend", "values": [0, 5, 10] },
       { "name": "lookDownBlend", "values": [0, 3, 6] } ],
-    "right": [[...], ...], "left": [[...], ...] } ],
+    "right": [[...], ...], "left": [[...], ...] },
+  { "name": "RevolverReloadIntro", "layer": "upperBody", "state": -3456789, "loop": false,
+    "right": [[...], ...], "left": [[...], ...],
+    "held": [[0, 0, 0, 0, 0, 0], ..., [-0.02, 0.05, -0.04, 0, 0, 38.5], ...] } ],
   "fades": [
   { "name": "idleStick ~ axeheavyAttackWindup", "layer": "upperBody", "from": -7654321,
     "to": -2345678, "right": [[...], ...], "left": [[...], ...] } ] } ] }
@@ -3589,6 +4234,36 @@ arm bones and the hand itself may then turn as far as they need (the game's shot
 rolls its right forearm a whole turn between looking ahead and looking well down, which the
 590's keys over `normCamX` take back); its fingers keep the 90. A defs file is read up to
 1 MiB, so a mod ships one file a weapon (`defs/hand.track.<id>.json`).
+
+A track can also move things the hand holds for a moment, such as the round a loading hand
+carries to the port. The definition lists them in `props`, each with a `name`, the `part`
+it moves (an object under the held item, found by its name), the `hand` it rides
+(`"right"` or `"left"`) and, for one the hand lays on the held item (a bolt on a crossbow's
+rail), the object of the held item it is laid `on` (by name):
+
+```jsonc
+"props": [{ "name": "round", "part": "Modstoke Carried", "hand": "right" }],
+"states": [ { "name": "PlayerAShotgunReload", ...,
+  "props": { "round": [[0, 0], [0.03, 1, -0.0894, -0.1008, -0.0283, 91.4, 46.8, -63.2],
+                       [0.76, 0]] } } ]
+```
+
+A state's `props` key each by name over the state's normalized time: `[time, 0]` hides the
+part (its scale 0), `[time, 1]` leaves it where the game has it, `[time, 1, x, y, z, rx,
+ry, rz]` places it against the hand bone: metres along the bone's own axes from its origin,
+and a rotation vector in degrees (Unity's axes) on the bone's turn, and `[time, 2, x, y, z,
+rx, ry, rz]` lays it the same way on its `on` object, where it stays whatever the hand does.
+Times rise from 0 to 1; the key at or before a time decides, and a placed or laid key slides
+and turns toward the next placed or laid one, the two blended where they are in the world
+(round the loop for a looping state, held at the ends for another). The part is
+placed from the state its layer plays (a layer at half weight or more, the latest such layer), or the one it fades into once
+the fade is past half, or from the fade's start where the state it leaves has no keys for it
+(a reload's slide held shut from the idle's last frame); a state without keys for it leaves
+it alone. Placed, a part that rests
+at a scale of 0 (kept unseen) is drawn at the prop's `scale` (1 unless given). It goes back to
+where it rests once the main camera has drawn, with the hands. `HandTrack.PropParts` lists
+the parts a track moves, so a mod can make them before it plays the track; `armory.status
+hands` says where each is.
 `HandTrack.Entries` lists its states. `HandAnimation.Evaluate(track, readings, side,
 turns)` is the layer's own blend for a hand from what it read (`ReadLayers`), for checking
 a recording against the track, and `TryRead` gives the turns it put on last frame.
@@ -3619,8 +4294,10 @@ whose blend still has the hand in the weapon keys of its own where they keep it 
 without stepping more.
 The carrying hand's move becomes turns of the upper arm, forearm and hand, the elbow kept on
 its plane. `armory.status hands step` plays every state of the weapon's track key by key
-and measures the hands in each; `armory.status hands on|off` compares with the game's own
-pose for the session.
+and measures the hands in each; `armory.status hands pose <state> <time> [<deg> <mm>]` holds
+one state still at a time with the track on, and a reworked part such as the bolt at that turn and travel (`off`
+lets it all go), for photo mode to see from any side;
+`armory.status hands on|off` compares with the game's own pose for the session.
 
 `HandAnimation.TryClaim(id, side, weight, out handle, out status)` is for a mod that poses
 a hand itself, such as Modstoke Optics' support hand on a scope's controls: while the

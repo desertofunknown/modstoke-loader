@@ -638,7 +638,8 @@ namespace Modstoke.Loader
                         ("fastest", () => FrontEnd.Text["options.value.fastest"])
                     }, Access.Changed)),
                     Narrating(Loader("narrationDetails", "narrationDetails", "true", Switch, Access.Changed)),
-                    Narrating(Loader("narrationMessages", "narrationMessages", "true", Switch, Access.Changed))),
+                    Narrating(Loader("narrationMessages", "narrationMessages", "true", Switch, Access.Changed)),
+                    Narrating(Loader("narrationLook", "narrationLook", "true", Switch, Access.Changed))),
                 Section("menus",
                     Loader("menuSize", "menuScale", "1", new[] { 0.9f, 1f, 1.1f, 1.2f, 1.3f }
                         .Select(scale => (scale.ToString(CultureInfo.InvariantCulture),

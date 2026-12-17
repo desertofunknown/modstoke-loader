@@ -22,6 +22,7 @@ namespace Modstoke.Preloader
         private bool _processLifetime;
         private bool _applicationFailed;
         private bool _trampolinePublished;
+        private bool _retired;
 
         private NativeDetour(IntPtr original, Delegate target)
         {
@@ -42,6 +43,7 @@ namespace Modstoke.Preloader
         internal bool MayBeApplied => _applyAttempted;
         internal bool ProcessLifetime => _processLifetime;
         internal bool ApplicationFailed => _applicationFailed;
+        internal bool Retired => _retired;
 
         public T GenerateTrampoline<T>() where T : Delegate => (T)GenerateTrampoline(typeof(T));
 
@@ -93,6 +95,8 @@ namespace Modstoke.Preloader
         {
             lock (NativeDetourFactory.Sync)
             {
+                if (_retired)
+                    throw new InvalidOperationException("A retired native gateway cannot be applied again.");
                 Prepare();
                 if (IsApplied)
                     return;
@@ -157,6 +161,32 @@ namespace Modstoke.Preloader
                 NativeDetourFactory.RecordFailure("prepare", error);
                 CleanupAfterFailure(error);
                 throw;
+            }
+        }
+
+        // Puts the target's own code back once the hook has done its job. A call already inside the hook still returns
+        // through the trampoline and the callback, so both stay where they are: neither provider frees its trampoline
+        // here, and the detour stays rooted. A failure leaves the hook working as before.
+        internal void Retire()
+        {
+            lock (NativeDetourFactory.Sync)
+            {
+                if (_disposed || _retired || !IsApplied)
+                    return;
+                try
+                {
+                    if (_dobby != null)
+                        EnsureSuccess("DobbyDestroy", _dobby.Destroy(Target));
+                    else
+                        EnsureSuccess("funchook_uninstall", _funchook.Uninstall(_funchookHandle, 0));
+                    IsApplied = false;
+                    _retired = true;
+                }
+                catch (Exception error)
+                {
+                    NativeDetourFactory.RecordFailure("retire", error);
+                    throw;
+                }
             }
         }
 

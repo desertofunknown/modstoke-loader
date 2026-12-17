@@ -112,6 +112,10 @@ namespace Modstoke.Sons.Combat
             => new(m.m00 * p.X + m.m01 * p.Y + m.m02 * p.Z + m.m03, m.m10 * p.X + m.m11 * p.Y + m.m12 * p.Z + m.m13,
                 m.m20 * p.X + m.m21 * p.Y + m.m22 * p.Z + m.m23);
 
+        // A direction or span in a transform's own space, in the world's axes.
+        private static Vec Axes(in Matrix4x4 m, Vec v)
+            => new(m.m00 * v.X + m.m01 * v.Y + m.m02 * v.Z, m.m10 * v.X + m.m11 * v.Y + m.m12 * v.Z, m.m20 * v.X + m.m21 * v.Y + m.m22 * v.Z);
+
         private static int FrameCount() => _frameCount();
 
         // Unity's vectors and the System.Numerics ones have the same layout: the same floats, read as either.

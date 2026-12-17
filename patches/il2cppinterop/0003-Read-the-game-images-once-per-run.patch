@@ -1,0 +1,468 @@
+diff --git a/Il2CppInterop.Runtime/Injection/ModuleImages.cs b/Il2CppInterop.Runtime/Injection/ModuleImages.cs
+new file mode 100644
+index 0000000..7cce395
+--- /dev/null
++++ b/Il2CppInterop.Runtime/Injection/ModuleImages.cs
+@@ -0,0 +1,68 @@
++// SPDX-License-Identifier: LGPL-3.0-only
++using System;
++using System.Collections.Concurrent;
++using System.Collections.Generic;
++using System.IO;
++using System.Security.Cryptography;
++using System.Threading;
++
++namespace Il2CppInterop.Runtime.Injection;
++
++/// <summary>
++///     SHA-256 of the game's loaded images (GameAssembly and UnityPlayer), read once per run.
++/// </summary>
++/// <remarks>
++///     Every native binding checks the image it was inspected against, and each check used to read the whole file again:
++///     about 0.1 s for GameAssembly, twenty-odd times a start. A mapped image cannot be rewritten while the game runs, so
++///     the first read stands for the run. A read that fails is not kept, so the next check tries again.
++/// </remarks>
++internal static class ModuleImages
++{
++    private static readonly ConcurrentDictionary<string, Lazy<string>> Hashes = new(StringComparer.OrdinalIgnoreCase);
++
++    internal static string Sha256(string path)
++    {
++        var key = Path.GetFullPath(path);
++        var entry = Hashes.GetOrAdd(key, static file => new Lazy<string>(() => Read(file), LazyThreadSafetyMode.ExecutionAndPublication));
++        try
++        {
++            return entry.Value;
++        }
++        catch
++        {
++            Hashes.TryRemove(new KeyValuePair<string, Lazy<string>>(key, entry));
++            throw;
++        }
++    }
++
++    /// <summary>Starts reading both images on a worker, so the first check finds them ready.</summary>
++    internal static void Prepare()
++    {
++        var directory = Path.GetDirectoryName(Environment.ProcessPath);
++        if (string.IsNullOrEmpty(directory))
++            return;
++        foreach (var name in new[] { "GameAssembly.dll", "UnityPlayer.dll" })
++        {
++            var path = Path.Combine(directory, name);
++            if (!File.Exists(path))
++                continue;
++            ThreadPool.UnsafeQueueUserWorkItem(static file =>
++            {
++                try
++                {
++                    Sha256(file);
++                }
++                catch (Exception)
++                {
++                    // The check that needs it reads again and reports the failure.
++                }
++            }, path, preferLocal: false);
++        }
++    }
++
++    private static string Read(string path)
++    {
++        using var stream = new FileStream(path, FileMode.Open, FileAccess.Read, FileShare.Read, 1 << 20, FileOptions.SequentialScan);
++        return Convert.ToHexString(SHA256.HashData(stream));
++    }
++}
+diff --git a/Il2CppInterop.Runtime/Injection/NativeAnimationOwnership.cs b/Il2CppInterop.Runtime/Injection/NativeAnimationOwnership.cs
+index b3a2481..c6ceb26 100644
+--- a/Il2CppInterop.Runtime/Injection/NativeAnimationOwnership.cs
++++ b/Il2CppInterop.Runtime/Injection/NativeAnimationOwnership.cs
+@@ -212,10 +212,8 @@ internal static unsafe class NativeAnimationOwnership
+             if (player == null) throw new NotSupportedException("UnityPlayer is not loaded.");
+             var path = player.FileName;
+             if (string.IsNullOrEmpty(path)) throw new NotSupportedException("UnityPlayer has no file identity.");
+-            using (var stream = File.OpenRead(path))
+-            using (var hash = SHA256.Create())
+-                if (Convert.ToHexString(hash.ComputeHash(stream)) != PlayerHash)
+-                    throw new NotSupportedException("UnityPlayer does not match the animation lifetime adapter.");
++            if (ModuleImages.Sha256(path) != PlayerHash)
++                throw new NotSupportedException("UnityPlayer does not match the animation lifetime adapter.");
+             var target = player.BaseAddress + 0xAEEC30;
+             var expected = new byte[] { 0x48, 0x89, 0x5C, 0x24, 0x08, 0x57, 0x48, 0x83, 0xEC, 0x20, 0x48, 0x8B, 0xD9, 0x8B, 0xFA };
+             var actual = new byte[expected.Length];
+diff --git a/Il2CppInterop.Runtime/Injection/NativeAttributeReflection.cs b/Il2CppInterop.Runtime/Injection/NativeAttributeReflection.cs
+index a4ebd17..d598686 100644
+--- a/Il2CppInterop.Runtime/Injection/NativeAttributeReflection.cs
++++ b/Il2CppInterop.Runtime/Injection/NativeAttributeReflection.cs
+@@ -352,11 +352,9 @@ internal sealed unsafe class NativeAttributeReflection : IDisposable
+                 throw new PlatformNotSupportedException("Attribute reflection requires the inspected Windows x64 metadata-29 ABI.");
+             var module = InjectorHelpers.Il2CppModule;
+             if (string.IsNullOrEmpty(module.FileName)) throw new NotSupportedException("GameAssembly has no file identity.");
+-            using (var stream = File.OpenRead(module.FileName))
+-            using (var hash = SHA256.Create())
+-                if (Convert.ToHexString(hash.ComputeHash(stream)) !=
+-                    "9BEED2673A205A07F9CB00A6911CA7B3372F74F98F8AA05D90A021423980AA9B")
+-                    throw new NotSupportedException("GameAssembly does not match the attribute reflection adapter.");
++            if (ModuleImages.Sha256(module.FileName) !=
++                "9BEED2673A205A07F9CB00A6911CA7B3372F74F98F8AA05D90A021423980AA9B")
++                throw new NotSupportedException("GameAssembly does not match the attribute reflection adapter.");
+ 
+             (int Rva, string Bytes, string? Export)[] targets =
+             {
+diff --git a/Il2CppInterop.Runtime/Injection/NativeAudioSampleProvider.cs b/Il2CppInterop.Runtime/Injection/NativeAudioSampleProvider.cs
+index 163f139..6d0cb5b 100644
+--- a/Il2CppInterop.Runtime/Injection/NativeAudioSampleProvider.cs
++++ b/Il2CppInterop.Runtime/Injection/NativeAudioSampleProvider.cs
+@@ -391,9 +391,7 @@ public static unsafe partial class NativeAudioSampleProvider
+         private static void RequireImage(string? path, string hash)
+         {
+             if (string.IsNullOrEmpty(path)) throw new NotSupportedException("A native audio dependency has no file identity.");
+-            using var stream = File.OpenRead(path);
+-            using var algorithm = SHA256.Create();
+-            if (Convert.ToHexString(algorithm.ComputeHash(stream)) != hash)
++            if (ModuleImages.Sha256(path) != hash)
+                 throw new NotSupportedException("The native audio dependency does not match the inspected build.");
+         }
+     }
+diff --git a/Il2CppInterop.Runtime/Injection/NativeAudioTypeMetadata.cs b/Il2CppInterop.Runtime/Injection/NativeAudioTypeMetadata.cs
+index a458cfe..a6abd59 100644
+--- a/Il2CppInterop.Runtime/Injection/NativeAudioTypeMetadata.cs
++++ b/Il2CppInterop.Runtime/Injection/NativeAudioTypeMetadata.cs
+@@ -83,9 +83,7 @@ internal sealed unsafe class NativeAudioTypeMetadata : IDisposable
+             throw new InvalidOperationException("AudioType requires the matched Class::Init resolver.");
+         if (string.IsNullOrEmpty(game.FileName))
+             throw new NotSupportedException("The loaded GameAssembly has no file identity.");
+-        using var stream = File.OpenRead(game.FileName);
+-        using var hash = SHA256.Create();
+-        if (Convert.ToHexString(hash.ComputeHash(stream)) !=
++        if (ModuleImages.Sha256(game.FileName) !=
+             "9BEED2673A205A07F9CB00A6911CA7B3372F74F98F8AA05D90A021423980AA9B")
+             throw new NotSupportedException("GameAssembly differs from the inspected AudioType metadata contract.");
+     }
+diff --git a/Il2CppInterop.Runtime/Injection/NativeDelegateTargets.cs b/Il2CppInterop.Runtime/Injection/NativeDelegateTargets.cs
+index 17fc1bf..7696c71 100644
+--- a/Il2CppInterop.Runtime/Injection/NativeDelegateTargets.cs
++++ b/Il2CppInterop.Runtime/Injection/NativeDelegateTargets.cs
+@@ -417,8 +417,7 @@ internal static unsafe partial class NativeDelegateTargets
+             if (string.IsNullOrEmpty(path)) return false;
+             try
+             {
+-                using var stream = File.OpenRead(path);
+-                return Convert.ToHexString(SHA256.HashData(stream)) ==
++                return ModuleImages.Sha256(path) ==
+                     "9BEED2673A205A07F9CB00A6911CA7B3372F74F98F8AA05D90A021423980AA9B";
+             }
+             catch (Exception error) when (error is IOException or UnauthorizedAccessException) { return false; }
+diff --git a/Il2CppInterop.Runtime/Injection/NativeEventDebuggerMetadata.cs b/Il2CppInterop.Runtime/Injection/NativeEventDebuggerMetadata.cs
+index f3992de..3e89c8c 100644
+--- a/Il2CppInterop.Runtime/Injection/NativeEventDebuggerMetadata.cs
++++ b/Il2CppInterop.Runtime/Injection/NativeEventDebuggerMetadata.cs
+@@ -143,9 +143,7 @@ internal sealed unsafe partial class NativeEventDebuggerMetadata : IDisposable
+             throw new InvalidOperationException("EventDebugger preparation requires the matched Class::Init resolver.");
+         if (string.IsNullOrEmpty(game.FileName))
+             throw new NotSupportedException("The loaded GameAssembly has no file identity.");
+-        using var stream = File.OpenRead(game.FileName);
+-        using var hash = SHA256.Create();
+-        if (Convert.ToHexString(hash.ComputeHash(stream)) !=
++        if (ModuleImages.Sha256(game.FileName) !=
+             "9BEED2673A205A07F9CB00A6911CA7B3372F74F98F8AA05D90A021423980AA9B")
+             throw new NotSupportedException("GameAssembly differs from the inspected EventDebugger metadata contract.");
+     }
+diff --git a/Il2CppInterop.Runtime/Injection/NativeMethodParameterReflection.cs b/Il2CppInterop.Runtime/Injection/NativeMethodParameterReflection.cs
+index 766e084..d77e08a 100644
+--- a/Il2CppInterop.Runtime/Injection/NativeMethodParameterReflection.cs
++++ b/Il2CppInterop.Runtime/Injection/NativeMethodParameterReflection.cs
+@@ -178,11 +178,9 @@ internal sealed unsafe partial class NativeMethodParameterReflection : IDisposab
+             var path = module.FileName;
+             if (string.IsNullOrEmpty(path))
+                 throw new NotSupportedException("GameAssembly has no file identity.");
+-            using (var stream = File.OpenRead(path))
+-            using (var hash = SHA256.Create())
+-                if (Convert.ToHexString(hash.ComputeHash(stream)) !=
+-                    "9BEED2673A205A07F9CB00A6911CA7B3372F74F98F8AA05D90A021423980AA9B")
+-                    throw new NotSupportedException("GameAssembly does not match the parameter reflection adapter.");
++            if (ModuleImages.Sha256(path) !=
++                "9BEED2673A205A07F9CB00A6911CA7B3372F74F98F8AA05D90A021423980AA9B")
++                throw new NotSupportedException("GameAssembly does not match the parameter reflection adapter.");
+ 
+             var nameTarget = RequireEntry(0x5370A0, "0FB641523BD0720333C0C3F641530274");
+             var parametersTarget = RequireEntry(0x4C8900, "48895C241048896C2418488974242057");
+diff --git a/Il2CppInterop.Runtime/Injection/NativeMovieTextureMetadata.cs b/Il2CppInterop.Runtime/Injection/NativeMovieTextureMetadata.cs
+index ef6d1e2..a2f8fd1 100644
+--- a/Il2CppInterop.Runtime/Injection/NativeMovieTextureMetadata.cs
++++ b/Il2CppInterop.Runtime/Injection/NativeMovieTextureMetadata.cs
+@@ -86,9 +86,7 @@ internal sealed unsafe partial class NativeMovieTextureMetadata : IDisposable
+             throw new InvalidOperationException("MovieTexture requires the matched Class::Init resolver.");
+         if (string.IsNullOrEmpty(game.FileName))
+             throw new NotSupportedException("The loaded GameAssembly has no file identity.");
+-        using var stream = File.OpenRead(game.FileName);
+-        using var hash = SHA256.Create();
+-        if (Convert.ToHexString(hash.ComputeHash(stream)) !=
++        if (ModuleImages.Sha256(game.FileName) !=
+             "9BEED2673A205A07F9CB00A6911CA7B3372F74F98F8AA05D90A021423980AA9B")
+             throw new NotSupportedException("GameAssembly differs from the inspected MovieTexture metadata contract.");
+     }
+diff --git a/Il2CppInterop.Runtime/Injection/NativeNavMeshDataMetadata.cs b/Il2CppInterop.Runtime/Injection/NativeNavMeshDataMetadata.cs
+index b81ea7b..8c33755 100644
+--- a/Il2CppInterop.Runtime/Injection/NativeNavMeshDataMetadata.cs
++++ b/Il2CppInterop.Runtime/Injection/NativeNavMeshDataMetadata.cs
+@@ -127,9 +127,7 @@ internal sealed unsafe partial class NativeNavMeshDataMetadata : IDisposable
+         var path = module.FileName;
+         if (string.IsNullOrEmpty(path))
+             throw new NotSupportedException("The loaded GameAssembly has no file identity.");
+-        using var stream = File.OpenRead(path);
+-        using var hash = SHA256.Create();
+-        if (Convert.ToHexString(hash.ComputeHash(stream)) !=
++        if (ModuleImages.Sha256(path) !=
+             "9BEED2673A205A07F9CB00A6911CA7B3372F74F98F8AA05D90A021423980AA9B")
+             throw new NotSupportedException("GameAssembly does not match the inspected NavMeshData class contract.");
+     }
+diff --git a/Il2CppInterop.Runtime/Injection/NativeNavMeshDataMethods.cs b/Il2CppInterop.Runtime/Injection/NativeNavMeshDataMethods.cs
+index 7181289..4ac6347 100644
+--- a/Il2CppInterop.Runtime/Injection/NativeNavMeshDataMethods.cs
++++ b/Il2CppInterop.Runtime/Injection/NativeNavMeshDataMethods.cs
+@@ -253,11 +253,9 @@ internal sealed unsafe class NativeNavMeshDataMethods : IDisposable
+                 string.Equals(module.ModuleName, "UnityPlayer.dll", StringComparison.OrdinalIgnoreCase));
+             if (player == null || string.IsNullOrEmpty(player.FileName))
+                 throw new NotSupportedException("The loaded UnityPlayer has no file identity.");
+-            using (var stream = File.OpenRead(player.FileName))
+-            using (var hash = SHA256.Create())
+-                if (Convert.ToHexString(hash.ComputeHash(stream)) !=
+-                    "DD22770D205DF6125A8BE8F391DC8B55B2E7AE0B7BAABCFCCDDC3945A923EEB6")
+-                    throw new NotSupportedException("UnityPlayer does not match the inspected NavMeshData ABI.");
++            if (ModuleImages.Sha256(player.FileName) !=
++                "DD22770D205DF6125A8BE8F391DC8B55B2E7AE0B7BAABCFCCDDC3945A923EEB6")
++                throw new NotSupportedException("UnityPlayer does not match the inspected NavMeshData ABI.");
+ 
+             (string Name, int Rva)[] signatures =
+             {
+diff --git a/Il2CppInterop.Runtime/Injection/NativeNavigationCalls.cs b/Il2CppInterop.Runtime/Injection/NativeNavigationCalls.cs
+index 60fa225..d7ce06a 100644
+--- a/Il2CppInterop.Runtime/Injection/NativeNavigationCalls.cs
++++ b/Il2CppInterop.Runtime/Injection/NativeNavigationCalls.cs
+@@ -153,10 +153,8 @@ public static unsafe class NativeNavigationCalls
+                 string.Equals(module.ModuleName, "UnityPlayer.dll", StringComparison.OrdinalIgnoreCase));
+             if (player == null || string.IsNullOrEmpty(player.FileName))
+                 throw new NotSupportedException("The loaded UnityPlayer has no file identity.");
+-            using (var stream = File.OpenRead(player.FileName))
+-            using (var hash = SHA256.Create())
+-                if (Convert.ToHexString(hash.ComputeHash(stream)) != PlayerHash)
+-                    throw new NotSupportedException("UnityPlayer does not match the inspected triangulation output ABI.");
++            if (ModuleImages.Sha256(player.FileName) != PlayerHash)
++                throw new NotSupportedException("UnityPlayer does not match the inspected triangulation output ABI.");
+             Calculate = IL2CPP.il2cpp_resolve_icall(ICall);
+             if (Calculate != player.BaseAddress + 0x16B840)
+                 throw new NotSupportedException("The triangulation internal call does not match its inspected binding.");
+diff --git a/Il2CppInterop.Runtime/Injection/NativeParticleTriggerCalls.Binding.cs b/Il2CppInterop.Runtime/Injection/NativeParticleTriggerCalls.Binding.cs
+index 1b5ce09..7ab2823 100644
+--- a/Il2CppInterop.Runtime/Injection/NativeParticleTriggerCalls.Binding.cs
++++ b/Il2CppInterop.Runtime/Injection/NativeParticleTriggerCalls.Binding.cs
+@@ -62,10 +62,8 @@ public static unsafe partial class NativeParticleTriggerCalls
+                 string.Equals(module.ModuleName, "UnityPlayer.dll", StringComparison.OrdinalIgnoreCase));
+             if (player == null || string.IsNullOrEmpty(player.FileName))
+                 throw new NotSupportedException("The loaded UnityPlayer has no file identity.");
+-            using (var stream = File.OpenRead(player.FileName))
+-            using (var hash = SHA256.Create())
+-                if (Convert.ToHexString(hash.ComputeHash(stream)) != PlayerHash)
+-                    throw new NotSupportedException("UnityPlayer does not match the inspected particle trigger ABI.");
++            if (ModuleImages.Sha256(player.FileName) != PlayerHash)
++                throw new NotSupportedException("UnityPlayer does not match the inspected particle trigger ABI.");
+             GetData = IL2CPP.il2cpp_resolve_icall("UnityEngine.ParticleSystemExtensionsImpl::GetTriggerParticlesWithData");
+             if (GetData != player.BaseAddress + 0x285330)
+                 throw new NotSupportedException("The particle trigger internal call does not match its inspected binding.");
+diff --git a/Il2CppInterop.Runtime/Injection/NativeScreenCalls.cs b/Il2CppInterop.Runtime/Injection/NativeScreenCalls.cs
+index b3ef683..c559a13 100644
+--- a/Il2CppInterop.Runtime/Injection/NativeScreenCalls.cs
++++ b/Il2CppInterop.Runtime/Injection/NativeScreenCalls.cs
+@@ -219,10 +219,8 @@ public static unsafe partial class NativeScreenCalls
+                 string.Equals(module.ModuleName, "UnityPlayer.dll", StringComparison.OrdinalIgnoreCase));
+             if (player == null || string.IsNullOrEmpty(player.FileName))
+                 throw new NotSupportedException("The loaded UnityPlayer has no file identity.");
+-            using (var stream = File.OpenRead(player.FileName))
+-            using (var hash = SHA256.Create())
+-                if (Convert.ToHexString(hash.ComputeHash(stream)) != PlayerHash)
+-                    throw new NotSupportedException("UnityPlayer does not match the inspected Screen ABI.");
++            if (ModuleImages.Sha256(player.FileName) != PlayerHash)
++                throw new NotSupportedException("UnityPlayer does not match the inspected Screen ABI.");
+             PlayerBase = player.BaseAddress;
+             GetDisplay = IL2CPP.il2cpp_resolve_icall("UnityEngine.Screen::GetMainWindowDisplayInfo_Injected");
+             MoveWindow = IL2CPP.il2cpp_resolve_icall("UnityEngine.Screen::MoveMainWindowImpl_Injected");
+diff --git a/Il2CppInterop.Runtime/Injection/NativeShaderWarmupCalls.Binding.cs b/Il2CppInterop.Runtime/Injection/NativeShaderWarmupCalls.Binding.cs
+index 0ea4736..6ca2c52 100644
+--- a/Il2CppInterop.Runtime/Injection/NativeShaderWarmupCalls.Binding.cs
++++ b/Il2CppInterop.Runtime/Injection/NativeShaderWarmupCalls.Binding.cs
+@@ -69,10 +69,8 @@ public static unsafe partial class NativeShaderWarmupCalls
+                 string.Equals(module.ModuleName, "UnityPlayer.dll", StringComparison.OrdinalIgnoreCase));
+             if (player == null || string.IsNullOrEmpty(player.FileName))
+                 throw new NotSupportedException("The loaded UnityPlayer has no file identity.");
+-            using (var stream = File.OpenRead(player.FileName))
+-            using (var hash = SHA256.Create())
+-                if (Convert.ToHexString(hash.ComputeHash(stream)) != PlayerHash)
+-                    throw new NotSupportedException("UnityPlayer does not match the inspected shader warm-up ABI.");
++            if (ModuleImages.Sha256(player.FileName) != PlayerHash)
++                throw new NotSupportedException("UnityPlayer does not match the inspected shader warm-up ABI.");
+ 
+             Warmup = IL2CPP.il2cpp_resolve_icall("UnityEngine.Experimental.Rendering.ShaderWarmup::WarmupShader_Injected");
+             WarmupCollection = IL2CPP.il2cpp_resolve_icall("UnityEngine.Experimental.Rendering.ShaderWarmup::WarmupShaderFromCollection_Injected");
+diff --git a/Il2CppInterop.Runtime/Injection/NativeStyleEnumMetadata.cs b/Il2CppInterop.Runtime/Injection/NativeStyleEnumMetadata.cs
+index 7a1e529..1aaac5a 100644
+--- a/Il2CppInterop.Runtime/Injection/NativeStyleEnumMetadata.cs
++++ b/Il2CppInterop.Runtime/Injection/NativeStyleEnumMetadata.cs
+@@ -50,9 +50,7 @@ internal sealed unsafe partial class NativeStyleEnumMetadata : IDisposable
+             throw new InvalidOperationException("ValuesEnum requires the matched Class::Init resolver.");
+         if (string.IsNullOrEmpty(game.FileName))
+             throw new NotSupportedException("The loaded GameAssembly has no file identity.");
+-        using var stream = File.OpenRead(game.FileName);
+-        using var hash = SHA256.Create();
+-        if (Convert.ToHexString(hash.ComputeHash(stream)) !=
++        if (ModuleImages.Sha256(game.FileName) !=
+             "9BEED2673A205A07F9CB00A6911CA7B3372F74F98F8AA05D90A021423980AA9B")
+             throw new NotSupportedException("GameAssembly differs from the inspected ValuesEnum metadata contract.");
+     }
+diff --git a/Il2CppInterop.Runtime/Injection/NativeTransitionAnimations.cs b/Il2CppInterop.Runtime/Injection/NativeTransitionAnimations.cs
+index 6ed0049..3240798 100644
+--- a/Il2CppInterop.Runtime/Injection/NativeTransitionAnimations.cs
++++ b/Il2CppInterop.Runtime/Injection/NativeTransitionAnimations.cs
+@@ -119,11 +119,9 @@ public static class NativeTransitionAnimations
+                 Runtime.UnityVersion != new Version(2022, 2, 16) || Domain == IntPtr.Zero ||
+                 UnityVersionHandler.methodInfoStructHandler is not NativeMethodInfoStructHandler_29_1)
+                 throw new PlatformNotSupportedException("Transition animations require the inspected Windows x64 metadata-29 ABI.");
+-            using (var stream = File.OpenRead(InjectorHelpers.Il2CppModule.FileName!))
+-            using (var hash = SHA256.Create())
+-                if (Convert.ToHexString(hash.ComputeHash(stream)) !=
+-                    "9BEED2673A205A07F9CB00A6911CA7B3372F74F98F8AA05D90A021423980AA9B")
+-                    throw new NotSupportedException("Transition animations require the inspected GameAssembly image.");
++            if (ModuleImages.Sha256(InjectorHelpers.Il2CppModule.FileName!) !=
++                "9BEED2673A205A07F9CB00A6911CA7B3372F74F98F8AA05D90A021423980AA9B")
++                throw new NotSupportedException("Transition animations require the inspected GameAssembly image.");
+ 
+             image = IL2CPP.GetIl2CppImage(AssemblyName);
+             if (image == IntPtr.Zero)
+diff --git a/Il2CppInterop.Runtime/Injection/NativeTypeNameLookup.cs b/Il2CppInterop.Runtime/Injection/NativeTypeNameLookup.cs
+index d01e524..8252f19 100644
+--- a/Il2CppInterop.Runtime/Injection/NativeTypeNameLookup.cs
++++ b/Il2CppInterop.Runtime/Injection/NativeTypeNameLookup.cs
+@@ -195,10 +195,9 @@ internal sealed unsafe partial class NativeTypeNameLookup : IDisposable
+             RequireContext();
+             var module = InjectorHelpers.Il2CppModule;
+             if (string.IsNullOrEmpty(module.FileName)) throw new NotSupportedException("GameAssembly has no file identity.");
+-            using (var stream = File.OpenRead(module.FileName))
+-                if (Convert.ToHexString(SHA256.HashData(stream)) !=
+-                    "9BEED2673A205A07F9CB00A6911CA7B3372F74F98F8AA05D90A021423980AA9B")
+-                    throw new NotSupportedException("GameAssembly differs from the native type-name parser contract.");
++            if (ModuleImages.Sha256(module.FileName) !=
++                "9BEED2673A205A07F9CB00A6911CA7B3372F74F98F8AA05D90A021423980AA9B")
++                throw new NotSupportedException("GameAssembly differs from the native type-name parser contract.");
+             var address = RequireEntry(0x5521D0, 743,
+                 "DF4D80B61F89E653A0FA5C3BD817CD47AFE639E459EBA55BCE270CB234390B1A");
+             var compare = RequireEntry(0x4AD750, 401,
+diff --git a/Il2CppInterop.Runtime/Injection/NativeTypePublication.cs b/Il2CppInterop.Runtime/Injection/NativeTypePublication.cs
+index 06d971c..0278f46 100644
+--- a/Il2CppInterop.Runtime/Injection/NativeTypePublication.cs
++++ b/Il2CppInterop.Runtime/Injection/NativeTypePublication.cs
+@@ -29,11 +29,9 @@ internal static class NativeTypePublication
+             string.Equals(module.ModuleName, "UnityPlayer.dll", StringComparison.OrdinalIgnoreCase));
+         if (player == null || string.IsNullOrEmpty(player.FileName) || player.ModuleMemorySize < 0x1C884A8)
+             throw new NotSupportedException("The Unity player startup image is unavailable.");
+-        using (var stream = File.OpenRead(player.FileName))
+-        using (var hash = SHA256.Create())
+-            if (Convert.ToHexString(hash.ComputeHash(stream)) !=
+-                "DD22770D205DF6125A8BE8F391DC8B55B2E7AE0B7BAABCFCCDDC3945A923EEB6")
+-                throw new NotSupportedException("UnityPlayer does not match the inspected early type publication contract.");
++        if (ModuleImages.Sha256(player.FileName) !=
++            "DD22770D205DF6125A8BE8F391DC8B55B2E7AE0B7BAABCFCCDDC3945A923EEB6")
++            throw new NotSupportedException("UnityPlayer does not match the inspected early type publication contract.");
+         return player.BaseAddress;
+     }
+ 
+diff --git a/Il2CppInterop.Runtime/Injection/NativeVfxSpawnerState.Binding.cs b/Il2CppInterop.Runtime/Injection/NativeVfxSpawnerState.Binding.cs
+index c6e7868..dd2da10 100644
+--- a/Il2CppInterop.Runtime/Injection/NativeVfxSpawnerState.Binding.cs
++++ b/Il2CppInterop.Runtime/Injection/NativeVfxSpawnerState.Binding.cs
+@@ -227,9 +227,7 @@ public static unsafe partial class NativeVfxSpawnerState
+ 
+         private static void RequireHash(string path, string expected)
+         {
+-            using var stream = File.OpenRead(path);
+-            using var hash = SHA256.Create();
+-            if (Convert.ToHexString(hash.ComputeHash(stream)) != expected)
++            if (ModuleImages.Sha256(path) != expected)
+                 throw new NotSupportedException("The loaded native image does not match the inspected VFX spawner ownership contract.");
+         }
+ 
+diff --git a/Il2CppInterop.Runtime/Injection/NativeVideoPlaybackMetadata.cs b/Il2CppInterop.Runtime/Injection/NativeVideoPlaybackMetadata.cs
+index f3e8042..51a6479 100644
+--- a/Il2CppInterop.Runtime/Injection/NativeVideoPlaybackMetadata.cs
++++ b/Il2CppInterop.Runtime/Injection/NativeVideoPlaybackMetadata.cs
+@@ -104,9 +104,7 @@ internal sealed unsafe partial class NativeVideoPlaybackMetadata : IDisposable
+     {
+         if (string.IsNullOrEmpty(path))
+             throw new NotSupportedException("A native video dependency has no file identity.");
+-        using var stream = File.OpenRead(path);
+-        using var hash = SHA256.Create();
+-        if (Convert.ToHexString(hash.ComputeHash(stream)) != expected)
++        if (ModuleImages.Sha256(path) != expected)
+             throw new NotSupportedException("A native video dependency differs from the inspected image: " + Path.GetFileName(path));
+     }
+ 
+diff --git a/Il2CppInterop.Runtime/Injection/NativeVisualPredicate.cs b/Il2CppInterop.Runtime/Injection/NativeVisualPredicate.cs
+index 9c6be7a..708934d 100644
+--- a/Il2CppInterop.Runtime/Injection/NativeVisualPredicate.cs
++++ b/Il2CppInterop.Runtime/Injection/NativeVisualPredicate.cs
+@@ -119,11 +119,9 @@ public static unsafe partial class NativeVisualPredicate
+             // These exception entry points and method layouts are specific to the inspected player.
+             if (UnityVersionHandler.classStructHandler is not NativeClassStructHandler_29_1)
+                 throw new PlatformNotSupportedException("Visual predicates require metadata-29 class layouts.");
+-            using (var stream = File.OpenRead(InjectorHelpers.Il2CppModule.FileName!))
+-            using (var hash = SHA256.Create())
+-                if (Convert.ToHexString(hash.ComputeHash(stream)) !=
+-                    "9BEED2673A205A07F9CB00A6911CA7B3372F74F98F8AA05D90A021423980AA9B")
+-                    throw new NotSupportedException("Visual predicates require the inspected GameAssembly image.");
++            if (ModuleImages.Sha256(InjectorHelpers.Il2CppModule.FileName!) !=
++                "9BEED2673A205A07F9CB00A6911CA7B3372F74F98F8AA05D90A021423980AA9B")
++                throw new NotSupportedException("Visual predicates require the inspected GameAssembly image.");
+             var entries = NativeCallbackExceptions.GetBooleanObjectTarget();
+             Domain = IL2CPP.il2cpp_domain_get();
+             VisualElement = IL2CPP.GetIl2CppClass("UnityEngine.UIElementsModule.dll", "UnityEngine.UIElements", "VisualElement");
+diff --git a/Il2CppInterop.Runtime/Injection/NativeWebRequestConstruction.Binding.cs b/Il2CppInterop.Runtime/Injection/NativeWebRequestConstruction.Binding.cs
+index 4cda519..9315d66 100644
+--- a/Il2CppInterop.Runtime/Injection/NativeWebRequestConstruction.Binding.cs
++++ b/Il2CppInterop.Runtime/Injection/NativeWebRequestConstruction.Binding.cs
+@@ -272,9 +272,7 @@ public static unsafe partial class NativeWebRequestConstruction
+ 
+         private static void RequireHash(string path, string expected)
+         {
+-            using var stream = File.OpenRead(path);
+-            using var hash = SHA256.Create();
+-            if (Convert.ToHexString(hash.ComputeHash(stream)) != expected)
++            if (ModuleImages.Sha256(path) != expected)
+                 throw new NotSupportedException("The loaded native image does not match the inspected web request ownership contract.");
+         }
+ 
+diff --git a/Il2CppInterop.Runtime/Injection/NativeWwwMetadata.cs b/Il2CppInterop.Runtime/Injection/NativeWwwMetadata.cs
+index 904a77d..5575cc7 100644
+--- a/Il2CppInterop.Runtime/Injection/NativeWwwMetadata.cs
++++ b/Il2CppInterop.Runtime/Injection/NativeWwwMetadata.cs
+@@ -85,9 +85,7 @@ internal sealed unsafe partial class NativeWwwMetadata : IDisposable
+             throw new InvalidOperationException("WWW requires the matched Class::Init resolver.");
+         if (string.IsNullOrEmpty(game.FileName))
+             throw new NotSupportedException("The loaded GameAssembly has no file identity.");
+-        using var stream = File.OpenRead(game.FileName);
+-        using var hash = SHA256.Create();
+-        if (Convert.ToHexString(hash.ComputeHash(stream)) !=
++        if (ModuleImages.Sha256(game.FileName) !=
+             "9BEED2673A205A07F9CB00A6911CA7B3372F74F98F8AA05D90A021423980AA9B")
+             throw new NotSupportedException("GameAssembly differs from the inspected WWW metadata contract.");
+     }
+diff --git a/Il2CppInterop.Runtime/Startup/Il2CppInteropRuntime.cs b/Il2CppInterop.Runtime/Startup/Il2CppInteropRuntime.cs
+index acebbf9..792f3ed 100644
+--- a/Il2CppInterop.Runtime/Startup/Il2CppInteropRuntime.cs
++++ b/Il2CppInterop.Runtime/Startup/Il2CppInteropRuntime.cs
+@@ -81,6 +81,8 @@ public sealed class Il2CppInteropRuntime : BaseHost
+             if (nativeJobState != 2) Volatile.Write(ref nativeJobState, 0);
+         }
+         UnityVersionHandler.RecalculateHandlers();
++        // The native bindings check GameAssembly and UnityPlayer against the builds they were inspected on.
++        ModuleImages.Prepare();
+         base.Start();
+         lock (NativeJobGate)
+         {

@@ -86,6 +86,10 @@
     "refusedToast": "This world's save couldn't be loaded. Quit to the title screen to restore an earlier save.",
     "clientDamagedToast": "Your save on this server looks damaged. Earlier copies of it are kept.",
     "clientRefusedToast": "Your save on this server couldn't be loaded. Earlier copies of it are kept.",
+    "notSavedToast": "This world wasn't saved: its Modstoke data couldn't be read, and saving over it could lose it. Modstoke tries again at the next save.",
+    "playerNotSavedToast": "Your player wasn't saved: Modstoke couldn't save its item data safely. Details are in the log.",
+    "savingPausedToast": "Saving is paused: this world's Modstoke data couldn't be read when it loaded. Modstoke tries again at each save.",
+    "savingResumedToast": "This world's Modstoke data was read after all, so saving works again.",
     "checking": "Checking this save…",
     "noOther": "No earlier copy of this save differs from it. Continue again to try it as it is."
   },
@@ -210,6 +214,7 @@
       "narrationSpeed": { "name": "Narration speed", "about": "How fast the voice reads." },
       "narrationDetails": { "name": "Read descriptions", "about": "After a setting's name and value, the voice reads what it does and its default." },
       "narrationMessages": { "name": "Read game messages", "about": "In play, the voice reads the game's messages and banners as they come up: pickups, hints, objectives and warnings, with the key a message names." },
+      "narrationLook": { "name": "Read what you look at", "about": "In play, once your view rests on something, the voice says what the interact key would do: the name of what it would pick up, such as rope or a stick, or what it would do, such as open or sleep." },
       "highContrast": { "name": "High contrast", "about": "Modstoke's menus get a darker backdrop, brighter secondary text and firmer lines and boxes, and messages, banners and status plates in play sit on darker plates, so they stand out more clearly over the world." },
       "reduceMotion": { "name": "Reduce menu motion", "about": "In Modstoke's menus the focus jumps instead of gliding, text no longer jolts or flickers, screens fade in without rising, and loading pictures hold still." },
       "loadingScreen": { "name": "Loading screen", "about": "Modstoke's loading screen with pictures of the island and your own photos, or the game's own." },
@@ -582,7 +587,7 @@
       "enemies": { "name": "Enemies", "about": "Whether enemies appear on the island at all." },
       "enemyHealth": { "name": "Enemy health", "about": "How much health enemies start with." },
       "enemyDamage": { "name": "Enemy damage", "about": "How much damage enemies deal." },
-      "enemyArmor": { "name": "Enemy armor", "about": "How strong enemy armor is." },
+      "enemyArmor": { "name": "Enemy armour", "about": "How strong enemy armour is." },
       "enemyAggression": { "name": "Enemy aggression", "about": "How aggressive enemies are." },
       "searchParties": { "name": "Search parties", "about": "How often enemies send out search parties." },
       "animals": { "name": "Animals", "about": "How often animals appear on the island." },
@@ -1115,6 +1120,14 @@
     "later": "Later",
     "hungTitle": "DirectX 12 stopped responding",
     "hungBody": "The graphics card stopped responding on DirectX 12 last time and the game closed. From its next start the game draws with DirectX 11 again, as it ships.",
+    "crashTitle": "The game closed with an error",
+    "crashBody": "Last time {mod} stopped the game with an error. If it happens again, turn {mod} off in Mods.",
+    "openMods": "Open Mods",
+    "safeTitle": "Started without some mods",
+    "safeBody": "The game closed before you could play the last two times, so this start leaves out {mods}. Turn them off, or keep them and they load again next start.",
+    "safeAll": "every mod",
+    "safeMore": { "one": "{count} more", "other": "{count} more" },
+    "turnOff": "Turn off",
     "quit": "Quit"
   },
 
@@ -1200,6 +1213,7 @@
       "players": "Players",
       "ping": "Ping",
       "pingValue": "{ping} ms",
+      "rules": "Rules: {preset}",
       "modstoke": "Modstoke",
       "full": "Full"
     },
@@ -1241,7 +1255,8 @@
     "noModContent": "no mod content",
     "title": {
       "modsDontMatch": "Mods don't match",
-      "couldNotJoin": "Couldn't join"
+      "couldNotJoin": "Couldn't join",
+      "networkBan": "Network ban"
     },
     "modsDiffer": "Your mods don't match this server's.",
     "install": "Install {mods}.",
@@ -1271,6 +1286,20 @@
     "checkNeedsMore": "This server's Modstoke join check needs something your Modstoke doesn't offer.",
     "checkMismatch": "This server's Modstoke join check doesn't match yours.",
     "checkBrokeOff": "Modstoke's join check with this server broke off."
+  },
+
+  "bans": {
+    "refused": "Your account is on Modstoke's ban list, which this server follows: {category}, {ends}. Appeal at",
+    "until": "until {date:g} UTC",
+    "permanent": "permanent",
+    "category": {
+      "movement": "movement cheats",
+      "damage": "damage cheats",
+      "items": "item cheats",
+      "building": "building cheats",
+      "evasion": "ban evasion",
+      "other": "another reason"
+    }
   },
 
   "content": {
@@ -1322,12 +1351,97 @@
       "all": "All"
     }
   },
+  "water": {
+    "rule": {
+      "section": "Water",
+      "name": "Diving",
+      "about": "How your body holds up under water. Vanilla is the game's own: when your lungs run out you die at once. Struggle gives a few seconds of fighting for air, which cost health, to reach the surface. Story, Survival and Real give you a diver's body: the air ring shows your urge to breathe while the oxygen behind it lasts longer, cold water shocks you and numbs your limbs, and your ears need clearing on the way down. Story is forgiving and clears your ears for you; Real uses real breath-holds and can black you out on the way up.",
+      "vanilla": "Vanilla",
+      "struggle": "Struggle",
+      "story": "Story",
+      "survival": "Survival",
+      "real": "Real"
+    },
+    "rescue": {
+      "prompt": "Pull {name} up",
+      "someone": "someone"
+    },
+    "diver": {
+      "ears": "Ears",
+      "burst": "Burst eardrum",
+      "cold": "Cold water",
+      "numb": "Numb limbs",
+      "equalizeHint": "Your ears hurt: equalize",
+      "locked": "Too deep to clear: rise a little",
+      "tooFast": "Going down too fast to clear",
+      "noseKey": "Equalize ears, clear mask",
+      "noseAbout": "A press clears your ears on the way down, as a diver pinches and blows: every couple of metres, before it hurts. Held with a flooded mask, it blows the water out of the mask through your nose, which costs some of your breath.",
+      "flooded": "Your mask is flooded: hold to clear it"
+    }
+  },
   "hud": {
     "section": "HUD",
     "breakFree": "Hold to break free",
+    "pickupFull": "Full",
+    "pages": {
+      "items": "Items",
+      "gear": "Gear",
+      "weapons": "Weapons",
+      "weaponsNumbered": "Weapons {page}",
+      "building": "Building"
+    },
+    "prompt": {
+      "open": "Open",
+      "unlock": "Unlock",
+      "climb": "Climb",
+      "row": "Row",
+      "refill": "Refill",
+      "fill": "Fill",
+      "drink": "Drink",
+      "sleep": "Sleep",
+      "noSleep": "Can't sleep now",
+      "save": "Save",
+      "store": "Store",
+      "feed": "Feed",
+      "reload": "Reload",
+      "trigger": "Trigger",
+      "take": "Take",
+      "push": "Push",
+      "ride": "Ride",
+      "drive": "Drive",
+      "getIn": "Get in",
+      "grab": "Grab",
+      "carry": "Carry",
+      "kick": "Kick",
+      "revive": "Revive",
+      "helpUp": "Help up",
+      "tapShoulder": "Tap shoulder",
+      "giveItem": "Give item",
+      "orders": "Orders",
+      "light": "Light fire",
+      "cook": "Cook",
+      "reset": "Reset",
+      "breakFree": "Break free"
+    },
     "waitForSave": "One moment: the player who dropped this is still saving.",
     "readKey": "{message}. Key: {key}",
     "readButton": "{message}. Button: {key}",
+    "magazines": {
+      "filled": "Pressed {rounds} rounds in: {full} of {carried} magazines are full.",
+      "full": "Your magazines are already full.",
+      "none": "You have no loose rounds that fit.",
+      "remote": "For now, magazines can only be filled in your own world."
+    },
+    "speedloaders": {
+      "filled": "Loaded {rounds} rounds: {full} of {carried} speedloaders are full.",
+      "full": "Your speedloaders are already full.",
+      "none": "You have no loose rounds that fit.",
+      "remote": "For now, speedloaders can only be filled in your own world."
+    },
+    "brass": {
+      "gathered": "Picked up {count} spent cases.",
+      "full": "No room in your pockets for more brass."
+    },
     "profile": {
       "name": "HUD",
       "about": "How much the screen shows. Immersive keeps only messages on screen and puts the rest on the watch; Field shows what matters while it matters; Full shows everything all the time.",
@@ -1342,5 +1456,32 @@
     "about": "What metal and polished surfaces in your hands reflect. Surroundings shows as much of the sky as reaches you, dimmer under trees and dark in caves and shelters. Original keeps the game's single forest reflection everywhere. Under it the dark metal of some Modstoke Armory weapons looks almost black.",
     "surroundings": "Surroundings",
     "original": "Original"
+  },
+  "controller": {
+    "section": "Controller feel",
+    "triggers": { "name": "Adaptive triggers", "about": "How firmly a DualSense's triggers push back: the break of each gun's trigger, the weight of a bowstring, a dead trigger on an empty gun. At 0% the triggers stay free." },
+    "triggerRumble": { "name": "Trigger rumble", "about": "How strongly the triggers themselves kick when you fire: the trigger motors of an Xbox controller, a buzz in a DualSense's trigger. At 0% only the controller's body vibrates." },
+    "textures": { "name": "HD haptics", "about": "How strongly a DualSense on its USB cable plays the feel of what happens through its grips: a gun's bolt, footsteps on gravel, rain, a chainsaw's engine. At 0% only the rumble stays." },
+    "world": { "name": "World in the grips", "about": "With HD haptics, feel each step by the ground underfoot (grass, gravel, wood, metal, snow, water), the weight of a landing, and rain falling on you." },
+    "speaker": { "name": "Controller speaker", "about": "Sounds from a DualSense's speaker over USB: friends on the walkie-talkie, your radio's click, an empty gun's click, scope turret ticks. A headset in the pad's jack takes them instead. 0 turns it off." },
+    "light": { "name": "Controller light", "about": "A DualSense's light shows your health, from green to red, and pulses when you are close to death." },
+    "gyro": {
+      "section": "Gyro aim",
+      "mode": { "name": "Gyro aim", "about": "Turn the view by turning a DualSense, for fine aim on top of the stick. While aiming works only with a weapon raised; Always works whenever you can look around.", "off": "Off", "aiming": "While aiming", "always": "Always" },
+      "speed": { "name": "Gyro speed", "about": "How far the view turns for each degree you turn the controller: at 1× the view turns as far as the controller. Scopes slow it down like the stick." },
+      "invert": { "name": "Invert gyro pitch", "about": "Tilting the controller's front up turns the view down." },
+      "touch": { "name": "Touchpad holds the aim", "about": "While a finger rests on the touchpad the gyro pauses, so you can bring the controller back to a comfortable position without moving the view." }
+    },
+    "touchpad": {
+      "section": "Touchpad gestures",
+      "enabled": { "name": "Touchpad gestures", "about": "Swipe a DualSense's touchpad up, down, left or right, or tap it with two fingers, for the actions below. Clicking the touchpad still does what it always did." },
+      "up": "Swipe up",
+      "down": "Swipe down",
+      "left": "Swipe left",
+      "right": "Swipe right",
+      "tap": "Two-finger tap",
+      "gesture": "What this gesture does in the world. With the inventory or the book open, their own gesture closes them.",
+      "action": { "nothing": "Nothing", "inventory": "Inventory", "gps": "GPS", "book": "Survival book", "light": "Lighter or flashlight", "photo": "Photo mode" }
+    }
   }
 }

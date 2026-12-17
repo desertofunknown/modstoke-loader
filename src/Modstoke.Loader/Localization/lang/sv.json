@@ -86,6 +86,10 @@
     "refusedToast": "Den här världens sparade spel kunde inte laddas. Avsluta till huvudmenyn för att återställa ett tidigare.",
     "clientDamagedToast": "Ditt sparade spel på den här servern ser skadat ut. Tidigare kopior av det finns kvar.",
     "clientRefusedToast": "Ditt sparade spel på den här servern kunde inte laddas. Tidigare kopior av det finns kvar.",
+    "notSavedToast": "Den här världen sparades inte: dess Modstoke-data gick inte att läsa, och att spara över den kunde förlora den. Modstoke försöker igen vid nästa sparning.",
+    "playerNotSavedToast": "Din spelare sparades inte: Modstoke kunde inte spara föremålsdata säkert. Detaljer finns i loggen.",
+    "savingPausedToast": "Sparandet är pausat: den här världens Modstoke-data gick inte att läsa när den laddades. Modstoke försöker igen vid varje sparning.",
+    "savingResumedToast": "Världens Modstoke-data gick att läsa till slut, så sparandet fungerar igen.",
     "checking": "Kontrollerar det sparade spelet…",
     "noOther": "Ingen tidigare kopia skiljer sig från det här sparade spelet. Välj Fortsätt igen för att prova det som det är."
   },
@@ -210,6 +214,7 @@
       "narrationSpeed": { "name": "Uppläsningshastighet", "about": "Hur snabbt rösten läser." },
       "narrationDetails": { "name": "Läs upp beskrivningar", "about": "Efter en inställnings namn och värde läser rösten upp vad den gör och dess standardvärde." },
       "narrationMessages": { "name": "Läs upp spelets meddelanden", "about": "Under spel läser rösten upp spelets meddelanden och banderoller när de dyker upp: upplockade föremål, tips, mål och varningar, med tangenten som ett meddelande nämner." },
+      "narrationLook": { "name": "Läs upp det du tittar på", "about": "I spelet säger rösten, när blicken stannar på något, vad interaktionstangenten skulle göra: namnet på det den skulle plocka upp, till exempel ett rep eller en pinne, eller vad den skulle göra, till exempel öppna eller sova." },
       "highContrast": { "name": "Hög kontrast", "about": "Modstokes menyer får en mörkare bakgrund, ljusare sekundär text och tydligare linjer och rutor, och meddelanden, banderoller och statusskyltar i spelet ligger på mörkare plattor, så att de syns bättre mot världen." },
       "reduceMotion": { "name": "Minska rörelse i menyer", "about": "I Modstokes menyer hoppar markeringen i stället för att glida, texten rycker och flimrar inte längre, skärmar tonas in utan att glida upp och laddningsbilderna står stilla." },
       "loadingScreen": { "name": "Laddningsskärm", "about": "Modstokes laddningsskärm med bilder från ön och dina egna foton, eller spelets egen." },
@@ -1115,6 +1120,14 @@
     "later": "Senare",
     "hungTitle": "DirectX 12 slutade svara",
     "hungBody": "Grafikkortet slutade svara med DirectX 12 förra gången och spelet stängdes. Från nästa start använder spelet DirectX 11 igen, som det levereras.",
+    "crashTitle": "Spelet stängdes med ett fel",
+    "crashBody": "Förra gången stoppade {mod} spelet med ett fel. Om det händer igen, stäng av {mod} under Moddar.",
+    "openMods": "Öppna Moddar",
+    "safeTitle": "Startade utan vissa moddar",
+    "safeBody": "Spelet stängdes innan du kunde spela de två senaste gångerna, så den här starten utelämnar {mods}. Stäng av dem, eller behåll dem så laddas de igen nästa start.",
+    "safeAll": "alla moddar",
+    "safeMore": { "one": "{count} till", "other": "{count} till" },
+    "turnOff": "Stäng av",
     "quit": "Avsluta"
   },
 
@@ -1200,6 +1213,7 @@
       "players": "Spelare",
       "ping": "Ping",
       "pingValue": "{ping} ms",
+      "rules": "Regler: {preset}",
       "modstoke": "Modstoke",
       "full": "Full"
     },
@@ -1241,7 +1255,8 @@
     "noModContent": "inget moddinnehåll",
     "title": {
       "modsDontMatch": "Moddarna matchar inte",
-      "couldNotJoin": "Kunde inte gå med"
+      "couldNotJoin": "Kunde inte gå med",
+      "networkBan": "Nätverksbann"
     },
     "modsDiffer": "Dina moddar matchar inte serverns.",
     "install": "Installera {mods}.",
@@ -1271,6 +1286,20 @@
     "checkNeedsMore": "Den här serverns anslutningskontroll i Modstoke behöver något som din Modstoke inte erbjuder.",
     "checkMismatch": "Den här serverns anslutningskontroll i Modstoke matchar inte din.",
     "checkBrokeOff": "Modstokes anslutningskontroll med den här servern avbröts."
+  },
+
+  "bans": {
+    "refused": "Ditt konto finns på Modstokes bannlista, som den här servern följer: {category}, {ends}. Överklaga på",
+    "until": "till {date:g} UTC",
+    "permanent": "permanent",
+    "category": {
+      "movement": "rörelsefusk",
+      "damage": "skadefusk",
+      "items": "föremålsfusk",
+      "building": "byggfusk",
+      "evasion": "kringgående av avstängning",
+      "other": "annat skäl"
+    }
   },
 
   "content": {
@@ -1322,12 +1351,97 @@
       "all": "Alla"
     }
   },
+  "water": {
+    "rule": {
+      "section": "Vatten",
+      "name": "Dykning",
+      "about": "Hur din kropp klarar sig under vatten. Vanilla är spelet som det är: när luften tar slut dör du direkt. Kamp ger några sekunders kamp efter luft, som kostar hälsa, för att nå ytan. Berättelse, Överlevnad och Verklig ger dig en dykares kropp: luftringen visar ditt behov att andas medan syret bakom räcker längre, kallt vatten chockar dig och domnar dina armar och ben, och du måste tryckutjämna öronen på vägen ner. Berättelse är förlåtande och tryckutjämnar åt dig; Verklig använder verkliga andhållningar och kan få dig att svimma på vägen upp.",
+      "vanilla": "Vanilla",
+      "struggle": "Kamp",
+      "story": "Berättelse",
+      "survival": "Överlevnad",
+      "real": "Verklig"
+    },
+    "rescue": {
+      "prompt": "Dra upp {name}",
+      "someone": "någon"
+    },
+    "diver": {
+      "ears": "Öron",
+      "burst": "Spräckt trumhinna",
+      "cold": "Kallt vatten",
+      "numb": "Domnade lemmar",
+      "equalizeHint": "Det gör ont i öronen: tryckutjämna",
+      "locked": "För djupt för att tryckutjämna: stig lite",
+      "tooFast": "Du sjunker för fort för att tryckutjämna",
+      "noseKey": "Utjämna öronen, blås ur masken",
+      "noseAbout": "Ett tryck utjämnar öronen på väg ner, som när en dykare nyper om näsan och blåser: med några meters mellanrum, innan det gör ont. Hållen med vattenfylld mask blåser den ut vattnet genom näsan, vilket kostar lite andning.",
+      "flooded": "Masken är vattenfylld: håll för att blåsa ur den"
+    }
+  },
   "hud": {
     "section": "HUD",
     "breakFree": "Håll in för att ta dig loss",
+    "pickupFull": "Fullt",
+    "pages": {
+      "items": "Föremål",
+      "gear": "Utrustning",
+      "weapons": "Vapen",
+      "weaponsNumbered": "Vapen {page}",
+      "building": "Byggande"
+    },
+    "prompt": {
+      "open": "Öppna",
+      "unlock": "Lås upp",
+      "climb": "Klättra",
+      "row": "Ro",
+      "refill": "Fyll på",
+      "fill": "Fyll",
+      "drink": "Drick",
+      "sleep": "Sov",
+      "noSleep": "Kan inte sova nu",
+      "save": "Spara",
+      "store": "Förvara",
+      "feed": "Mata",
+      "reload": "Ladda om",
+      "trigger": "Utlös",
+      "take": "Ta",
+      "push": "Skjut",
+      "ride": "Åk",
+      "drive": "Kör",
+      "getIn": "Kliv in",
+      "grab": "Greppa",
+      "carry": "Bär",
+      "kick": "Sparka in",
+      "revive": "Återuppliva",
+      "helpUp": "Hjälp upp",
+      "tapShoulder": "Knacka på axeln",
+      "giveItem": "Ge föremål",
+      "orders": "Order",
+      "light": "Tänd elden",
+      "cook": "Laga mat",
+      "reset": "Gillra igen",
+      "breakFree": "Ta dig loss"
+    },
     "waitForSave": "Ett ögonblick: spelaren som släppte det här sparar fortfarande.",
     "readKey": "{message}. Tangent: {key}",
     "readButton": "{message}. Knapp: {key}",
+    "magazines": {
+      "filled": "{rounds} patroner intryckta: {full} av {carried} magasin är fulla.",
+      "full": "Dina magasin är redan fulla.",
+      "none": "Du har inga lösa patroner som passar.",
+      "remote": "Tills vidare kan magasin bara fyllas i din egen värld."
+    },
+    "speedloaders": {
+      "filled": "{rounds} patroner laddade: {full} av {carried} snabbladdare är fulla.",
+      "full": "Dina snabbladdare är redan fulla.",
+      "none": "Du har inga lösa patroner som passar.",
+      "remote": "Tills vidare kan snabbladdare bara fyllas i din egen värld."
+    },
+    "brass": {
+      "gathered": "Du plockade upp {count} tomma hylsor.",
+      "full": "Det finns ingen plats i dina fickor för fler hylsor."
+    },
     "profile": {
       "name": "HUD",
       "about": "Hur mycket skärmen visar. Uppslukande lämnar bara meddelanden på skärmen och lägger resten på klockan; Fält visar det som spelar roll medan det spelar roll; Full visar allt hela tiden.",
@@ -1342,5 +1456,32 @@
     "about": "Vad metall och blanka ytor i dina händer speglar. Omgivning visar så mycket himmel som når dig, svagare under träd och mörk i grottor och skydd. Original behåller spelets enda skogsreflektion överallt. Då ser den mörka metallen på vissa vapen från Modstoke Armory nästan svart ut.",
     "surroundings": "Omgivning",
     "original": "Original"
+  },
+  "controller": {
+    "section": "Handkontrollens känsla",
+    "triggers": { "name": "Adaptiva avtryckare", "about": "Hur fast en DualSenses avtryckare tar emot: varje vapens avtryckarmotstånd, tyngden i en bågsträng, en död avtryckare när vapnet är tomt. Vid 0 % är avtryckarna fria." },
+    "triggerRumble": { "name": "Avtryckarvibration", "about": "Hur kraftigt själva avtryckarna sparkar när du skjuter: avtryckarmotorerna i en Xbox-handkontroll, ett surr i en DualSenses avtryckare. Vid 0 % vibrerar bara själva handkontrollen." },
+    "textures": { "name": "HD-haptik", "about": "Hur starkt en DualSense med USB-kabel förmedlar känslan av det som händer genom handtagen: ett vapens slutstycke, steg på grus, regn, en motorsågs motor. Vid 0 % finns bara mullret kvar." },
+    "world": { "name": "Världen i handtagen", "about": "Med HD-haptik känner du varje steg efter underlaget (gräs, grus, trä, metall, snö, vatten), tyngden i en landning och regnet som faller på dig." },
+    "speaker": { "name": "Handkontrollens högtalare", "about": "Ljud från en DualSenses högtalare via USB: vänner i walkie-talkien, din radios klick, ett tomt vapens klick, kikarsiktets torn som klickar. Ett headset i handkontrollens uttag tar emot dem i stället. 0 stänger av den." },
+    "light": { "name": "Handkontrollens ljus", "about": "En DualSenses ljus visar din hälsa, från grönt till rött, och pulserar när du är nära döden." },
+    "gyro": {
+      "section": "Gyrosikte",
+      "mode": { "name": "Gyrosikte", "about": "Vrid vyn genom att vrida en DualSense, för fin siktning utöver spaken. Vid siktning verkar bara med vapnet höjt, Alltid närhelst du kan se dig omkring.", "off": "Av", "aiming": "Vid siktning", "always": "Alltid" },
+      "speed": { "name": "Gyrohastighet", "about": "Hur långt vyn vrids för varje grad du vrider handkontrollen: vid 1× vrids vyn lika långt som handkontrollen. Kikarsikten saktar ner den som spaken." },
+      "invert": { "name": "Invertera gyro i höjdled", "about": "Att luta handkontrollens framsida uppåt vrider vyn nedåt." },
+      "touch": { "name": "Styrplattan håller siktet", "about": "Medan ett finger vilar på styrplattan pausas gyrot, så att du kan föra tillbaka handkontrollen till ett bekvämt läge utan att flytta vyn." }
+    },
+    "touchpad": {
+      "section": "Pekplattegester",
+      "enabled": { "name": "Pekplattegester", "about": "Svep på en DualSenses pekplatta uppåt, nedåt, åt vänster eller åt höger, eller tryck på den med två fingrar, för åtgärderna nedan. Ett klick på pekplattan gör fortfarande det den alltid har gjort." },
+      "up": "Svep uppåt",
+      "down": "Svep nedåt",
+      "left": "Svep åt vänster",
+      "right": "Svep åt höger",
+      "tap": "Tryck med två fingrar",
+      "gesture": "Vad den här gesten gör i världen. När inventariet eller boken är öppen stänger deras egen gest dem.",
+      "action": { "nothing": "Ingenting", "inventory": "Inventarie", "gps": "GPS", "book": "Överlevnadsbok", "light": "Tändare eller ficklampa", "photo": "Fotoläge" }
+    }
   }
 }

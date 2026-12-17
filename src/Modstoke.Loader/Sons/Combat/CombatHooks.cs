@@ -9,6 +9,7 @@ using Endnight.Extensions;
 using HarmonyLib;
 using Modstoke.Loader;
 using Modstoke.Sons.Gameplay;
+using Ballistics;
 using global::Sons.Ai.Vail;
 using global::Sons.Gameplay;
 using global::Sons.Items.Core;
@@ -24,9 +25,10 @@ namespace Modstoke.Sons.Combat;
 /// <c>GetDamageMultiplier</c> applies the zone's factor to the node's own multiplier. Authority side:
 /// <c>ReceivedImpactFromClient</c> names a remote hit's sender, <c>ServerProcessImpact</c> judges every player hit before
 /// the game applies it and reports it after, and <c>StaggerController.OnHitNode</c> takes the hit's stagger scale. These
-/// run before <see cref="CombatEvidence"/>'s observer, which still sees the hit as applied.
+/// run before <see cref="CombatEvidence"/>'s observer, which still sees the hit as applied. The local player's own rounds
+/// meet plates and bodies as their ammunition says (CombatHooks.Rounds).
 /// </remarks>
-internal static class CombatHooks
+internal static partial class CombatHooks
 {
     // How long a remote player's right-hand item read stays good for the bounds.
     private const long HeldItemMs = 1000, SweepMs = 1000;
@@ -39,7 +41,9 @@ internal static class CombatHooks
     // The World value test tools read: the server allows forged test hits, and it cuts inflated claims.
     private const int ForgeAllowed = 1, CutsClaims = 2;
     private static HarmonyLib.Harmony _harmony;
-    private static bool _attacker, _authority, _hurt, _forge, _forgeAllowed;
+    private static bool _attacker, _authority, _hurt, _forge, _forgeAllowed, _warm;
+    // Inside the game's landing damage on this thread; the hit it deals is a fall.
+    [ThreadStatic] private static int _falling;
     private static int _forgeLeft, _published = -1;
     private static float _forgeFactor, _largestMeleeBound = -1f;
     private static NetStateKey<int> _testKey;
@@ -52,6 +56,15 @@ internal static class CombatHooks
     private static readonly long[] Started = new long[4], Own = new long[4];
     private static readonly bool[] WasDead = new bool[4];
     private static int _hitDepth;
+    // The actor a hit just knocked down, for its hit reaction, which the game runs as an action within the second.
+    private const float ToppleSeconds = 1f;
+    private static readonly Type[] ReactArguments =
+    {
+        typeof(int), typeof(ImpactType), typeof(int), typeof(int), typeof(float), typeof(bool), typeof(UnityEngine.Vector3),
+        typeof(Il2CppSystem.Collections.Generic.IReadOnlyList<StatusEffect>), typeof(bool),
+    };
+    private static IntPtr _toppling;
+    private static float _toppledAt;
 
     // The local player's impact in progress: the outermost node it struck, its raw damage and the multiplier that node took.
     private static int _impactDepth;
@@ -59,6 +72,13 @@ internal static class CombatHooks
     private static DamageNode _impactNode;
     private static ImpactType _impactType;
     private static float _impactRaw, _impactMultiplier, _impactBefore;
+    // A local round's speed as it lands and the share of its damage it keeps (BallisticTuning), set once per impact.
+    private static float _impactSpeed, _impactShare = 1f;
+    // Where the projectile whose receivers are being told struck, and its velocity there: the game's impact data carries
+    // neither, and a player's zone is read from the round's path.
+    private static int _receiversDepth;
+    private static UnityEngine.Vector3 _receiversPoint, _receiversPath;
+    private static ImpactProjectileType _impactProjectile;
 
     private sealed class Remote
     {
@@ -80,11 +100,19 @@ internal static class CombatHooks
             _testKey = NetState.Register(GameplayNet.LoaderModule, "combat.test", NetScope.World, NetCodecs.Int32);
         }
         catch (Exception error) { RuntimeEntryPoint.LogSource?.LogWarning("Combat: hit confirms and test flags are off: " + error.Message); }
-        Command("combat.zones", "combat.zones [list | survey]: the damage zone tables, or write every actor type's damage nodes and the "
-            + "zone each maps to to UserData/" + DamageZones.SurveyFile + ".", DamageZones.Command);
+        // Every machine with a player reports its own player's hits as PlayerHurt.
+        InstallHurt();
+        BallisticTuning.RegisterCommand();
+        Command("combat.zones", "combat.zones [list | survey | body | armour <npc id> [tier 0-4]]: the damage zone tables, write every actor "
+            + "type's damage nodes and the zone each maps to to UserData/" + DamageZones.SurveyFile + ", the player bodies, or dress a creature in "
+            + "one of the game's armour tiers for a test (without a tier, the plates it wears).", DamageZones.Command);
         Command("combat.rules", "combat.rules [status | trace on|off | forge allow on|off | forge <factor> [hits]]: server hit rules and "
             + "their cost; trace logs each judged hit. forge allow (server) lets joined clients send forged test hits, and forge (a joined "
             + "client) then inflates its next hits so the server's cut can be checked.", ServerCombatRules.Command);
+        Command("combat.melee", "combat.melee [status | trace on|off | break [seconds] | stop [ms] | stamina <share> | npcguard <npc id> on|off]: "
+            + "the local player's melee guard (parry window, blocks, guard breaks, hit-stops, charged swings and blocks broken through) and the "
+            + "weapon in hand, a log line for each guard event, a guard break or hit-stop on demand, or for a test the player's stamina set or "
+            + "a creature's block held up.", MeleeGuard.Command);
         GameRuntime.SceneChanged += OnScene;
     }
 
@@ -131,9 +159,13 @@ internal static class CombatHooks
     {
         if (scene.Phase != "Loaded" || scene.SceneKind is not (SceneKind.Title or SceneKind.Loading)) return;
         CombatFeedback.Reset();
+        MeleeGuard.Reset();
         ServerCombatRules.Reset();
         DamageZones.ResetRemote();
+        PlayerBodyZones.Clear();
         HeldItems.Clear();
+        _knownAmmo = 0;
+        _muzzle = new UnityEngine.Vector3(float.NaN, 0, 0);
         _forgeLeft = 0;
         _forgeAllowed = false;
         _published = -1;
@@ -156,8 +188,56 @@ internal static class CombatHooks
                 prefix: Hook(nameof(BeforeHandleImpact)), finalizer: Hook(nameof(AfterHandleImpact)));
             harmony.Patch(Method(typeof(DamageNode), nameof(DamageNode.GetDamageMultiplier)),
                 postfix: Hook(nameof(AfterDamageMultiplier)));
+            harmony.Patch(Method(typeof(ProjectileImpactObject), nameof(ProjectileImpactObject.ProcessReceivers)),
+                prefix: Hook(nameof(EnterReceivers)), finalizer: Hook(nameof(LeaveReceivers)));
         });
+        WeaponHandling.ShotFired += Fired;
+        Warm();
     }
+
+    private static bool EnterReceivers(SurfaceImpactInfo __0)
+    {
+        if (_receiversDepth++ > 0) return true;
+        _receiversPoint = __0 is null ? new UnityEngine.Vector3(float.NaN, 0, 0) : __0.rayHit.point;
+        _receiversPath = __0 is null ? default : __0.impactVelocity;
+        try { return Landed(__0); }
+        catch (Exception error)
+        {
+            GameplayRuntime.ReportHandler("round landing", error);
+            return true;
+        }
+    }
+
+    private static Exception LeaveReceivers(Exception __exception)
+    {
+        if (--_receiversDepth <= 0)
+        {
+            _receiversDepth = 0;
+            try
+            {
+                if (__exception == null) PassOn();
+            }
+            catch (Exception error) { GameplayRuntime.ReportHandler("round passing on", error); }
+            _receiversPoint = new UnityEngine.Vector3(float.NaN, 0, 0);
+            _round = null;
+            _struck = null;
+        }
+        return __exception;
+    }
+
+    // The node's zone; a player's from the round's path into them, while a projectile's receivers are being told.
+    private static DamageZone ZoneOf(DamageNode node, out ZoneEffect effect, out int typeId)
+    {
+        var zone = DamageZones.OfLocal(node, out effect, out typeId);
+        if (typeId != DamageZones.PlayerActor) return zone;
+        if (_receiversDepth > 0 && !float.IsNaN(_receiversPoint.x))
+            return DamageZones.OfPlayerAt(node, _receiversPoint, _receiversPath, out effect);
+        effect = default;
+        return DamageZone.Unknown;
+    }
+
+    private static string Struck() => string.Format(CultureInfo.InvariantCulture, "({0:0.00}, {1:0.00}, {2:0.00}) heading ({3:0.00}, {4:0.00}, {5:0.00})",
+        _receiversPoint.x, _receiversPoint.y, _receiversPoint.z, _receiversPath.normalized.x, _receiversPath.normalized.y, _receiversPath.normalized.z);
 
     internal static void InstallAuthority()
     {
@@ -174,15 +254,39 @@ internal static class CombatHooks
                 finalizer: Hook(nameof(FinishProcessImpact)));
             harmony.Patch(Method(typeof(StaggerController), nameof(StaggerController.OnHitNode)),
                 prefix: Hook(nameof(BeforeStagger)));
+            harmony.Patch(AccessTools.Method(typeof(VailActor), nameof(VailActor.ApplyImpactData), ReactArguments)
+                ?? throw new MissingMethodException(nameof(VailActor), nameof(VailActor.ApplyImpactData)), prefix: Hook(nameof(BeforeHitReact)));
         });
+        Warm();
+    }
+
+    // The first hit of a session would otherwise compile this path and bind the game types it reads, in its own frame.
+    private static void Warm()
+    {
+        if (_warm) return;
+        _warm = true;
+        Warmup.PrepareSoon(typeof(CombatHooks), typeof(ServerCombatRules), typeof(DamageZones), typeof(CombatFeedback), typeof(CombatHit));
     }
 
     internal static void InstallHurt()
     {
         if (_hurt || GameBuild.IsDedicatedServer) return;
         _hurt = true;
-        Patch("hits on the player", harmony => harmony.Patch(Method(typeof(PlayerStats), nameof(PlayerStats.Hit)),
-            postfix: Hook(nameof(AfterPlayerHit))));
+        Patch("hits on the player", harmony =>
+        {
+            harmony.Patch(Method(typeof(PlayerStats), nameof(PlayerStats.Hit)), postfix: Hook(nameof(AfterPlayerHit)));
+            // The game's landing damage is an Unknown hit from inside DoFallDamage; PlayerHurt names it a fall.
+            harmony.Patch(Method(typeof(FirstPersonCharacter), nameof(FirstPersonCharacter.DoFallDamage)),
+                prefix: Hook(nameof(EnterFall)), finalizer: Hook(nameof(LeaveFall)));
+        });
+    }
+
+    private static void EnterFall() => _falling++;
+
+    private static Exception LeaveFall(Exception __exception)
+    {
+        if (_falling > 0) _falling--;
+        return __exception;
     }
 
     private static void Patch(string what, Action<HarmonyLib.Harmony> patch)
@@ -206,7 +310,11 @@ internal static class CombatHooks
 
     private static void BeforeHandleImpact(DamageNode __instance, IImpactData __1)
     {
-        if (_impactDepth++ > 0) return;
+        if (_impactDepth++ > 0)
+        {
+            if (_local && _plate != null && __1 is not null) BehindPlate(__1);
+            return;
+        }
         _local = false;
         if (__1 is null || __instance is null || __1.IsPlayerTrap) return;
         var type = __1.ImpactType;
@@ -219,7 +327,20 @@ internal static class CombatHooks
         _impactRaw = __1.RemainingRawDamage;
         _impactBefore = __1.AccumulatedDamage;
         _impactMultiplier = float.NaN;
+        _impactShare = 1f;
+        if (type != ImpactType.Projectile) return;
+        _impactProjectile = __1.ProjectileType;
+        _impactSpeed = Speed(__1.Velocity);
+        // Rounds the bullet simulation flies; arrows and thrown things keep the game's damage.
+        if (BallisticTuning.DamageBySpeed && _impactProjectile is ImpactProjectileType.Bullet or ImpactProjectileType.HeavyBullet
+            or ImpactProjectileType.ShotgunBuckshot or ImpactProjectileType.ShotgunSlug)
+            _impactShare = BallisticTuning.DamageShare(_impactSpeed);
+        if (_receiversDepth > 0) MeetPlate(__instance, __1);
     }
+
+    private static float Speed(UnityEngine.Vector3 velocity) => velocity.magnitude;
+
+    private static float Speed(float speed) => speed;
 
     private static bool FromLocalPlayer(IImpactData data)
     {
@@ -236,11 +357,14 @@ internal static class CombatHooks
         var local = _local;
         _local = false;
         _impactNode = null;
+        if (_plate != null) LeavePlate();
+        else if (local && __exception == null && _round != null && _receiversDepth > 0 && __instance is { WasCollected: false } && !__instance._isArmour)
+            _struck = __instance;
         if (!local || __exception != null || !CombatFeedback.WantsPredictions || GameplayAuthority.Mode != GameplayMode.Client) return __exception;
         try
         {
             var damage = __1.AccumulatedDamage - _impactBefore;
-            var zone = DamageZones.OfLocal(__instance, out _, out var typeId);
+            var zone = ZoneOf(__instance, out _, out var typeId);
             var marks = HitMarks.Hit;
             if (__instance._isArmour || __1.WasBlockedByArmor) marks |= HitMarks.Armour;
             if (__1.WasBlocked) marks |= HitMarks.Blocked;
@@ -255,10 +379,17 @@ internal static class CombatHooks
         if (_impactDepth == 0 || !_local || __instance is null) return;
         if (DamageZones.Enabled && _impactType == ImpactType.Projectile && !__1 && __result > 0)
         {
-            DamageZones.OfLocal(__instance, out var effect, out _);
+            ZoneOf(__instance, out var effect, out _);
             if (effect.Projectile > 0) __result *= effect.Projectile;
         }
-        if (__instance.Pointer == _impactNode?.Pointer) _impactMultiplier = __result;
+        // Each node of the chain the impact passes is scaled alike, so the hit as a whole keeps the round's share.
+        if (_impactType == ImpactType.Projectile && _impactShare < 1f && __result > 0) __result *= _impactShare;
+        if (__instance.Pointer != _impactNode?.Pointer) return;
+        _impactMultiplier = __result;
+        if (BallisticTuning.Tracing && _impactType == ImpactType.Projectile)
+            BallisticTuning.Trace(string.Format(CultureInfo.InvariantCulture, "{0} landed on {1} ({6}) at {2:0.#} m/s, damage share {3:0.###}, raw {4:0.##}, multiplier {5:0.###}",
+                _impactProjectile, __instance._name, _impactSpeed, _impactShare, _impactRaw, __result, ZoneOf(__instance, out _, out var traced)
+                    + (traced == DamageZones.PlayerActor ? " player" : "") + (_receiversDepth > 0 ? ", struck " + Struck() : ", no point")));
     }
 
     // As CombatEvidence names a remote hit: the connection's session, else the game's registration for it.
@@ -292,8 +423,9 @@ internal static class CombatHooks
     // ServerProcessImpact(impactStimuli 0, damageNode 1, damage 2, sourceStimuli 3, senderDir 4, impactType 5, subImpactType 6,
     // statusEffects 7, impactVelocity 8, impactWeight 9, wasBlocked 10, blockedByArmor 11, criticalKnockdown 12, comboEnder 13,
     // hitHeadFromBehind 14, fromPlayer 15, fromPlayerTrap 16).
-    private static void BeforeProcessImpact(VailActor __instance, DamageNode __1, ref float __2, ImpactType __5, int __6, float __9,
-        bool __10, bool __11, ref bool __12, bool __13, bool __14, bool __15, bool __16, bool __runOriginal)
+    private static void BeforeProcessImpact(VailActor __instance, DamageNode __1, ref float __2, ImpactType __5, int __6,
+        Il2CppSystem.Collections.Generic.IReadOnlyList<StatusEffect> __7, float __9, bool __10, bool __11, ref bool __12, bool __13, bool __14,
+        bool __15, bool __16, bool __runOriginal)
     {
         // A depth past the pool is a re-entrant hit; it passes as the game has it.
         if (_hitDepth >= Hits.Length) { _hitDepth++; return; }
@@ -335,12 +467,17 @@ internal static class CombatHooks
                 hit.Effect = effect;
             }
             hit.Armour = __11 || node != null && node._isArmour;
+            // A round that carries the KnockDown status (a bean bag) puts a creature down wherever it lands and however
+            // little it hurts.
+            if (__5 == ImpactType.Projectile && !__10 && __7 is not null && StatusEffect.ListContains(__7, StatusEffectType.KnockDown, out _))
+                hit.KnockDownStatus = true;
             Expect(hit, node, __instance, remote);
             CombatEvidence.TryHealth(__instance, out var health);
             hit.HealthBefore = health;
             WasDead[slot] = __instance._isDead;
             ServerCombatRules.Judge(hit);
             __12 = hit.Knockdown;
+            if (hit.KnockDownStatus && !__instance._isDead) Topple(__instance);
             if (hit.Damage != hit.Claimed)
             {
                 __2 = hit.Damage;
@@ -566,12 +703,53 @@ internal static class CombatHooks
         if (hit.KnockDownStatus) effects.Add(StatusEffectType.KnockDown, 1f);
     }
 
+    // The game's hit reaction knocks a creature down when the hit staggers it while its knockdown level is up. A round
+    // does neither by itself however hard it hits, so a hit that knocks down sets both as a power blow would; the
+    // creature falls with its own animation and gets up as it does from one.
+    private static void Topple(VailActor actor)
+    {
+        if (!actor._knockdownEnabled) return;
+        actor._staggerLevel = Math.Max(actor._staggerLevel, actor._staggeredAmount);
+        actor._knockdownLevel = Math.Max(actor._knockdownLevel, actor._knockdownAmount);
+        (_toppling, _toppledAt) = (actor.Pointer, UnityEngine.Time.time);
+    }
+
+    // ApplyImpactData(location 0, impactType 1, subImpactType 2, ...), which the actor's hit action runs after the hit. The
+    // game plays any non-lethal round as a light flinch, so the one that knocks down reacts as the slug it is fired as.
+    private static void BeforeHitReact(VailActor __instance, ref int __2)
+    {
+        if (_toppling == IntPtr.Zero || __instance is null || __instance.Pointer != _toppling) return;
+        _toppling = IntPtr.Zero;
+        if (__2 != (int)ImpactProjectileType.NonLethal || UnityEngine.Time.time - _toppledAt > ToppleSeconds) return;
+        __2 = (int)ImpactProjectileType.ShotgunSlug;
+        if (BallisticTuning.Tracing) BallisticTuning.Trace(__instance.name + " reacts to the non-lethal round that knocks it down as a slug hit");
+    }
+
     // Hit(damage 0, ignoreArmour 1, impactType 2, weight 3, isDemonic 4, attackerPos 5, blocked 6, checkHitDetectionState 7).
     private static void AfterPlayerHit(float __0, ImpactType __2, UnityEngine.Vector3 __5, bool __6)
     {
-        if (__0 <= 0 || __5 == UnityEngine.Vector3.zero || !CombatFeedback.WantsHurt) return;
-        CombatFeedback.RaiseHurt(new IncomingHit(new System.Numerics.Vector3(__5.x, __5.y, __5.z), __0, __2, __6));
+        if (__0 <= 0) return;
+        var from = new System.Numerics.Vector3(__5.x, __5.y, __5.z);
+        if (GameplayAuthority.TryGetLocalKey(out var local))
+            GameplayEvents.Record(new GameplayEvent
+            {
+                Kind = GameplayEventKind.PlayerHurt, Actor = local, Trust = GameplayAuthority.LocalTrust, Amount = __0,
+                ItemId = __6 ? 1 : 0, Position = from, Key = _falling > 0 ? "fall" : HurtKey(__2)
+            });
+        if (__5 == UnityEngine.Vector3.zero || !CombatFeedback.WantsHurt) return;
+        CombatFeedback.RaiseHurt(new IncomingHit(from, __0, __2, __6));
     }
+
+    // How a hit on a player was dealt, as PlayerHurt names it. Poison, fire and traps reach the game as Unknown; falls too,
+    // which the local route tells apart by the landing that deals them.
+    internal static string HurtKey(ImpactType type) => type switch
+    {
+        ImpactType.Melee => "melee",
+        ImpactType.Projectile => "ranged",
+        ImpactType.Explosion => "explosion",
+        ImpactType.Demonic => "demonic",
+        _ => "other"
+    };
 
     // A test of the server's cut. The server's operator allows it (forge allow on), and only while the server cuts claims
     // can a joined client send its next shots or swings with their damage raised; nothing else is ever forged.

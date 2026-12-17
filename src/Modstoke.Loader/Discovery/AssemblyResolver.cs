@@ -9,6 +9,7 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.Loader;
 using BepInEx;
 using BepInEx.Logging;
 
@@ -39,6 +40,10 @@ namespace Modstoke.Loader
         private static bool _installed;
         [ThreadStatic]
         private static HashSet<string> _resolvingNames;
+        // A mod's own copy of a library another mod loaded first at an older version, by the mod's folder and name.
+        private static readonly Dictionary<string, AssemblyLoadContext> OwnCopyContexts =
+            new(StringComparer.OrdinalIgnoreCase);
+        private static readonly Dictionary<string, Assembly> OwnCopies = new(StringComparer.OrdinalIgnoreCase);
 
         internal static void Install(ManualLogSource log)
         {
@@ -64,16 +69,16 @@ namespace Modstoke.Loader
                 Add("bepinex.unity-libs", Path.Combine(Paths.BepInExRootPath, "unity-libs"));
                 Add("unity.managed", Paths.ManagedPath);
                 Add("openacai.mods-root", LoaderPaths.ModsDirectory);
-                Add("redloader.libs", Path.Combine(Paths.GameRootPath, "Libs"));
-                Add("redloader.mods-root", Path.Combine(Paths.GameRootPath, "Mods"));
-                Add("redloader.legacy-root", Path.Combine(Paths.GameRootPath, "_RedLoader"));
-                Add("redloader.legacy-net6", Path.Combine(Paths.GameRootPath, "_RedLoader", "net6"));
-                Add("redloader.legacy-root-altcase", Path.Combine(Paths.GameRootPath, "_Redloader"));
-                Add("redloader.legacy-net6-altcase", Path.Combine(Paths.GameRootPath, "_Redloader", "net6"));
+                Add("redloader.libs", Path.Combine(LoaderPaths.HomeDirectory, "Libs"));
+                Add("redloader.mods-root", Path.Combine(LoaderPaths.HomeDirectory, "Mods"));
+                Add("redloader.legacy-root", Path.Combine(LoaderPaths.HomeDirectory, "_RedLoader"));
+                Add("redloader.legacy-net6", Path.Combine(LoaderPaths.HomeDirectory, "_RedLoader", "net6"));
+                Add("redloader.legacy-root-altcase", Path.Combine(LoaderPaths.HomeDirectory, "_Redloader"));
+                Add("redloader.legacy-net6-altcase", Path.Combine(LoaderPaths.HomeDirectory, "_Redloader", "net6"));
                 AddSubdirectories("openacai.runtime-subdir", LoaderPaths.RuntimeDirectory, 1);
                 AddSubdirectories("openacai.bootstrap-mirror-subdir", LoaderPaths.BootstrapMirrorDirectory, 1);
                 AddSubdirectories("openacai.mod-package", LoaderPaths.ModsDirectory, 2);
-                AddRedLoaderPackageDirectories(Path.Combine(Paths.GameRootPath, "Mods"));
+                AddRedLoaderPackageDirectories(Path.Combine(LoaderPaths.HomeDirectory, "Mods"));
                 _searchDirectoriesSnapshot = SearchDirectories.ToArray();
                 searchDirectoryCount = _searchDirectoriesSnapshot.Length;
                 AppDomain.CurrentDomain.AssemblyResolve += Resolve;
@@ -142,8 +147,8 @@ namespace Modstoke.Loader
                     nativePackageRoot = LoaderPaths.ModsDirectory,
                     legacyCompatibilityRoots = new[]
                     {
-                        Path.Combine(Paths.GameRootPath, "Mods"),
-                        Path.Combine(Paths.GameRootPath, "Libs"),
+                        Path.Combine(LoaderPaths.HomeDirectory, "Mods"),
+                        Path.Combine(LoaderPaths.HomeDirectory, "Libs"),
                         LoaderPaths.BootstrapMirrorDirectory,
                         Paths.PluginPath
                     },
@@ -455,7 +460,7 @@ namespace Modstoke.Loader
             {
                 if (MatchesRequestedIdentity(requestedIdentity, assembly.GetName()))
                 {
-                    return assembly;
+                    return OwnCopy(requestedIdentity, args.RequestingAssembly, assembly) ?? assembly;
                 }
             }
 
@@ -470,6 +475,60 @@ namespace Modstoke.Loader
             {
                 resolvingNames.Remove(requestedName);
             }
+        }
+
+        // Mods share one load context, so the first copy of a library any mod loads is the one every mod gets. That is
+        // right for the platform's assemblies and harmless when versions agree, but a mod built against a newer version
+        // than another mod brought would get the older one and fail on whatever it added. Such a mod gets the copy in
+        // its own folder instead, in a context of its own, when the loaded one came from another mod's folder.
+        private static Assembly OwnCopy(AssemblyName requested, Assembly requesting, Assembly loaded)
+        {
+            var wanted = requested.Version;
+            var have = loaded.GetName().Version;
+            if (wanted == null || have == null || have >= wanted || !InModFolder(SafeAssemblyDirectory(loaded)))
+                return null;
+            var directory = SafeAssemblyDirectory(requesting);
+            if (!InModFolder(directory))
+                return null;
+            var key = directory + "|" + requested.Name;
+            lock (OwnCopies)
+            {
+                if (OwnCopies.TryGetValue(key, out var copy))
+                    return copy;
+                if (!TryFindAssemblyPathInDirectory(directory, "own-copy", requested.Name, false, out var path, out _, requested)
+                    || AssemblyName.GetAssemblyName(path).Version is not { } version || version < wanted)
+                    return null;
+                try
+                {
+                    if (!OwnCopyContexts.TryGetValue(directory, out var context))
+                        OwnCopyContexts[directory] = context = new AssemblyLoadContext("Modstoke own copies: " + Path.GetFileName(directory));
+                    copy = context.LoadFromAssemblyPath(path);
+                }
+                catch (Exception ex)
+                {
+                    _log?.LogWarning("Could not load " + requested.Name + " " + version + " from " + directory + " for "
+                        + requesting?.GetName().Name + "; it gets the " + have + " another mod loaded: " + ex.Message);
+                    return null;
+                }
+                OwnCopies[key] = copy;
+                _log?.LogInfo(requesting?.GetName().Name + " uses its own " + requested.Name + " " + version + ": another mod "
+                    + "loaded " + have + " first, older than the " + wanted + " it was built against.");
+                return copy;
+            }
+        }
+
+        private static bool InModFolder(string directory)
+        {
+            if (string.IsNullOrWhiteSpace(directory))
+                return false;
+            foreach (var root in new[] { LoaderPaths.ModsDirectory, Path.Combine(LoaderPaths.HomeDirectory, "Mods") })
+            {
+                var full = SafeFullPath(root);
+                if (full != null && SafeFullPath(directory) is { } path
+                    && path.StartsWith(full.TrimEnd(Path.DirectorySeparatorChar) + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
+                    return true;
+            }
+            return false;
         }
 
         private static Assembly ResolveFromDirectories(AssemblyName requestedIdentity, Assembly requestingAssembly, ResolverSearchDirectory[] directories)

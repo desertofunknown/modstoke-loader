@@ -3,6 +3,7 @@
 
 using System;
 using System.Diagnostics;
+using System.Text;
 using HarmonyLib;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using Modstoke.Loader;
@@ -50,7 +51,7 @@ namespace Modstoke.Sons
             _detail = detail;
             _expectedWins = replacesServerText;
             _expectedUntil = Now + ShowSeconds;
-            _reason = Join(reason, detail);
+            _reason = Shown(Join(reason, detail));
             _reasonUntil = _expectedUntil;
             _titleSince = double.MaxValue;
             _logged = false;
@@ -69,6 +70,29 @@ namespace Modstoke.Sons
         }
 
         private static string Join(string reason, string detail) => detail == null ? reason : reason + "\n\n" + detail;
+
+        // The server writes a kick's text, and a refusal names mods the server listed: none of it may restyle the popup,
+        // and a server's own line stays short.
+        private const int WrittenChars = 256, ShownChars = 2000;
+
+        private static string Cut(string text, int limit)
+        {
+            var kept = new StringBuilder(Math.Min(text.Length, limit));
+            foreach (var character in text)
+            {
+                if (kept.Length >= limit) break;
+                if (character == '\n' || !char.IsControl(character)) kept.Append(character);
+            }
+            return kept.ToString();
+        }
+
+        private static string Shown(string text)
+        {
+            var plain = Cut(text, ShownChars);
+            while (plain.Contains("</noparse>", StringComparison.OrdinalIgnoreCase))
+                plain = plain.Replace("</noparse>", "", StringComparison.OrdinalIgnoreCase);
+            return "<noparse>" + plain + "</noparse>";
+        }
 
         private static double _kickedAt = double.MinValue;
 
@@ -186,13 +210,15 @@ namespace Modstoke.Sons
             try
             {
                 var message = __0?.KickMessage?.Trim();
-                var written = !string.IsNullOrEmpty(message) && !IsNativeKey(message) ? message : null;
+                var written = !string.IsNullOrEmpty(message) && !IsNativeKey(message) ? Cut(message, WrittenChars) : null;
                 var expected = _expected != null && Now < _expectedUntil;
                 // Several kick paths can run for one kick; the first one keeps the reason.
                 if (written == null && !expected || _reason != null && Now < _kickedAt + 5) return;
-                _reason = !expected ? written
-                    : written == null || _expectedWins ? Join(_expected, _detail) : Join(written, _detail);
-                if (!expected) _title = null;
+                _reason = Shown(!expected ? written
+                    : written == null || _expectedWins ? Join(_expected, _detail) : Join(written, _detail));
+                // Any server could write the link, so the title only names what the text already says.
+                if (!expected)
+                    _title = written != null && NetworkBans.IsNotice(written) ? LocalizationStartup.Text.Get("kick.title.networkBan") : null;
                 _expected = _detail = null;
                 _kickedAt = Now;
                 _reasonUntil = Now + ShowSeconds;
@@ -233,7 +259,7 @@ namespace Modstoke.Sons
                     localized.enabled = false;
                     _paused = localized;
                 }
-                // The game titles this popup "Admin"; a refusal this game expected names what happened instead.
+                // The game titles this popup "Admin"; a refusal this game expected, or a network ban, names what happened instead.
                 if (_title != null && TitleText(gui) is { } title)
                 {
                     gui.TitleTextString.enabled = false;

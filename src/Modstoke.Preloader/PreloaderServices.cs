@@ -35,6 +35,7 @@ namespace Modstoke.Preloader
         private readonly object _resolverSync = new object();
         private readonly InteropSettings _settings = new InteropSettings();
         private bool _sharedInstanceRequested;
+        private NativeDetour _runtimeInvokeHook;
         private int _initializationAttempted;
         private string _initializationStatus = "not-started";
         private string _initializationDetail = "";
@@ -297,10 +298,22 @@ namespace Modstoke.Preloader
             var detour = NativeDetourFactory.Create(original, callback);
             trampoline = detour.GenerateTrampoline(callback.GetType());
             apply = detour.ApplyForProcessLifetime;
+            _runtimeInvokeHook = detour;
             return detour;
         }
 
         public bool CanUseCompatibilityRuntimeInvoke(IntPtr original) => !NativeDetourFactory.HasLiveTarget(original);
+
+        // Gives il2cpp_runtime_invoke its own code back once the start it waited for has run; the Loader asks when the
+        // game is quiet. Returns whether the hook is out.
+        public bool RetireRuntimeInvokeHook()
+        {
+            var hook = _runtimeInvokeHook;
+            if (hook == null)
+                return false;
+            hook.Retire();
+            return hook.Retired;
+        }
 
         public string CreateStateJson() => JsonSerializer.Serialize(new
         {

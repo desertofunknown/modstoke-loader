@@ -462,6 +462,7 @@ namespace Modstoke.Sons
             if (!WorldRecords.BeforeNativeSave(savePlayerOnly, out __state))
             {
                 __state = new WorldRecordSave { Refused = true };
+                RefusedSaves.World();
                 return false;
             }
             SaveLifecycle.PublishBeforeSave(dir, gameName, savePlayerOnly);

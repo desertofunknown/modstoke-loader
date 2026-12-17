@@ -51,6 +51,9 @@ namespace Modstoke.Preloader
                 FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None);
             State.InteropDirectory = directory;
             State.InteropRecovery = StagedDirectory.Recover(directory);
+            // A recovery this start may have kept the previous files for a person to look at; the next start clears them.
+            if (State.InteropRecovery.Length == 0)
+                StagedDirectory.SweepLeftovers(directory);
             var existingDirectory = Directory.Exists(directory);
             var existingUsable = TryReadExisting(directory, out var manifest, out var cacheIssue);
             State.CacheIssue = cacheIssue;
@@ -72,6 +75,8 @@ namespace Modstoke.Preloader
             try
             {
                 State.BaseLibraryRecovery = StagedDirectory.Recover(_settings.BaseLibraryDirectory);
+                if (State.BaseLibraryRecovery.Length == 0)
+                    StagedDirectory.SweepLeftovers(_settings.BaseLibraryDirectory);
                 // Without a manifest there is nothing to compare until the base libraries are ready.
                 var inputHash = existingUsable && manifest != null ? ComputeInputHash() : null;
                 if (inputHash != null && manifest.InputHash == inputHash)
@@ -87,6 +92,8 @@ namespace Modstoke.Preloader
                     ? "Interop inputs changed or no Modstoke cache manifest exists; generating a new output set."
                     : "No complete usable interop output is available; generating a new output set.";
                 InteropGenerationDiagnostics.Log(LogLevel.Info, State.Detail);
+                global::Modstoke.Diagnostics.StartupWindow.Report("Preparing the game's code",
+                    "First start after an update. This one takes longer.", 0.08);
 
                 UnityBaseLibraries.EnsureAvailable(_settings.BaseLibraryDirectory, _settings.BaseLibrarySource, PreloaderLog.Log);
                 inputHash = ComputeInputHash();

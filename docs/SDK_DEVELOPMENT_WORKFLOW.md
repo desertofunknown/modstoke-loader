@@ -392,6 +392,11 @@ compilation separate from loading, visual behavior and multiplayer acceptance;
 none of those is established by a successful build or an offline routine export.
 
 Follow the example's package layout and record the loader version your mod
-requires. Keep raw game binaries, local research exports and machine-specific
+requires. Precompiling the mod's DLL before you package it shortens every game
+start: dot-source `tools/Invoke-ReadyToRun.ps1` and call
+`Invoke-ModstokeReadyToRun` with the DLL and the folders it references (the
+game's `dotnet` runtime, `Modstoke/Runtime`, `BepInEx/core` and
+`BepInEx/interop`). The DLL keeps its IL, so it still loads anywhere the IL
+build does. Keep raw game binaries, local research exports and machine-specific
 paths out of the mod package. For deeper API work, record what is directly
 observed, what is inferred, and what remains unknown before adding native calls.

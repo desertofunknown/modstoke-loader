@@ -173,12 +173,12 @@
     },
     {
       "cachePath": "managed/Il2CppInterop.Common.dll",
-      "sha256": "0D9A045FCBBA9BAAC5769BE3CC17278A66008FF3848A42C23859255E09E5BF0A",
-      "size": 41472,
+      "sha256": "5FA95220A2F29D7E026E9488526C369B76DB30E63435F840C391F33826DCDA78",
+      "size": 31232,
       "category": "runtime-support",
       "selection": "default",
       "origin": "https://github.com/BepInEx/Il2CppInterop",
-      "acquiredFrom": "dist/OpenACAILoader/BepInEx/core/Il2CppInterop.Common.dll",
+      "acquiredFrom": "tools/Build-Il2CppInterop.ps1: 61f44a5801c28add90c541b162bdf7c9951f0026 with patches/il2cppinterop 0001-0004",
       "assemblyIdentity": "Il2CppInterop.Common, Version=1.5.2.0, Culture=neutral, PublicKeyToken=null",
       "packagePaths": [
         "BepInEx/core/Il2CppInterop.Common.dll"
@@ -199,12 +199,12 @@
     },
     {
       "cachePath": "managed/Il2CppInterop.HarmonySupport.dll",
-      "sha256": "D29B947CE7D351DD8859271CEA50FD8A3B39CBA399810151C3B4F0DB70617DB1",
-      "size": 26624,
+      "sha256": "3A63A2B18BF2EEB3945E817956C1C50853CF1CA9A9DAE002B77BCB65D04D0581",
+      "size": 36352,
       "category": "runtime-support",
       "selection": "default",
       "origin": "https://github.com/BepInEx/Il2CppInterop",
-      "acquiredFrom": "dist/OpenACAILoader/BepInEx/core/Il2CppInterop.HarmonySupport.dll",
+      "acquiredFrom": "tools/Build-Il2CppInterop.ps1: 61f44a5801c28add90c541b162bdf7c9951f0026 with patches/il2cppinterop 0001-0004",
       "assemblyIdentity": "Il2CppInterop.HarmonySupport, Version=1.5.2.0, Culture=neutral, PublicKeyToken=null",
       "packagePaths": [
         "BepInEx/core/Il2CppInterop.HarmonySupport.dll"
@@ -212,12 +212,12 @@
     },
     {
       "cachePath": "managed/Il2CppInterop.Runtime.dll",
-      "sha256": "4E2D8D90E2E478B8A565CF3590048DDFE55F4AF4501BF34F40FC85431773DDBC",
-      "size": 284672,
+      "sha256": "359E0B7C4BD4E8477999305BF6FE4E4B7AB751D63DEC4ED72F75EF09FA1377E5",
+      "size": 939008,
       "category": "runtime-support",
       "selection": "default",
       "origin": "https://github.com/BepInEx/Il2CppInterop",
-      "acquiredFrom": "dist/OpenACAILoader/BepInEx/core/Il2CppInterop.Runtime.dll",
+      "acquiredFrom": "tools/Build-Il2CppInterop.ps1: 61f44a5801c28add90c541b162bdf7c9951f0026 with patches/il2cppinterop 0001-0004",
       "assemblyIdentity": "Il2CppInterop.Runtime, Version=1.5.2.0, Culture=neutral, PublicKeyToken=null",
       "packagePaths": [
         "BepInEx/core/Il2CppInterop.Runtime.dll"
@@ -513,6 +513,19 @@
       "assemblyIdentity": null,
       "packagePaths": [
         "BepInEx/core/runtimes/win-x64/native/capstone.dll"
+      ]
+    },
+    {
+      "cachePath": "native/win-x64/Il2CppInterop.Native.dll",
+      "sha256": "F42A5D50D1367272314B526CCA88FC2162B6F7AADEFD282D1C6AD2102CC7351F",
+      "size": 412672,
+      "category": "native-runtime",
+      "selection": "default",
+      "origin": "https://github.com/BepInEx/Il2CppInterop",
+      "acquiredFrom": "tools/Build-Il2CppInterop.ps1: 61f44a5801c28add90c541b162bdf7c9951f0026 with patches/il2cppinterop 0001-0004",
+      "assemblyIdentity": null,
+      "packagePaths": [
+        "BepInEx/core/Il2CppInterop.Native.dll"
       ]
     },
     {

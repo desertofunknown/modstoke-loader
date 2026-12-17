@@ -397,6 +397,42 @@ public static partial class NpcActions
             return new NpcActionResult(NpcActionStatus.Done, 1, Spears(actor) + " spear(s)");
         }, false);
 
+    /// <summary>Whether an NPC's own rig lists one of the game's groups, so that <see cref="Run"/> (or a thought redirected
+    /// to it) can start it when its conditions allow. Each type of rig has its own set: the heavy cannibal has no flank,
+    /// for one.</summary>
+    public static bool HasGroup(int npcId, string group)
+    {
+        if (!GameplayAuthority.IsAuthority || !GameRuntime.IsWorldLoaded || string.IsNullOrEmpty(group)) return false;
+        try
+        {
+            var actor = NpcDirectory.FindActor(npcId);
+            return actor != null && NpcBehaviours.TryFind(actor, group, out _);
+        }
+        catch (Exception error)
+        {
+            GameplayRuntime.ReportHandler("npc group", error);
+            return false;
+        }
+    }
+
+    /// <summary>Whether an NPC leads its family as the game sees it: by the leadership its traits give it, which the game's
+    /// own leader conditions read, or by its type, for the two the game always counts as leaders (the gold mask and
+    /// Frank).</summary>
+    public static bool IsLeader(int npcId)
+    {
+        if (!GameplayAuthority.IsAuthority || !GameRuntime.IsWorldLoaded) return false;
+        try
+        {
+            var actor = NpcDirectory.FindActor(npcId);
+            return actor != null && (actor.IsLeader() || VailTypes.IsCannibalLeader(actor.TypeId));
+        }
+        catch (Exception error)
+        {
+            GameplayRuntime.ReportHandler("npc leader", error);
+            return false;
+        }
+    }
+
     /// <summary>Whether an NPC has something to throw now: a spear, or the rock throw of a rig that has one.</summary>
     public static bool HasThrow(int npcId)
     {
@@ -555,6 +591,7 @@ public static partial class NpcActions
     {
         if (Borrowed.Count > 0) WatchBorrowed();
         PrepareCover();
+        if (SurroundRuns.Count > 0) RunSurround();
         if (_firstPieceStep > 0) WarmFirstPiece();
         SweepLights(now);
         SweepLoads();
@@ -595,6 +632,7 @@ public static partial class NpcActions
         ResetBorrowed();
         ResetTargets();
         ResetCover();
+        ResetSurround();
         ResetLoads();
         NpcBehaviours.Reset();
     }
@@ -687,9 +725,40 @@ public static partial class NpcActions
         return StartGroup(actor, group, name, message, force, reach);
     }
 
+    // A group with the Ignored priority (the regular men's surround and their order to surround, a burning man's rush)
+    // is never picked by the game, which drops it for the next thought the moment one is started. Forced, it runs as a
+    // copy at the priority of the rig's own flank instead, made once per group: what the game rates higher still breaks
+    // it off.
+    private const string IgnoredPriority = "Ignored", LiftedPriorityFrom = "CombatFlankPlayer";
+    private static readonly Dictionary<IntPtr, Group> LiftedGroups = new();
+
+    private static Group Lifted(VailActor actor, Group own, out string why)
+    {
+        why = null;
+        if (own._priorityValue is not { WasCollected: false } held || held._id != IgnoredPriority) return own;
+        if (LiftedGroups.TryGetValue(own.Pointer, out var copy) && Live(copy)) return copy;
+        if (!NpcBehaviours.TryFind(actor, LiftedPriorityFrom, out var flank) || flank._priorityValue is not { WasCollected: false } priority)
+        {
+            why = own.name + " carries the Ignored priority and its type has no " + LiftedPriorityFrom + " to take one from";
+            return null;
+        }
+        using var capture = Timings.MeasureCapture("Npc.Actions.Lift");
+        copy = UnityEngine.Object.Instantiate(own);
+        copy.name = own.name + " (at " + priority._id + ")";
+        copy.hideFlags = HideFlags.HideAndDontSave;
+        copy._priorityValue = priority;
+        LiftedGroups[own.Pointer] = copy;
+        return copy;
+    }
+
     // The game's own entry for a group's thoughts, one after another until one starts.
     private static NpcActionResult StartGroup(VailActor actor, Group group, string name, string message, bool force, float reach)
     {
+        if (force)
+        {
+            group = Lifted(actor, group, out var unlifted);
+            if (group == null) return Result(NpcActionStatus.NoBehaviour, unlifted);
+        }
         Group run;
         using (Timings.MeasureCapture("Npc.Actions.Find")) run = reach > 0 ? NpcBehaviours.Reach(group, reach) : group;
         using var capture = Timings.MeasureCapture("Npc.Actions.Run");

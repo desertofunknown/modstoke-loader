@@ -31,6 +31,7 @@ namespace Doorstop
         private static StreamWriter _traceWriter;
         private static string _traceLogPath;
         private static string _gameRoot;
+        private static string _home;
         private static string _runtimeDirectory;
         private static string _compatibilityDirectory;
         private static string _bepInExCoreDirectory;
@@ -58,6 +59,8 @@ namespace Doorstop
                 bridgePath = ResolveCompatibilityBridgePath();
 
                 Trace("Modstoke bootstrap entered; mode " + mode + ".");
+                if (RootLayout.IsSeparateHome(_gameRoot))
+                    Trace("Modstoke home " + _home + "; the game folder " + _gameRoot + " holds nothing of Modstoke's.");
                 WriteState(
                     enteredUtc,
                     mode,
@@ -160,7 +163,18 @@ namespace Doorstop
                 {
                     // Diagnostic formatting must not replace the original startup failure.
                 }
-                throw;
+
+                // The native host called in from il2cpp_init: an exception that escapes here ends the process, on every
+                // launch until the cause is gone. Returning lets the game finish starting without mods, and the startup
+                // window has already said so.
+                try
+                {
+                    Trace("Modstoke bootstrap is returning to the game, which starts without mods.");
+                }
+                catch
+                {
+                    // Nothing more to say.
+                }
             }
         }
 
@@ -169,9 +183,11 @@ namespace Doorstop
             _platformState = null;
             _cecilPlatformAssemblies = Array.Empty<CecilPlatformAssemblyState>();
             _gameRoot = ResolveGameRoot();
+            _home = RootLayout.Home(_gameRoot);
+            Environment.SetEnvironmentVariable(RootLayout.HomeEnvironmentVariable, _home);
             _runtimeDirectory = RootLayout.RuntimeDirectory(_gameRoot);
             _compatibilityDirectory = Path.Combine(_runtimeDirectory, "Compatibility");
-            _bepInExCoreDirectory = Path.Combine(_gameRoot, "BepInEx", "core");
+            _bepInExCoreDirectory = Path.Combine(_home, "BepInEx", "core");
         }
 
         // Runs before the preloader, Core, console or any mod can open the old data folders.
@@ -236,7 +252,7 @@ namespace Doorstop
             CompatibilityPathInitializer.Initialize(
                 LoadRequiredType("BepInEx.Core", "BepInEx.Paths"),
                 processPath,
-                Path.Combine(_gameRoot, "BepInEx"),
+                Path.Combine(_home, "BepInEx"),
                 managedPath,
                 dllSearchDirectories);
             _cecilPlatformAssemblies = new[]
@@ -309,7 +325,7 @@ namespace Doorstop
                 return Path.GetFullPath(managedPath);
             }
 
-            return Path.Combine(_gameRoot, "dotnet", "shared", "Microsoft.NETCore.App", Environment.Version.ToString());
+            return Path.Combine(_home, "dotnet", "shared", "Microsoft.NETCore.App", Environment.Version.ToString());
         }
 
         private static string[] ResolveDllSearchDirectories()
@@ -480,10 +496,10 @@ namespace Doorstop
             yield return _runtimeDirectory;
             yield return _compatibilityDirectory;
             yield return _bepInExCoreDirectory;
-            yield return Path.Combine(_gameRoot, "BepInEx", "patchers");
-            yield return Path.Combine(_gameRoot, "BepInEx", "plugins");
+            yield return Path.Combine(_home, "BepInEx", "patchers");
+            yield return Path.Combine(_home, "BepInEx", "plugins");
             // Generated wrappers belong to the preloader's configured resolver, not this early fallback.
-            yield return Path.Combine(_gameRoot, "BepInEx", "plugins", "OpenACAILoader");
+            yield return Path.Combine(_home, "BepInEx", "plugins", "OpenACAILoader");
         }
 
         private static void AddSearchDirectoriesToDoorstopEnvironment(string bridgeDirectory)
@@ -515,7 +531,7 @@ namespace Doorstop
 
             return Path.IsPathRooted(configured)
                 ? Path.GetFullPath(configured)
-                : Path.GetFullPath(Path.Combine(_gameRoot, configured));
+                : Path.GetFullPath(Path.Combine(_home, configured));
         }
 
         private static string ResolveGameRoot()
@@ -539,7 +555,8 @@ namespace Doorstop
             {
                 lock (SyncRoot)
                 {
-                    var logPath = Path.Combine(string.IsNullOrWhiteSpace(_gameRoot) ? Environment.CurrentDirectory : _gameRoot, LogFileName);
+                    var root = string.IsNullOrWhiteSpace(_home) ? _gameRoot : _home;
+                    var logPath = Path.Combine(string.IsNullOrWhiteSpace(root) ? Environment.CurrentDirectory : root, LogFileName);
                     if (!string.Equals(logPath, _traceLogPath, StringComparison.OrdinalIgnoreCase))
                         OpenTraceLog(logPath);
                     _traceWriter?.WriteLine(DateTimeOffset.UtcNow.ToString("O") + " " + message);

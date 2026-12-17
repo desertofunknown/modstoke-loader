@@ -37,7 +37,7 @@ public readonly record struct NpcStocking(int Token, int ItemId, int Hung, int A
 public static partial class NpcBuild
 {
     private const float FindNodeMetres = 0.75f, FillMinutes = 10f, StockMetres = 3f, LadderOff = 0.3f, PlankStep = 0.15f, WarmGhostApart = 12f;
-    private const int MaximumRungs = 24, MaximumPlanks = 64, PlankAsks = 8, WarmGhostFrames = 30, MaximumRoots = 256;
+    private const int MaximumRungs = 24, MaximumPlanks = 64, PlankAsks = 8, WarmGhostFrames = 30, MaximumRoots = 256, MaximumTaken = 12;
     private static readonly List<Filling> Fillings = new();
     private static readonly List<NpcFilling> Filled = new();
     private static readonly List<Stocking> Stockings = new();
@@ -332,6 +332,34 @@ public static partial class NpcBuild
         catch (Exception error) { return Note(Fault(error)); }
     }
 
+    /// <summary>Takes items off the holder of a finished blueprint nearest a place (within 3 m) that holds them, the way a
+    /// player takes the last one put there but into nobody's hands: a log holder's logs, a stick rack's sticks.</summary>
+    /// <remarks>Weapon racks are left alone. The answer says how many came off; a holder with fewer gives what it has.</remarks>
+    public static NpcBuildResult Take(Vector3 near, int itemId, int count)
+    {
+        if (!Ready(out var early)) return Note(early);
+        if (!Spend()) return Note(Refuse(NpcActionStatus.Budget, null));
+        try
+        {
+            using var capture = Timings.MeasureCapture("Npc.Build");
+            var holders = FindHolders(U(near), out var met);
+            foreach (var holder in holders)
+            {
+                if (holder.Hands is not null || holder.Group._itemId != itemId) continue;
+                var manager = holder.Group._storage._itemInstanceManager;
+                var before = manager is null ? 0 : manager.GetItemCount(itemId);
+                var asked = Math.Clamp(count, 1, MaximumTaken);
+                for (var i = 0; i < asked && i < before; i++) holder.Group.RemoveItem(true);
+                var taken = before - (manager is null ? 0 : manager.GetItemCount(itemId));
+                var detail = holder.Name + " gave " + taken + " of " + asked + " item(s) " + itemId + "; it holds " + Holding(holder);
+                return Note(taken > 0 ? new NpcBuildResult(NpcActionStatus.Done, holder.Root.gameObject.GetInstanceID(), default, N(holder.Root.position), detail)
+                    : Refuse(NpcActionStatus.Refused, detail));
+            }
+            return Note(Refuse(NpcActionStatus.NoTarget, "no holder of item " + itemId + " within " + StockMetres.ToString("0", CultureInfo.InvariantCulture) + " m (" + met + ")"));
+        }
+        catch (Exception error) { return Note(Fault(error)); }
+    }
+
     /// <summary>What the racks, shelves and holders of finished blueprints within 3 m of a place hold, by item.</summary>
     public static int CopyStock(Vector3 near, Span<NpcStock> into)
     {
@@ -346,6 +374,59 @@ public static partial class NpcBuild
                 else if (written < into.Length) into[written++] = new NpcStock(item, count);
             }
         return written;
+    }
+
+    /// <summary>Whether a finished blueprint of a recipe stands within some metres of a place, and where its root is.</summary>
+    /// <remarks>A finished blueprint is a networked object at the top of its hierarchy named for its recipe (the
+    /// StorageLogsLargeRecipe builds a StorageLogsLargeStructure); a ghost still filling is not one. Reads the physics
+    /// scene, so once in a while, not a frame.</remarks>
+    public static bool TryFindBuilt(Vector3 near, int recipeId, float metres, out Vector3 at) => TryFindBuilt(near, recipeId, metres, out at, out _);
+
+    internal static bool TryFindBuilt(Vector3 near, int recipeId, float metres, out Vector3 at, out string met)
+    {
+        at = default;
+        met = "";
+        if (!GameplayAuthority.IsAuthority || !GameRuntime.IsWorldLoaded) return false;
+        if (!StructureCraftingSystem.TryGetInstance(out var system) || !Live(system._recipeDatabase)
+            || !system._recipeDatabase.TryGetRecipeById(recipeId, out var recipe) || !Live(recipe))
+        {
+            met = "no blueprint " + recipeId + " in the game's book";
+            return false;
+        }
+        var name = Plain(recipe.name);
+        var built = (name.EndsWith("Recipe", StringComparison.Ordinal) ? name.Substring(0, name.Length - "Recipe".Length) : name) + "Structure";
+        try
+        {
+            using var capture = Timings.MeasureCapture("Npc.Build.Holders");
+            var place = U(near);
+            _hits ??= new Il2CppReferenceArray<Collider>(MaximumHits);
+            var hits = Physics.OverlapSphereNonAlloc(place, metres, _hits, ~0, QueryTriggerInteraction.Collide);
+            var roots = new HashSet<IntPtr>();
+            var names = new List<string>();
+            var best = float.MaxValue;
+            for (var i = 0; i < hits; i++)
+            {
+                var hit = _hits[i];
+                _hits[i] = null;
+                if (!Live(hit)) continue;
+                var top = hit.transform.root;
+                if (!roots.Add(top.Pointer)) continue;
+                var called = Plain(top.name);
+                if (names.Count < 6) names.Add(called);
+                if (called != built) continue;
+                var distance = (top.position - place).sqrMagnitude;
+                if (distance >= best) continue;
+                best = distance;
+                at = N(top.position);
+            }
+            met = hits + " collider(s)" + (names.Count > 0 ? " of " + string.Join(", ", names) : "") + "; looked for " + built;
+            return best < float.MaxValue;
+        }
+        catch (Exception error)
+        {
+            met = error.GetType().Name + ": " + error.Message;
+            return false;
+        }
     }
 
     // A rack (the hands that hang an item on each of its hooks) or a holder whose own slots take items (a drop target with

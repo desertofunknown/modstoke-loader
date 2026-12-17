@@ -8,13 +8,51 @@ using Modstoke.Loader;
 using global::Sons.Weapon;
 using TheForest.Utils;
 using UnityEngine;
+using GameInput = global::Sons.Input.InputSystem;
 
 namespace Modstoke.Sons.Combat
 {
     /// <summary>The local player's ranged weapon in the right hand; <see cref="ItemId"/> is 0 when there is none.</summary>
+    /// <param name="Ammo">Rounds in the weapon now.</param>
+    /// <param name="MaxAmmo">Rounds the weapon holds when full.</param>
     public readonly record struct HeldWeapon(int ItemId, bool Aiming, bool Reloading, int Ammo, int MaxAmmo)
     {
         public bool IsHeld => ItemId != 0;
+
+        /// <summary>The item id of the rounds it takes now, which changes as a shotgun switches shells; 0 when unknown.</summary>
+        public int AmmoItemId { get; init; }
+
+        /// <summary>Rounds of that kind in the inventory, outside the weapon.</summary>
+        public int Carried { get; init; }
+
+        /// <summary>Whether the weapon holds its rounds in itself, as a gun does; a bow draws each arrow from the inventory.</summary>
+        public bool Magazine { get; init; }
+    }
+
+    /// <summary>The local player's melee weapon or tool in the right hand; <see cref="ItemId"/> is 0 when there is none.</summary>
+    /// <param name="Weight">Its weight from the game's melee data, about 0.5 for a knife to 3 for a heavy axe.</param>
+    /// <param name="ChargedSwing">Holding the attack button down starts a charged swing with it.</param>
+    /// <param name="CanBlock">It raises a guard with the block button.</param>
+    public readonly record struct HeldMelee(int ItemId, float Weight, bool ChargedSwing, bool CanBlock)
+    {
+        public bool IsHeld => ItemId != 0;
+
+        /// <summary>Seconds the attack button has been held down, 0 while it's up.</summary>
+        public float AttackHeld { get; init; }
+
+        /// <summary>The guard is up.</summary>
+        public bool Blocking { get; init; }
+
+        public bool Chainsaw { get; init; }
+
+        /// <summary>The chainsaw is switched on and has power left.</summary>
+        public bool Running { get; init; }
+
+        /// <summary>The chainsaw's chain from idle (0) to flat out (1).</summary>
+        public float Revs { get; init; }
+
+        /// <summary>The chainsaw is cutting a tree.</summary>
+        public bool InTree { get; init; }
     }
 
     /// <summary>One shot from the local player's held weapon.</summary>
@@ -51,11 +89,28 @@ namespace Modstoke.Sons.Combat
 
         private static WeaponHandlingClaim _claim;
         private static Action<WeaponShot> _shotFired;
+        private static Action<int> _dryFired;
         private static bool _hooked;
         private static IntPtr _itemObject, _controllerPointer;
         private static RangedWeapon _weapon;
+        private static MeleeWeaponController _melee;
+        private static ChainsawWeaponController _chainsaw;
+        private static int _meleeItemId, _meleeTries;
+        private static float _meleeWeight;
+        private static bool _meleeCharged;
+        // A held tool's model loads a few frames after the item; it is looked for over the first polls only, so an item
+        // that is no weapon (a log, a rock) costs no lookups once it is clearly none.
+        private const int MeleeTries = 10;
+
+        // The local player's held gun, whose rounds BallisticTuning follows; null with none in hand.
+        internal static RangedWeapon HeldRangedWeapon => _weapon;
+        internal static IntPtr ControllerPointer => _controllerPointer;
+        internal static int HeldItemId => _itemId;
+        // The rumble profile the game plays when the held gun fires.
+        internal static string HeldFireRumble => Alive(_controller) ? _controller._fireGunRumbleProfileId : null;
         private static RangedWeaponController _controller;
-        private static int _itemId, _ammo, _maxAmmo;
+        private static int _itemId, _ammo, _maxAmmo, _ammoType, _carried;
+        private static bool _magazine;
         private static float _nextPoll;
         private static int _shotIndex = -1;
         private static float _lastShot = float.NegativeInfinity;
@@ -66,7 +121,25 @@ namespace Modstoke.Sons.Combat
 
         public static HeldWeapon Held { get; private set; }
 
+        /// <summary>The melee weapon or tool in hand, read every frame; <see cref="HeldMelee.ItemId"/> 0 with a gun or nothing.</summary>
+        public static HeldMelee Melee { get; private set; }
+
         public static HandlingBody Body { get; private set; }
+
+        /// <summary>The local player's velocity in the world, in m/s; read with <see cref="Body"/>.</summary>
+        public static Vector3 BodyVelocity { get; private set; }
+
+        /// <summary>
+        /// How much the local player's velocity changed since the last frame, in m/s along the view's axes (x right, y up,
+        /// z forward): what a held weapon feels as the feet take a landing, a jump leaves the ground, or a run starts or
+        /// stops. Zero on the first frame read, after a frame without a read, and for a change over 20 m/s, which is a
+        /// teleport or a seat rather than the body moving; read on a frame the body wasn't, zero as well.
+        /// </summary>
+        public static Vector3 BodyVelocityChange => _velocityFrame == Time.frameCount ? _velocityChange : Vector3.zero;
+
+        private static Vector3 _velocityChange;
+        private static int _velocityFrame = int.MinValue;
+        private const float MostVelocityChange = 20;
 
         /// <summary>The last shot, for status lines.</summary>
         public static WeaponShot LastShot { get; private set; }
@@ -80,6 +153,37 @@ namespace Modstoke.Sons.Combat
                 _shotFired += value;
             }
             remove => _shotFired -= value;
+        }
+
+        /// <summary>
+        /// Raised with the gun's item id when the local player's trigger clicks and nothing fires: the gun is empty, or a
+        /// round misfired or the gun is jammed (<see cref="WeaponFaults"/>). Handlers must be quick.
+        /// </summary>
+        public static event Action<int> DryFired
+        {
+            add
+            {
+                EnsureHooks();
+                _dryFired += value;
+            }
+            remove => _dryFired -= value;
+        }
+
+        /// <summary>
+        /// Pulls the held gun's trigger as the fire button does, for tests and scripted play: a loaded gun fires through its
+        /// own controller and an empty one clicks. False with no ranged weapon in hand.
+        /// </summary>
+        public static bool TryPullTrigger(out bool fired)
+        {
+            fired = false;
+            if (_controller == null || !Alive(_controller) || !Alive(_weapon)) return false;
+            if (IsEmpty(_controller)) DryFire();
+            else
+            {
+                _controller.TriggerFireWeapon();
+                fired = true;
+            }
+            return true;
         }
 
         /// <summary>
@@ -129,8 +233,9 @@ namespace Modstoke.Sons.Combat
         {
             if (!ReferenceEquals(_claim, claim)) return;
             _claim = null;
+            _hipCone = 0;
             ForgetLook();
-            if (Sights.Count == 0 && AddedPoses.Count == 0) StopPresentation();
+            if (Sights.Count == 0 && AddedPoses.Count == 0 && !_pullBack) StopPresentation();
         }
 
         internal static void Tick()
@@ -150,9 +255,10 @@ namespace Modstoke.Sons.Combat
                         Poll();
                     }
                     Held = default;
+                    Melee = default;
                     Body = default;
                 }
-                else if (_itemId != 0 || _vitals != null) Clear();
+                else if (_itemId != 0 || _meleeItemId != 0 || _vitals != null) Clear();
                 CloseLook();
                 return;
             }
@@ -166,6 +272,8 @@ namespace Modstoke.Sons.Combat
             // Every frame with a ranged weapon in hand; without one, only with the poll.
             if (polled || _controller != null) ReadBody();
             ReadHeld();
+            ReadAction();
+            ReadMelee();
             if (_claim != null) SampleLook();
         }
 
@@ -192,10 +300,14 @@ namespace Modstoke.Sons.Combat
                 _shotIndex = -1;
                 _lastShot = float.NegativeInfinity;
                 ResolveRig(_controller != null ? held : null);
+                FindAction(_controller != null ? held : null);
+                ForgetMelee();
+                _meleeTries = pointer != IntPtr.Zero && _controller == null ? MeleeTries : 0;
             }
             // A respawn or a camera change rebuilds the rig under the same item.
             else if (_controller != null && (!Alive(_wrist) || !Alive(_camera))) ResolveRig(held);
-            if (_controller != null) (_ammo, _maxAmmo) = ReadAmmo();
+            if (_controller != null) ReadAmmo();
+            if (_meleeTries > 0 && !Alive(_melee)) FindMelee(held, item);
             var vitals = LocalPlayer.Vitals;
             if (!Same(vitals, _vitals))
             {
@@ -219,13 +331,80 @@ namespace Modstoke.Sons.Combat
             // Ammo is read with the poll and after each shot; the aim and reload flags every frame. A bow never aims
             // with the aim button (its controller can't aim); holding fire draws it, and the draw is its aim.
             var aiming = _controller._canAim ? _weapon._IsAiming_k__BackingField : _controller._isCharging;
-            Held = new HeldWeapon(_itemId, aiming, _controller._isReloading, _ammo, _maxAmmo);
+            Held = new HeldWeapon(_itemId, aiming, _controller._isReloading, _ammo, _maxAmmo)
+            {
+                AmmoItemId = _ammoType,
+                Carried = _carried,
+                Magazine = _magazine
+            };
         }
 
-        private static (int, int) ReadAmmo()
+        private static void FindMelee(GameObject held, global::Sons.Inventory.ItemInstance item)
+        {
+            _meleeTries--;
+            var melee = Alive(held) ? held.GetComponentInChildren<MeleeWeaponController>(true) : null;
+            if (!Alive(melee)) return;
+            _meleeTries = 0;
+            _melee = melee;
+            _chainsaw = melee.TryCast<ChainsawWeaponController>();
+            _meleeItemId = item._itemID;
+            var data = melee._meleeWeaponData;
+            _meleeWeight = data is not null && float.IsFinite(data.Weight) ? data.Weight : 1;
+            _meleeCharged = melee.TryCast<GenericMeleeWeaponController>() is { _hasChargeAttack: true };
+        }
+
+        private static void ForgetMelee()
+        {
+            (_melee, _chainsaw, _meleeItemId) = (null, null, 0);
+            Melee = default;
+        }
+
+        // While the attack button stays down the game raises the hold flag and adds each frame to the hold time, both cleared
+        // on release; it stamps the last-held time every frame, so that stamp says nothing about how long. A chainsaw with no
+        // power left is switched on and asks for no chain speed.
+        private static void ReadMelee()
+        {
+            var melee = _melee;
+            if (melee == null) return;
+            if (!Alive(melee))
+            {
+                ForgetMelee();
+                return;
+            }
+            var saw = _chainsaw;
+            bool running = false, tree = false;
+            var revs = 0f;
+            if (saw != null && Alive(saw))
+            {
+                running = saw._isPoweredOn && saw.HasPower();
+                var (idle, flat) = (saw._idleChainSpeed, saw._activeChainSpeed);
+                revs = running && flat > idle ? Mathf.Clamp01((saw._chainSpeed - idle) / (flat - idle)) : 0;
+                tree = saw._isTreeAttack;
+            }
+            Melee = new HeldMelee(_meleeItemId, _meleeWeight, _meleeCharged, melee._allowBlocking)
+            {
+                AttackHeld = melee._isHoldingAttack ? Math.Max(0, melee._attackHoldTime) : 0,
+                Blocking = melee._isHoldingBlocking,
+                Chainsaw = saw != null,
+                Running = running,
+                Revs = revs,
+                InTree = tree
+            };
+        }
+
+        // The rounds in the weapon, and those of the same kind carried, counted as the game's own reload check counts them.
+        private static void ReadAmmo()
         {
             var ammo = Alive(_weapon) ? _weapon._ammo : null;
-            return ammo != null ? (ammo._currentCount, ammo._maxCount) : (0, 0);
+            if (ammo == null)
+            {
+                _ammo = _maxAmmo = _ammoType = _carried = 0;
+                _magazine = false;
+                return;
+            }
+            (_ammo, _maxAmmo, _ammoType, _magazine) = (ammo._currentCount, ammo._maxCount, ammo._type, ammo._usesInternalAmmoStorage);
+            var inventory = LocalPlayer.Inventory;
+            _carried = _ammoType > 0 && Alive(inventory) ? Math.Max(0, inventory.AmountOf(_ammoType, true, false)) : 0;
         }
 
         private static void ReadBody()
@@ -234,18 +413,42 @@ namespace Modstoke.Sons.Combat
                 ? Mathf.Clamp01(_stamina._currentValue / _stamina._max) : 1f;
             var character = _character;
             var velocity = Alive(_body) ? _body.velocity : Vector3.zero;
+            ReadVelocity(velocity);
             Body = character == null
                 ? new HandlingBody(stamina, false, false, true, false, 0)
                 : new HandlingBody(stamina, character._IsCrouchActive_k__BackingField, character._isRunning, character._isGrounded,
                     _vitals != null && _vitals._isCold, new Vector2(velocity.x, velocity.z).magnitude);
         }
 
+        // The change is turned into the view as the game's rotators aim it, which carry no roll.
+        private static void ReadVelocity(Vector3 velocity)
+        {
+            var frame = Time.frameCount;
+            var change = Vector3.zero;
+            var world = velocity - BodyVelocity;
+            if (_velocityFrame == frame - 1 && world.sqrMagnitude <= MostVelocityChange * MostVelocityChange && Alive(_pitch) && Alive(_yaw))
+            {
+                var view = System.Numerics.Quaternion.CreateFromYawPitchRoll(_yaw._targetAngles.y * Mathf.Deg2Rad,
+                    _pitch._targetAngles.x * Mathf.Deg2Rad, 0);
+                var local = System.Numerics.Vector3.Transform(new System.Numerics.Vector3(world.x, world.y, world.z),
+                    System.Numerics.Quaternion.Conjugate(view));
+                change = new Vector3(local.X, local.Y, local.Z);
+            }
+            _velocityFrame = frame;
+            BodyVelocity = velocity;
+            _velocityChange = change;
+        }
+
         private static void Clear()
         {
             _itemObject = _controllerPointer = IntPtr.Zero;
+            WeaponFaults.Reset();
             _weapon = null;
             _controller = null;
-            _itemId = _ammo = _maxAmmo = 0;
+            ForgetMelee();
+            _meleeTries = 0;
+            _itemId = _ammo = _maxAmmo = _ammoType = _carried = 0;
+            _magazine = false;
             // Polled again the moment the world view is back.
             _nextPoll = 0;
             _vitals = null;
@@ -255,6 +458,7 @@ namespace Modstoke.Sons.Combat
             Held = default;
             Body = default;
             ResolveRig(null);
+            FindAction(null);
         }
 
         private static void EnsureHooks()
@@ -267,6 +471,8 @@ namespace Modstoke.Sons.Combat
                 var harmony = new HarmonyLib.Harmony(RuntimeEntryPoint.PluginGuid + ".sons-weapon-handling");
                 harmony.Patch(AccessTools.Method(typeof(RangedWeaponController), "FireWeapon", Type.EmptyTypes),
                     postfix: new HarmonyMethod(typeof(WeaponHandling), nameof(AfterFire)));
+                harmony.Patch(AccessTools.Method(typeof(RangedWeaponController), "CheckFireInput", Type.EmptyTypes),
+                    prefix: new HarmonyMethod(typeof(WeaponHandling), nameof(BeforeFireInput)));
             }
             catch (Exception error)
             {
@@ -282,10 +488,42 @@ namespace Modstoke.Sons.Combat
             var since = now - _lastShot;
             _shotIndex = since > ShotStringSeconds ? 0 : _shotIndex + 1;
             _lastShot = now;
-            (_ammo, _maxAmmo) = ReadAmmo();
-            Held = Held with { Ammo = _ammo, MaxAmmo = _maxAmmo };
+            ReadAmmo();
+            Held = Held with { Ammo = _ammo, MaxAmmo = _maxAmmo, AmmoItemId = _ammoType, Carried = _carried, Magazine = _magazine };
             LastShot = new WeaponShot(_itemId, _shotIndex, float.IsFinite(since) ? since : 0, Held.Aiming, Time.frameCount);
+            RollHip();
             Modding.Dispatch("WeaponHandling.ShotFired", _shotFired, LastShot);
+        }
+
+        // The game's fire input reads the trigger and fires only with a round in the gun; on an empty one it does nothing,
+        // so the press is read here the way it reads it (in the disassembly): a gun that isn't charged like a bow, not
+        // reloading, aimed if it must be, its fire delay over.
+        private static void BeforeFireInput(RangedWeaponController __instance, bool __runOriginal)
+        {
+            if (_dryFired == null || !__runOriginal || __instance == null || __instance.Pointer != _controllerPointer) return;
+            try
+            {
+                if (__instance._isChargedWeapon || __instance._isReloading || __instance._nextFireDelay <= __instance._fireDelay
+                    || (__instance._mustAimToFire && !Held.Aiming) || !IsEmpty(__instance)
+                    || !GameInput.GetButtonDown(GameInput.Actions.PrimaryAction)) return;
+                DryFire();
+            }
+            catch (Exception)
+            {
+                // A weapon being put away mid-frame: no click.
+            }
+        }
+
+        private static bool IsEmpty(RangedWeaponController controller)
+        {
+            var ammo = Alive(_weapon) ? _weapon._ammo : null;
+            return ammo != null && ammo._usesInternalAmmoStorage && ammo._maxCount > 0 && ammo._currentCount == 0
+                && !controller._isChargedWeapon;
+        }
+
+        internal static void DryFire()
+        {
+            if (_itemId != 0) Modding.Dispatch("WeaponHandling.DryFired", _dryFired, _itemId);
         }
 
         // The engine object's pointer rather than Unity's bool, which the interop invokes through the game's runtime and
@@ -342,6 +580,20 @@ namespace Modstoke.Sons.Combat
             set
             {
                 if (Live) WeaponHandling.FovPunch = float.IsFinite(value) ? Mathf.Clamp(value, 0, 5) : 0;
+            }
+        }
+
+        /// <summary>
+        /// Degrees from the view a shot may leave at with the aim down (0 to 15): each shot goes in a direction rolled at
+        /// random inside this cone, and the cone closes as the aim comes up. 0, as claimed, leaves shots where the game
+        /// aims them. The owner sets it each frame from its rules, the gun and the body.
+        /// </summary>
+        public float HipCone
+        {
+            get => WeaponHandling.HipCone;
+            set
+            {
+                if (Live) WeaponHandling.SetHipCone(value);
             }
         }
 

@@ -196,9 +196,11 @@ public readonly record struct NpcThoughtCounts(long Tried, long Seen, long Defer
 /// thought of a group it named after the game found its target and passed its conditions, and before the NPC acts. It
 /// can let it run, defer it, or redirect the NPC to another group. Nothing here makes an NPC do what the game's own data
 /// would not let it do; <see cref="NpcActions"/> is the way to start something.
-/// With no subscription the hook costs one test per thought; with some, one lookup by the group's address, and the
-/// handlers run only for thoughts of their groups and their scope. Keep handlers short and start nothing native inside
-/// them. Vanilla clients see only the result, through the game's own replication.
+/// The hooks go on with the first subscription: every thought an NPC weighs passes through them, some 25,000 a second
+/// around a village, which cost about 0.08 ms a frame there even with nothing watched. Once on they stay on, with one
+/// lookup by the group's address per thought, and the handlers run only for thoughts of their groups and their scope.
+/// Keep handlers short and start nothing native inside them. Vanilla clients see only the result, through the game's
+/// own replication.
 /// </remarks>
 public static class NpcThoughtPolicy
 {
@@ -208,8 +210,12 @@ public static class NpcThoughtPolicy
     private static readonly List<Subscription> None = new();
     private static readonly List<Subscription> Calling = new();
     private static readonly NpcThought Request = new();
+    private static readonly HookCounter Tries = new("Group.TryRunThought");
+    private static readonly HookCounter Checks = new("Thought.CanRun");
     private static int _subscriptions, _ownerThread;
-    private static bool _installed, _dispatching;
+    private static bool _installed, _hookTried, _dispatching;
+    private static HarmonyLib.Harmony _harmony;
+    private static Action<string> _warning;
     // The thought the game is trying now, when its group is watched; CanRun for it follows at once.
     private static List<Subscription> _armed;
     private static IntPtr _armedThought, _armedActor;
@@ -260,7 +266,19 @@ public static class NpcThoughtPolicy
 
     internal static void Install(HarmonyLib.Harmony harmony, Action<string> warning)
     {
-        if (_installed || harmony == null) return;
+        if (_harmony != null || harmony == null) return;
+        _harmony = harmony;
+        _warning = warning;
+        _ownerThread = Environment.CurrentManagedThreadId;
+        GameRuntime.SceneChanged += _ => Forget();
+        GameRuntime.WorldChanged += _ => Forget();
+        if (_subscriptions != 0) Hook();
+    }
+
+    private static void Hook()
+    {
+        if (_hookTried || _harmony == null) return;
+        _hookTried = true;
         try
         {
             var group = AccessTools.Method(typeof(Group), nameof(Group.TryRunThought),
@@ -269,22 +287,20 @@ public static class NpcThoughtPolicy
             var thought = AccessTools.Method(typeof(Thought), nameof(Thought.CanRun),
                     new[] { typeof(VailActor), typeof(IStimuli).MakeByRefType(), typeof(ConditionSet), typeof(bool) })
                 ?? throw new MissingMethodException(nameof(Thought), nameof(Thought.CanRun));
-            _ownerThread = Environment.CurrentManagedThreadId;
-            harmony.Patch(group, prefix: new HarmonyMethod(typeof(NpcThoughtPolicy), nameof(BeforeThought)));
-            harmony.Patch(thought, postfix: new HarmonyMethod(typeof(NpcThoughtPolicy), nameof(AfterCanRun)));
-            GameRuntime.SceneChanged += _ => Forget();
-            GameRuntime.WorldChanged += _ => Forget();
+            _harmony.Patch(group, prefix: new HarmonyMethod(typeof(NpcThoughtPolicy), nameof(BeforeThought)));
+            _harmony.Patch(thought, postfix: new HarmonyMethod(typeof(NpcThoughtPolicy), nameof(AfterCanRun)));
             _installed = true;
         }
         catch (Exception error)
         {
-            warning?.Invoke("NPC thought policies are off, so every thought stays native: " + error.Message);
+            _warning?.Invoke("NPC thought policies are off, so every thought stays native: " + error.Message);
         }
     }
 
     /// <summary>Times every hooked call for the next seconds, for <c>ai.policy bench</c>.</summary>
     internal static void StartBench(float seconds)
     {
+        Hook();
         _benchCalls = _benchTicks = 0;
         _benchFrames = 0;
         _benchFrame = -1;
@@ -305,7 +321,8 @@ public static class NpcThoughtPolicy
 
     internal static void Describe(List<string> lines)
     {
-        lines.Add("thought policy: " + (_installed ? "hooked" : "not hooked") + ", " + _subscriptions + " subscription(s); " + _tried
+        var hooked = _installed ? "hooked" : _hookTried ? "not hooked" : "not hooked until the first subscription";
+        lines.Add("thought policy: " + hooked + ", " + _subscriptions + " subscription(s); " + _tried
             + " thought(s) of watched groups tried, " + _seen + " shown, " + _deferred + " deferred, " + _redirected + " redirected; "
             + DescribeBench());
         foreach (var list in ByName.Values)
@@ -321,6 +338,7 @@ public static class NpcThoughtPolicy
 
     private static void BeforeThought(Group __instance, Thought __0, VailActor __1, bool __3)
     {
+        Tries.Hit();
         _armed = null;
         if (_subscriptions == 0 && _benchUntil == 0) return;
         var started = _benchUntil != 0 ? Stopwatch.GetTimestamp() : 0;
@@ -342,6 +360,7 @@ public static class NpcThoughtPolicy
 
     private static void AfterCanRun(Thought __instance, VailActor __0, IStimuli __1, ref bool __result)
     {
+        Checks.Hit();
         var list = _armed;
         if (list == null) return;
         if (__instance is null || __0 is null || __instance.Pointer != _armedThought || __0.Pointer != _armedActor) return;
@@ -435,6 +454,7 @@ public static class NpcThoughtPolicy
         ByName[subscription.Group] = list = new List<Subscription>(list) { subscription };
         ByGroup.Clear();
         _subscriptions++;
+        Hook();
         return subscription;
     }
 

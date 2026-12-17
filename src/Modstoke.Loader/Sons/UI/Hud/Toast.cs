@@ -158,6 +158,26 @@ namespace Modstoke.Loader
         }
 
         /// <summary>
+        /// A mod's line keeps its time while something covers the toasts, as a cutscene or a menu, so it is still there to
+        /// read when they come back. The game's entries keep their own time.
+        /// </summary>
+        internal void Hold(float seconds)
+        {
+            if (_message != null && _phase <= Phase.Shown) _until += seconds;
+        }
+
+        /// <summary>For <c>gameplay.hud</c>.</summary>
+        internal string Describe(float now)
+        {
+            var words = _words ?? "";
+            if (words.Length > 40) words = words.Substring(0, 39) + "…";
+            return (_message != null ? "mod" + (Key != null ? " [" + Key + "]" : "") : "game") + " \"" + words + "\" " + _phase
+                + (_message != null ? ", " + Math.Max(0f, _until - now).ToString("0.0", System.Globalization.CultureInfo.InvariantCulture) + " s left" : "")
+                + (_empty ? ", empty" : "") + (_rectObject != null && _rectObject.activeInHierarchy ? "" : ", not on screen")
+                + ", alpha " + _alpha.ToString("0.##", System.Globalization.CultureInfo.InvariantCulture);
+        }
+
+        /// <summary>
         /// Follows the game's entry for a frame: in while the game has it in, out once the game slides it out, the text
         /// following the game's. False once the toast has gone and the game has put its entry away.
         /// </summary>

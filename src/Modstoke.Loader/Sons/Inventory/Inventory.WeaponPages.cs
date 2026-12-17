@@ -4,13 +4,10 @@
 using System;
 using System.Collections.Generic;
 using Modstoke.Loader;
-using global::Sons.Gui;
 using TheForest.Items.Inventory;
-using TMPro;
 using TheForest.Utils;
 using UnityEngine;
 using UnityEngine.InputSystem.LowLevel;
-using UnityEngine.UI;
 
 namespace Modstoke.Sons
 {
@@ -77,9 +74,6 @@ namespace Modstoke.Sons
 
         private static readonly List<GearPocket[]> WeaponPagePockets = new();
         private static bool _pageKeybindsAttempted, _weaponsFullLogged;
-        private static TMP_Text _modeLabel;
-        // The mode prompt's text as the game wrote it, and as it stands with the page count after it.
-        private static string _modeText, _modeCounted;
 
         /// <summary>The longest a weapon can lie on a weapons page; a longer one is drawn smaller to fit.</summary>
         internal static float LongestWeaponPlace
@@ -187,66 +181,17 @@ namespace Modstoke.Sons
             return 0;
         }
 
-        // The game's prompt for the mode key says "Toggle Mode" and no more, which was enough for two pages. With
-        // more to step through it also says which of them is open: "2 / 4", counting the pages the key stops at.
-        private static void CountModePages(PlayerInventory inventory, GearPage page)
-        {
-            var count = "";
-            if (page != null)
-            {
-                int pages = 1, open = 1;
-                for (var at = 1; at < MatPageCount; at++)
-                {
-                    if (!CarriesOnPage(inventory, at) && at != _matPage) continue;
-                    pages++;
-                    if (at <= _matPage) open = pages;
-                }
-                if (page.Cutscene._allowConstructionMaterialMode) pages++;
-                if (page.Cutscene._inConstructionMaterialMode) open = pages;
-                if (pages > 2) count = "   " + open + " / " + pages;
-            }
-            if (!InventoryLayout.Live(_modeLabel))
-            {
-                if (count.Length == 0) return;
-                var manager = UiManager._instance;
-                var prompt = InventoryLayout.Live(manager) ? manager.FindElement(ModePrompt, null) : null;
-                if (prompt == null) return;
-                // The element shows its target, or a copy of it from its pool.
-                var target = prompt._target;
-                var pooled = prompt._pooledElements;
-                for (var index = 0; pooled != null && index < pooled.Count; index++)
-                    if (pooled[index] != null && InventoryLayout.Live(pooled[index]._target) && pooled[index]._target.activeInHierarchy) target = pooled[index]._target;
-                // The key's own text comes first in the prompt; the words follow it.
-                var texts = InventoryLayout.Live(target) ? target.GetComponentsInChildren<TMP_Text>(true) : null;
-                _modeLabel = texts != null && texts.Length > 0 ? texts[texts.Length - 1] : null;
-                if (!InventoryLayout.Live(_modeLabel)) return;
-                _modeText = _modeCounted = null;
-            }
-            // Whatever is there that this did not write is the game's own, in the language it now speaks.
-            var current = _modeLabel.text;
-            if (current != _modeCounted) _modeText = current;
-            var wanted = _modeText + count;
-            if (current != wanted)
-            {
-                _modeLabel.text = wanted;
-                // The prompt lays the key and the words out side by side and has to make room for the longer text.
-                var row = _modeLabel.transform.parent;
-                if (InventoryLayout.Live(row)) LayoutRebuilder.MarkLayoutForRebuild(row.Cast<RectTransform>());
-            }
-            _modeCounted = wanted;
-        }
-
         private static void EnsurePageKeybinds()
         {
             if (_pageKeybindsAttempted) return;
             _pageKeybindsAttempted = true;
             // The mode key steps forward through every page; these two step both ways and pass the building page by.
-            // The bumpers are free in the inventory, and turn pages in the game's own menus.
-            InputBindings.TryRegisterKeybind(PreviousPageKeybind, "Previous inventory page", "Modstoke Loader", KeyCode.PageUp,
-                new PadBinding(GamepadButton.LeftShoulder), InputContexts.InWorld, false,
+            // Q, E and the bumpers are free in the game's inventory, and turn tabs in Modstoke's own screens.
+            InputBindings.TryRegisterKeybind(PreviousPageKeybind, "Previous inventory page", "Modstoke Loader", KeyCode.Q,
+                new PadBinding(GamepadButton.LeftShoulder), InputContexts.Inventory, false,
                 "Turn the open inventory back a page: mod weapons, mod gear, the game's items.");
-            InputBindings.TryRegisterKeybind(NextPageKeybind, "Next inventory page", "Modstoke Loader", KeyCode.PageDown,
-                new PadBinding(GamepadButton.RightShoulder), InputContexts.InWorld, false,
+            InputBindings.TryRegisterKeybind(NextPageKeybind, "Next inventory page", "Modstoke Loader", KeyCode.E,
+                new PadBinding(GamepadButton.RightShoulder), InputContexts.Inventory, false,
                 "Turn the open inventory on a page: the game's items, mod gear, mod weapons.");
         }
 

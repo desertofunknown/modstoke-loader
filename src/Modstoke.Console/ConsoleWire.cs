@@ -3,8 +3,10 @@
 
 using System;
 using System.Buffers.Binary;
+using System.Globalization;
 using System.IO;
 using System.IO.Pipes;
+using System.Runtime.InteropServices;
 using System.Text.Json;
 using System.Threading;
 using System.Threading.Tasks;
@@ -28,9 +30,26 @@ public static class ConsoleWire
         timeout.CancelAfter(TimeSpan.FromSeconds(5));
         using var pipe = new NamedPipeClientStream(".", pipeName, PipeDirection.InOut, PipeOptions.Asynchronous);
         await pipe.ConnectAsync(timeout.Token).ConfigureAwait(false);
+        RequireServer(pipe, pipeName);
         await WriteAsync(pipe, request, MaximumRequestBytes, timeout.Token).ConfigureAwait(false);
         return await ReadAsync<ConsoleSnapshot>(pipe, MaximumResponseBytes, timeout.Token).ConfigureAwait(false);
     }
+
+    // The name carries the ID of the process that made the pipe; one served by any other process under that name is
+    // not the console, and nothing is sent to it.
+    private static void RequireServer(NamedPipeClientStream pipe, string pipeName)
+    {
+        var rest = pipeName.AsSpan("modstoke-console-".Length);
+        var dash = rest.IndexOf('-');
+        if (dash <= 0 || !uint.TryParse(rest[..dash], NumberStyles.None, CultureInfo.InvariantCulture, out var expected)
+            || !GetNamedPipeServerProcessId(pipe.SafePipeHandle, out var server) || server != expected)
+            throw new UnauthorizedAccessException("The console pipe is not served by the game that named it.");
+    }
+
+    [DllImport("kernel32.dll", SetLastError = true)]
+    [return: MarshalAs(UnmanagedType.Bool)]
+    private static extern bool GetNamedPipeServerProcessId(Microsoft.Win32.SafeHandles.SafePipeHandle pipe,
+        out uint serverProcessId);
 
     internal static async Task<T> ReadAsync<T>(Stream stream, int maximumBytes, CancellationToken token)
     {

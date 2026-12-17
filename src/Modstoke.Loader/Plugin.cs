@@ -122,6 +122,7 @@ namespace Modstoke.Loader
                 }
                 Timings.Initialize();
                 Timings.Mark("loader", "load-entered", ".NET " + Environment.Version);
+                ReportStartup("Loading Modstoke", "", 0.3);
                 InitializeRuntimeServices();
                 WarningCapture.Initialize(AddStartupWarning);
                 UnityLogSource.Install(AddStartupWarning);
@@ -190,12 +191,20 @@ namespace Modstoke.Loader
                     TraceCompat("InstallSceneHooks returned");
                 }
 
+                try { FailingPatches.Initialize(); }
+                catch (Exception error) { AddStartupWarning("Failing patches will not be taken off: " + error.Message); }
+                // Before any mod loads: a start that crashes while loading them still counts, and a safe start can
+                // leave them out.
+                try { HostRun.Begin(); }
+                catch (Exception error) { AddStartupWarning("The last run's record could not be checked: " + error.Message); }
+
                 TraceCompat("Creating SdkEntryPoint");
                 var processor = LegacyLifecycleBridge.CreateSdkEntryPoint();
                 TraceCompat("LegacyLifecycleBridge.PublishPreModsLoaded");
                 LegacyLifecycleBridge.PublishPreModsLoaded();
                 TraceCompat("LoadRedLoaderMods");
                 RedLoaderHostResult hostResult;
+                ReportStartup("Finding mods", "", 0.4);
                 using (Timings.Measure("loader.redloader", "mod-discovery-hosting"))
                 {
                     hostResult = LegacyRedLoaderCompatibility.LoadMods(processor, AddStartupWarning);
@@ -217,7 +226,7 @@ namespace Modstoke.Loader
                 }
 
                 TraceCompat("LoadBepInExPlugins");
-                var startupInventory = ModInventoryScanner.Create(Paths.GameRootPath, Paths.PluginPath, hostResult.HostedMods);
+                var startupInventory = ModInventoryScanner.Create(LoaderPaths.HomeDirectory, Paths.PluginPath, hostResult.HostedMods);
                 using (Timings.Measure("loader.bepinex", "plugin-hosting"))
                 {
                     var bepinExHostResult = BepInExPluginHost.LoadPlugins(startupInventory, AddStartupWarning);
@@ -251,6 +260,7 @@ namespace Modstoke.Loader
                 }
 
                 TraceCompat("InstallSonsMenuHarmony");
+                ReportStartup("Preparing the game's systems", "", 0.5);
                 using (Timings.Measure("loader.sons-menu", "harmony-install"))
                 {
                     InstallSonsMenuHarmony();
@@ -379,6 +389,9 @@ namespace Modstoke.Loader
                 InstallHooks("sons-game-lifecycle", GameLifecycleFixes.InstallHarmonyPatches, GatheringLifecycleFix.InstallHarmonyPatches);
                 InstallHooks("sons-construction-dirty-cache", ConstructionDirtyPatch.InstallHarmonyPatch);
                 InstallHooks("sons-photo-mode", PhotoPatches.InstallHarmonyPatch);
+                InstallHooks("sons-haptics", global::Modstoke.Sons.Haptics.InstallHarmonyPatch);
+                InstallHooks("sons-footsteps", global::Modstoke.Sons.Footsteps.InstallHarmonyPatch);
+                InstallHooks("sons-sound-travel", global::Modstoke.Sons.GameSounds.InstallTravelPatch);
                 InstallHooks("sons-hud-toasts", HudToasts.InstallHarmonyPatch);
                 PerformanceCapture.Initialize(_harmonySupportState);
                 InstallHooks("sons-loading-capture", LoadingPerformance.InstallCaptureHooks);
@@ -395,6 +408,7 @@ namespace Modstoke.Loader
                 InstallHooks("sons-kick-reason", KickReason.InstallHarmonyPatches);
                 InstallHooks("sons-server-badges", ServerBrowserBadges.InstallHarmonyPatches);
                 InstallHooks("sons-connection", ConnectionQuality.InstallHarmonyPatches, Rejoin.InstallHarmonyPatches);
+                NetworkBans.Initialize();
 
                 TraceCompat("Loading native Modstoke mods");
                 using (Timings.Measure("loader.native", "mod-hosting"))
@@ -409,8 +423,15 @@ namespace Modstoke.Loader
                 RuntimeAttestation.Refresh();
                 ServerPolicy.Refresh();
                 GameRuntime.PublishLifecycle("LoaderReady");
+                ReportStartup("Starting the game", "", 1);
+                FinishStartup();
                 LogStartupMessage(LogLevel.Info, LegacyRedLoaderCompatibility.CreateCompatibilityStartedMessage(hostResult));
                 Timings.RecordDuration("loader", "load-total", loadStopwatch.Elapsed, "ready");
+                // How much of the process's start went to compiling code, which precompiled assemblies would save.
+                log.LogInfo(string.Format(System.Globalization.CultureInfo.InvariantCulture,
+                    "Ready after {0:0} ms. Since the game started, {1} methods were compiled in {2:0} ms ({3:0} ms of it on this thread).",
+                    loadStopwatch.Elapsed.TotalMilliseconds, System.Runtime.JitInfo.GetCompiledMethodCount(),
+                    System.Runtime.JitInfo.GetCompilationTime().TotalMilliseconds, System.Runtime.JitInfo.GetCompilationTime(true).TotalMilliseconds));
                 TraceCompat("LoaderState.Write success path");
                 LoaderState.Write(nativeUnitySupportActive, hostResult, null, StartupWarnings);
                 TraceCompat("RuntimeEntryPoint.LoadCore completed");
@@ -489,7 +510,7 @@ namespace Modstoke.Loader
                 "BepInEx",
                 "transitional-il2cpp-bootstrap",
                 "BepInEx IL2CPP loaded the Modstoke runtime bridge. This remains a transitional compatibility shim.");
-            var il2CppHookState = IL2CPPHookState.Publish(Paths.PluginPath, Paths.GameRootPath);
+            var il2CppHookState = IL2CPPHookState.Publish(Paths.PluginPath, LoaderPaths.HomeDirectory);
             _harmonySupportState = HarmonySupport.Publish(
                 Path.Combine(Paths.BepInExRootPath, "core"),
                 il2CppHookState,
@@ -542,6 +563,7 @@ namespace Modstoke.Loader
                 RuntimeAttestation.Refresh();
                 ServerPolicy.Refresh();
                 GameRuntime.PublishLifecycle("LoaderFailed");
+                FailStartup();
                 Timings.RecordDuration("loader", "load-total", elapsed, "failed");
                 LogSource.LogError("Modstoke Loader Core failed to start: " + error);
             }
@@ -550,6 +572,42 @@ namespace Modstoke.Loader
                 LoaderState.WriteFailure(error.Message, StartupWarnings);
             }
         }
+
+        // The startup screen lives in the console assembly, which is installed apart from this one. Beside an older
+        // copy without it the Loader starts the same, with no screen.
+        private static bool _startupScreenMissing;
+
+        internal static void ReportStartup(string stage, string detail, double fraction)
+        {
+            if (_startupScreenMissing) return;
+            try { ReportStartupCore(stage, detail, fraction); }
+            catch (Exception error) when (error is TypeLoadException or MissingMethodException) { _startupScreenMissing = true; }
+        }
+
+        private static void FinishStartup()
+        {
+            if (_startupScreenMissing) return;
+            try { FinishStartupCore(); }
+            catch (Exception error) when (error is TypeLoadException or MissingMethodException) { _startupScreenMissing = true; }
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static void ReportStartupCore(string stage, string detail, double fraction)
+            => global::Modstoke.Diagnostics.StartupWindow.Report(stage, detail, fraction);
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static void FinishStartupCore() => global::Modstoke.Diagnostics.StartupWindow.Finish();
+
+        // The screen says the game is starting without mods. An older console without it only finishes.
+        private static void FailStartup()
+        {
+            if (_startupScreenMissing) return;
+            try { FailStartupCore(); }
+            catch (Exception error) when (error is TypeLoadException or MissingMethodException) { FinishStartup(); }
+        }
+
+        [System.Runtime.CompilerServices.MethodImpl(System.Runtime.CompilerServices.MethodImplOptions.NoInlining)]
+        private static void FailStartupCore() => global::Modstoke.Diagnostics.StartupWindow.Fail();
 
         // File trace for messages that cannot rely on LogSource: it runs before the logger exists and when log
         // delivery itself fails. The file is rewritten on each launch so it never grows across sessions.
@@ -565,7 +623,7 @@ namespace Modstoke.Loader
                     if (_traceWriter == null)
                     {
                         var root = !string.IsNullOrWhiteSpace(Paths.GameRootPath)
-                            ? Paths.GameRootPath
+                            ? LoaderPaths.HomeDirectory
                             : Path.GetDirectoryName(Paths.ExecutablePath);
                         var path = Path.Combine(root ?? Environment.CurrentDirectory, "openacai-redloader-compat.log");
                         var stream = new FileStream(path, FileMode.Create, FileAccess.Write, FileShare.ReadWrite);

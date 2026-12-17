@@ -86,6 +86,10 @@
     "refusedToast": "Nie udało się wczytać zapisu tego świata. Wyjdź do ekranu tytułowego, aby przywrócić wcześniejszy zapis.",
     "clientDamagedToast": "Twój zapis na tym serwerze wygląda na uszkodzony. Jego wcześniejsze kopie są zachowane.",
     "clientRefusedToast": "Nie udało się wczytać twojego zapisu na tym serwerze. Jego wcześniejsze kopie są zachowane.",
+    "notSavedToast": "Ten świat nie został zapisany: nie udało się odczytać jego danych Modstoke, a zapis na nich mógłby je utracić. Modstoke spróbuje ponownie przy następnym zapisie.",
+    "playerNotSavedToast": "Twoja postać nie została zapisana: Modstoke nie mógł bezpiecznie zapisać danych przedmiotów. Szczegóły są w logu.",
+    "savingPausedToast": "Zapisywanie jest wstrzymane: przy wczytaniu nie udało się odczytać danych Modstoke tego świata. Modstoke próbuje ponownie przy każdym zapisie.",
+    "savingResumedToast": "Dane Modstoke tego świata jednak udało się odczytać, zapisywanie znów działa.",
     "checking": "Sprawdzanie tego zapisu…",
     "noOther": "Żadna wcześniejsza kopia nie różni się od tego zapisu. Wybierz ponownie Kontynuuj, aby spróbować wczytać go takim, jaki jest."
   },
@@ -210,6 +214,7 @@
       "narrationSpeed": { "name": "Szybkość narracji", "about": "Jak szybko czyta głos." },
       "narrationDetails": { "name": "Czytaj opisy", "about": "Po nazwie i wartości ustawienia głos czyta, co ono robi, i jego wartość domyślną." },
       "narrationMessages": { "name": "Czytaj komunikaty gry", "about": "W trakcie gry głos czyta komunikaty i banery gry, gdy tylko się pojawią: podniesione przedmioty, wskazówki, cele i ostrzeżenia, razem z klawiszem, który podaje komunikat." },
+      "narrationLook": { "name": "Czytaj, na co patrzysz", "about": "W trakcie gry, gdy tylko wzrok się na czymś zatrzyma, głos mówi, co zrobiłby klawisz interakcji: nazwę rzeczy, którą by podniósł, na przykład liny albo patyka, albo co by zrobił, na przykład otworzył albo pozwolił spać." },
       "highContrast": { "name": "Wysoki kontrast", "about": "Menu Modstoke dostają ciemniejsze tło, jaśniejszy tekst pomocniczy oraz wyraźniejsze linie i ramki, a komunikaty, banery i plakietki stanu w grze leżą na ciemniejszych podkładach, dzięki czemu lepiej odcinają się od świata." },
       "reduceMotion": { "name": "Ogranicz ruch menu", "about": "W menu Modstoke zaznaczenie przeskakuje zamiast się przesuwać, tekst przestaje drgać i migać, ekrany pojawiają się bez wysuwania, a obrazy ładowania stoją w miejscu." },
       "loadingScreen": { "name": "Ekran wczytywania", "about": "Ekran wczytywania Modstoke z obrazami wyspy i twoimi zdjęciami albo oryginalny ekran gry." },
@@ -1115,6 +1120,14 @@
     "later": "Później",
     "hungTitle": "DirectX 12 przestał odpowiadać",
     "hungBody": "Ostatnim razem karta graficzna przestała odpowiadać w DirectX 12 i gra została zamknięta. Od następnego uruchomienia gra znów korzysta z DirectX 11, tak jak w oryginale.",
+    "crashTitle": "Gra zamknęła się z błędem",
+    "crashBody": "Ostatnio {mod} zatrzymał grę z błędem. Jeśli to się powtórzy, wyłącz {mod} w menu Mody.",
+    "openMods": "Otwórz Mody",
+    "safeTitle": "Uruchomiono bez niektórych modów",
+    "safeBody": "Gra dwa razy z rzędu zamknęła się, zanim można było zagrać, więc to uruchomienie pomija {mods}. Wyłącz je albo zostaw, a wczytają się ponownie przy następnym uruchomieniu.",
+    "safeAll": "wszystkie mody",
+    "safeMore": { "one": "{count} inny", "few": "{count} inne", "many": "{count} innych", "other": "{count} innych" },
+    "turnOff": "Wyłącz",
     "quit": "Wyjdź"
   },
 
@@ -1200,6 +1213,7 @@
       "players": "Gracze",
       "ping": "Ping",
       "pingValue": "{ping} ms",
+      "rules": "Zasady: {preset}",
       "modstoke": "Modstoke",
       "full": "Pełny"
     },
@@ -1241,7 +1255,8 @@
     "noModContent": "brak zawartości z modów",
     "title": {
       "modsDontMatch": "Mody się nie zgadzają",
-      "couldNotJoin": "Nie udało się dołączyć"
+      "couldNotJoin": "Nie udało się dołączyć",
+      "networkBan": "Ban sieciowy"
     },
     "modsDiffer": "Twoje mody nie zgadzają się z modami tego serwera.",
     "install": "Zainstaluj {mods}.",
@@ -1271,6 +1286,20 @@
     "checkNeedsMore": "Sprawdzanie dołączania Modstoke na tym serwerze wymaga czegoś, czego twój Modstoke nie oferuje.",
     "checkMismatch": "Sprawdzanie dołączania Modstoke na tym serwerze nie zgadza się z twoim.",
     "checkBrokeOff": "Sprawdzanie dołączania Modstoke z tym serwerem zostało przerwane."
+  },
+
+  "bans": {
+    "refused": "Twoje konto jest na liście banów Modstoke, którą stosuje ten serwer: {category}, {ends}. Odwołanie:",
+    "until": "do {date:g} UTC",
+    "permanent": "na stałe",
+    "category": {
+      "movement": "oszustwa w ruchu",
+      "damage": "oszustwa w obrażeniach",
+      "items": "oszustwa z przedmiotami",
+      "building": "oszustwa w budowaniu",
+      "evasion": "obchodzenie bana",
+      "other": "inny powód"
+    }
   },
 
   "content": {
@@ -1322,12 +1351,97 @@
       "all": "Wszystkie"
     }
   },
+  "water": {
+    "rule": {
+      "section": "Woda",
+      "name": "Nurkowanie",
+      "about": "Jak twoje ciało radzi sobie pod wodą. Vanilla to gra sama w sobie: gdy skończy ci się powietrze, giniesz od razu. Walka daje kilka sekund zmagania o oddech, które kosztują zdrowie, zanim się wynurzysz. Fabularny, Przetrwanie i Realny dają ci ciało nurka: pierścień powietrza pokazuje potrzebę oddechu, a tlen za nim starcza na dłużej, zimna woda szokuje i odbiera czucie w kończynach, a w drodze w dół musisz wyrównywać ciśnienie w uszach. Fabularny jest wyrozumiały i wyrównuje uszy za ciebie; Realny używa prawdziwych czasów bezdechu i może pozbawić cię przytomności przy wynurzaniu.",
+      "vanilla": "Vanilla",
+      "struggle": "Walka",
+      "story": "Fabularny",
+      "survival": "Przetrwanie",
+      "real": "Realny"
+    },
+    "rescue": {
+      "prompt": "Wyciągnij {name} na powierzchnię",
+      "someone": "kogoś"
+    },
+    "diver": {
+      "ears": "Uszy",
+      "burst": "Pęknięty bębenek",
+      "cold": "Zimna woda",
+      "numb": "Zdrętwiałe kończyny",
+      "equalizeHint": "Bolą cię uszy: wyrównaj ciśnienie",
+      "locked": "Za głęboko, by wyrównać: wynurz się trochę",
+      "tooFast": "Schodzisz za szybko, by wyrównać",
+      "noseKey": "Wyrównaj ciśnienie, przedmuchaj maskę",
+      "noseAbout": "Naciśnięcie wyrównuje ciśnienie w uszach przy zanurzaniu, jak nurek, który zaciska nos i dmucha: co kilka metrów, zanim zaboli. Przytrzymane przy zalanej masce wydmuchuje z niej wodę nosem, co kosztuje trochę oddechu.",
+      "flooded": "Maska jest zalana: przytrzymaj, aby ją przedmuchać"
+    }
+  },
   "hud": {
     "section": "HUD",
     "breakFree": "Przytrzymaj, aby się uwolnić",
+    "pickupFull": "Pełne",
+    "pages": {
+      "items": "Przedmioty",
+      "gear": "Wyposażenie",
+      "weapons": "Broń",
+      "weaponsNumbered": "Broń {page}",
+      "building": "Budowanie"
+    },
+    "prompt": {
+      "open": "Otwórz",
+      "unlock": "Odblokuj",
+      "climb": "Wspinaj się",
+      "row": "Wiosłuj",
+      "refill": "Uzupełnij",
+      "fill": "Napełnij",
+      "drink": "Pij",
+      "sleep": "Śpij",
+      "noSleep": "Nie możesz spać",
+      "save": "Zapisz",
+      "store": "Odłóż",
+      "feed": "Nakarm",
+      "reload": "Przeładuj",
+      "trigger": "Uruchom",
+      "take": "Weź",
+      "push": "Pchnij",
+      "ride": "Zjedź",
+      "drive": "Prowadź",
+      "getIn": "Wsiądź",
+      "grab": "Chwyć",
+      "carry": "Nieś",
+      "kick": "Wyważ",
+      "revive": "Ożyw",
+      "helpUp": "Pomóż wstać",
+      "tapShoulder": "Klepnij w ramię",
+      "giveItem": "Daj przedmiot",
+      "orders": "Rozkazy",
+      "light": "Rozpal ogień",
+      "cook": "Gotuj",
+      "reset": "Napnij",
+      "breakFree": "Uwolnij się"
+    },
     "waitForSave": "Chwila: gracz, który to upuścił, wciąż zapisuje grę.",
     "readKey": "{message}. Klawisz: {key}",
     "readButton": "{message}. Przycisk: {key}",
+    "magazines": {
+      "filled": "Wciśnięto naboje: {rounds}. Pełne magazynki: {full} z {carried}.",
+      "full": "Twoje magazynki są już pełne.",
+      "none": "Nie masz luźnych naboi, które pasują.",
+      "remote": "Na razie magazynki można napełniać tylko we własnym świecie."
+    },
+    "speedloaders": {
+      "filled": "Załadowano naboje: {rounds}. Pełne szybkoładowacze: {full} z {carried}.",
+      "full": "Twoje szybkoładowacze są już pełne.",
+      "none": "Nie masz luźnych naboi, które pasują.",
+      "remote": "Na razie szybkoładowacze można napełniać tylko we własnym świecie."
+    },
+    "brass": {
+      "gathered": "Podniesiono puste łuski: {count}.",
+      "full": "Nie masz już miejsca w kieszeniach na łuski."
+    },
     "profile": {
       "name": "HUD",
       "about": "Ile pokazuje ekran. Immersyjny zostawia na ekranie tylko komunikaty, a resztę przenosi na zegarek; Teren pokazuje to, co ważne, dopóki jest ważne; Pełny pokazuje wszystko przez cały czas.",
@@ -1342,5 +1456,32 @@
     "about": "Co odbijają metal i wypolerowane powierzchnie w twoich rękach. Otoczenie pokazuje tyle nieba, ile do ciebie dociera, słabiej pod drzewami i ciemno w jaskiniach i schronieniach. Oryginalne zostawia wszędzie jedno leśne odbicie z gry. Ciemny metal niektórych broni z Modstoke Armory wygląda wtedy niemal na czarny.",
     "surroundings": "Otoczenie",
     "original": "Oryginalne"
+  },
+  "controller": {
+    "section": "Odczucia kontrolera",
+    "triggers": { "name": "Adaptacyjne spusty", "about": "Jak mocno opierają się spusty DualSense: punkt zwolnienia spustu każdej broni, napięcie cięciwy łuku, martwy spust przy pustej broni. Przy 0% spusty pozostają swobodne." },
+    "triggerRumble": { "name": "Wibracje spustów", "about": "Jak mocno same spusty odbijają przy strzale: silniki spustów kontrolera Xbox, brzęczenie w spuście DualSense. Przy 0% wibruje tylko obudowa kontrolera." },
+    "textures": { "name": "Haptyka HD", "about": "Jak mocno DualSense podłączony kablem USB przekazuje w uchwytach odczucie tego, co się dzieje: zamek broni, kroki na żwirze, deszcz, silnik piły łańcuchowej. Przy 0% zostają tylko wibracje." },
+    "world": { "name": "Świat w uchwytach", "about": "Z haptyką HD poczujesz każdy krok zależnie od podłoża (trawa, żwir, drewno, metal, śnieg, woda), ciężar lądowania i deszcz, który na ciebie pada." },
+    "speaker": { "name": "Głośnik kontrolera", "about": "Dźwięki z głośnika DualSense przez USB: przyjaciele w krótkofalówce, kliknięcie twojego radia, kliknięcie pustej broni, zatrzaski wieżyczki celownika. Słuchawki w gnieździe kontrolera przejmują je zamiast niego. 0 go wyłącza." },
+    "light": { "name": "Podświetlenie kontrolera", "about": "Światło DualSense pokazuje twoje zdrowie, od zieleni do czerwieni, i pulsuje, gdy jesteś bliski śmierci." },
+    "gyro": {
+      "section": "Celowanie żyroskopem",
+      "mode": { "name": "Celowanie żyroskopem", "about": "Obracaj widok, obracając DualSense, aby celować precyzyjnie oprócz gałki. Podczas celowania działa tylko z uniesioną bronią, Zawsze – kiedy tylko możesz się rozglądać.", "off": "Wyłączone", "aiming": "Podczas celowania", "always": "Zawsze" },
+      "speed": { "name": "Czułość żyroskopu", "about": "Jak bardzo obraca się widok na każdy stopień obrotu kontrolera: przy 1× obraca się tyle samo co kontroler. Lunety spowalniają go tak jak gałkę." },
+      "invert": { "name": "Odwróć żyroskop w pionie", "about": "Przechylenie przodu kontrolera w górę obraca widok w dół." },
+      "touch": { "name": "Touchpad zatrzymuje celowanie", "about": "Gdy palec spoczywa na touchpadzie, żyroskop się wstrzymuje, więc możesz wrócić kontrolerem do wygodnej pozycji bez ruszania widoku." }
+    },
+    "touchpad": {
+      "section": "Gesty touchpada",
+      "enabled": { "name": "Gesty touchpada", "about": "Przesuń palcem po touchpadzie DualSense w górę, w dół, w lewo lub w prawo albo stuknij go dwoma palcami, aby wykonać akcje poniżej. Kliknięcie touchpada nadal robi to, co zawsze." },
+      "up": "Przesunięcie w górę",
+      "down": "Przesunięcie w dół",
+      "left": "Przesunięcie w lewo",
+      "right": "Przesunięcie w prawo",
+      "tap": "Stuknięcie dwoma palcami",
+      "gesture": "Co ten gest robi w świecie. Gdy ekwipunek lub książka są otwarte, ich własny gest je zamyka.",
+      "action": { "nothing": "Nic", "inventory": "Ekwipunek", "gps": "GPS", "book": "Książka przetrwania", "light": "Zapalniczka lub latarka", "photo": "Tryb fotograficzny" }
+    }
   }
 }

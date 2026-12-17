@@ -180,6 +180,7 @@ namespace Modstoke.Sons
 
             var slotKey = CreateSlotKey(evt);
             var saved = 0;
+            var written = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
             foreach (var registered in saveables)
             {
                 if (!IsCurrent(registered) || (evt.SavePlayerOnly.GetValueOrDefault() && !registered.IncludeInPlayerSave))
@@ -194,15 +195,18 @@ namespace Modstoke.Sons
                         continue;
                     }
 
-                    var path = GetSaveablePath(registered, slotKey);
                     EnsureLoadSucceeded(registered, slotKey);
                     var contents = registered.Saveable.Save();
                     // A save callback may dispose or replace its own registration, or return null to skip this save.
                     if (contents == null || !IsCurrent(registered))
                         continue;
                     EnsureLoadSucceeded(registered, slotKey);
+                    var folder = SaveSidecars.Prepare(SaveData.GetModDirectory(registered.ModId), evt.Directory);
+                    var path = folder == null ? GetSaveablePath(registered, slotKey) : Path.Combine(folder, FileName(registered));
                     Directory.CreateDirectory(Path.GetDirectoryName(path));
                     WriteSidecar(path, contents);
+                    if (folder != null)
+                        written.Add(folder);
                     saved++;
                 }
                 catch (Exception ex)
@@ -211,10 +215,29 @@ namespace Modstoke.Sons
                 }
             }
 
+            RecordWorld(evt.Directory, written);
             lock (SyncRoot)
             {
                 _writeCount += saved;
                 RefreshStateLocked("save", slotKey, saved, evt.Directory);
+            }
+        }
+
+        // The game has written the world by the time its save returns, so the files just written go with that copy.
+        private static void RecordWorld(string slotDirectory, HashSet<string> folders)
+        {
+            if (folders.Count == 0)
+                return;
+            try
+            {
+                var hash = SaveHistoryStore.ArchiveHash(slotDirectory);
+                foreach (var folder in folders)
+                    SaveSidecars.Record(folder, hash);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+            {
+                RuntimeEntryPoint.LogSource?.LogWarning("Modstoke could not note which world the mods' files for save "
+                    + Path.GetFileName(slotDirectory) + " go with: " + error.Message);
             }
         }
 
@@ -261,6 +284,7 @@ namespace Modstoke.Sons
 
             var slotKey = CreateSlotKey(evt);
             var legacySlotKey = CreateLegacySlotKey(evt, slotKey);
+            var world = new LoadedWorld(evt.Directory);
             var loaded = 0;
             foreach (var registered in saveables)
             {
@@ -274,9 +298,7 @@ namespace Modstoke.Sons
                         continue;
                     }
 
-                    // The next save writes the slot key, which migrates a legacy sidecar forward.
-                    if (!TryReadSidecar(GetSaveablePath(registered, slotKey), out var contents)
-                        && (legacySlotKey == null || !TryReadSidecar(GetSaveablePath(registered, legacySlotKey), out contents)))
+                    if (!TryReadSaveable(registered, evt.Directory, slotKey, legacySlotKey, world, out var contents))
                     {
                         SetLoadFailed(registered, slotKey, false);
                         continue;
@@ -344,8 +366,78 @@ namespace Modstoke.Sons
             var relativePath = Path.Combine(
                 SlotDirectoryName,
                 SaveData.NormalizeModId(slotKey),
-                SaveData.NormalizeModId(saveable.Name) + ".json");
+                FileName(saveable));
             return SaveData.GetModFilePath(saveable.ModId, relativePath);
+        }
+
+        private static string FileName(RegisteredSaveable saveable) => SaveData.NormalizeModId(saveable.Name) + ".json";
+
+        // The slot's own folder wins once it exists. Before that, the folders older Loaders keyed by the slot's folder name
+        // or save id are read, and the next save moves their files into the slot's own folder.
+        private static bool TryReadSaveable(RegisteredSaveable registered, string slotDirectory, string slotKey,
+            string legacySlotKey, LoadedWorld world, out string contents)
+        {
+            var modDirectory = SaveData.GetModDirectory(registered.ModId);
+            var own = SaveSidecars.Folder(modDirectory, slotDirectory);
+            if (own != null && Directory.Exists(own))
+                return TryReadSidecar(Path.Combine(world.FolderFor(own, modDirectory, registered.ModId) ?? own, FileName(registered)), out contents);
+            return TryReadSidecar(GetSaveablePath(registered, slotKey), out contents)
+                || (legacySlotKey != null && TryReadSidecar(GetSaveablePath(registered, legacySlotKey), out contents));
+        }
+
+        /// <summary>
+        /// The world being loaded, as far as the mods' files are concerned. When a mod's files for the slot were written
+        /// with another copy of the world, the game or Steam Cloud put back an older or other one. Save History keeps the
+        /// mods' files with each copy it keeps, so those are read when it has this one; otherwise the files are read as
+        /// they are, and the log says so.
+        /// </summary>
+        private sealed class LoadedWorld
+        {
+            private readonly string _directory;
+            private readonly HashSet<string> _told = new HashSet<string>(StringComparer.OrdinalIgnoreCase);
+            private string _hash;
+            private string _kept;
+            private bool _looked;
+
+            internal LoadedWorld(string directory) => _directory = directory;
+
+            /// <summary>The folder to read a mod's files from in place of its own slot folder, or null to read that.</summary>
+            internal string FolderFor(string own, string modDirectory, string modId)
+            {
+                var recorded = SaveSidecars.Recorded(own);
+                if (recorded == null)
+                    return null;
+                if (_hash == null)
+                {
+                    try
+                    {
+                        _hash = SaveHistoryStore.ArchiveHash(_directory);
+                    }
+                    catch (Exception error) when (error is IOException or UnauthorizedAccessException)
+                    {
+                        _hash = "";
+                    }
+                }
+                if (_hash.Length == 0 || string.Equals(recorded, _hash, StringComparison.OrdinalIgnoreCase))
+                    return null;
+                if (!_looked)
+                {
+                    _looked = true;
+                    _kept = SaveHistory.ModsKeptWith(_directory, _hash);
+                }
+                if (_told.Add(modId))
+                {
+                    var slot = Path.GetFileName(SaveHistoryStore.Normalize(_directory));
+                    if (_kept != null)
+                        RuntimeEntryPoint.LogSource?.LogInfo("Save " + slot + " holds another copy of its world than " + modId
+                            + "'s files for it were written with, so the files Save History kept with this copy were loaded.");
+                    else
+                        RuntimeEntryPoint.LogSource?.LogWarning("Save " + slot + " holds another copy of its world than " + modId
+                            + "'s files for it were written with, put back outside Modstoke (by Steam Cloud or a game backup, say). "
+                            + "Save History has no files kept with this copy, so the mod's files were loaded as they are.");
+                }
+                return _kept == null ? null : Path.Combine(_kept, Path.GetFileName(modDirectory));
+            }
         }
 
         private static void EnsureLoadSucceeded(RegisteredSaveable registered, string slotKey)

@@ -35,7 +35,7 @@ internal static class RedStartup
         try
         {
             EnvVars.LoadVars();
-            silentExceptionLog = Path.Combine(Path.GetDirectoryName(EnvVars.DOORSTOP_PROCESS_PATH),
+            silentExceptionLog = Path.Combine(ModstokeHome.Directory ?? Path.GetDirectoryName(EnvVars.DOORSTOP_PROCESS_PATH),
                 "_Redloader", silentExceptionLog);
 
             using var process = Process.GetCurrentProcess();
@@ -135,7 +135,7 @@ internal static class RedStartup
             return found;
 
         // The legacy search order remains first; owned runtime dependencies live in the suite layout.
-        var root = LoaderEnvironment.GameRootDirectory;
+        var root = ModstokeHome.Directory ?? LoaderEnvironment.GameRootDirectory;
         var runtime = Path.GetDirectoryName(typeof(RedStartup).Assembly.Location) ?? Path.Combine(root, "Modstoke", "Runtime");
         var directories = new[]
         {

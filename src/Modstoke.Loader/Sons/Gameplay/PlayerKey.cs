@@ -9,7 +9,7 @@ using Steamworks;
 namespace Modstoke.Sons.Gameplay;
 
 /// <summary>A player's gameplay identity: their Steam ID in every mode, so a single player world hosted later keeps its data.</summary>
-/// <remarks>On a server a remote key is the game's connection registration, not independent authentication.</remarks>
+/// <remarks>A remote key is the Steam ID the game knows the connection by, not independent authentication.</remarks>
 public readonly record struct PlayerKey(ulong SteamId)
 {
     public static readonly PlayerKey None = default;
@@ -94,7 +94,7 @@ public static class GameplayAuthority
     public static bool TryGetKey(ServerSession session, out PlayerKey key)
     {
         key = PlayerKey.None;
-        if (session?.RegisteredSteamId is not { } id || id == 0) return false;
+        if (session?.GameSteamId is not { } id || id == 0) return false;
         key = new PlayerKey(id);
         return true;
     }

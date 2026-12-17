@@ -48,7 +48,7 @@ namespace Modstoke.Loader
 
         public static FileIntegritySnapshot Refresh()
         {
-            // A server's startup check stands in for the first refresh, so startup never hashes twice.
+            // The startup check stands in for the first refresh, so startup never hashes twice.
             // Nothing waits for it: until it finishes, callers get the pending snapshot, and a refresh
             // asked for while it runs counts as that first one, so a later refresh always hashes again.
             var startup = Volatile.Read(ref _startupRefresh);
@@ -67,13 +67,8 @@ namespace Modstoke.Loader
 
         internal static void InitializeDefaults()
         {
-            if (!IsDedicatedServer())
-            {
-                Refresh();
-                return;
-            }
-
-            // A dedicated server must not stall startup on hashing; readers see a pending snapshot meanwhile.
+            // Hashing every Loader file took a quarter of a second of the game's start, twice: startup never waits for
+            // it. Readers see a pending snapshot meanwhile, and are refreshed when it lands.
             Volatile.Write(ref _startupRefresh, RefreshInBackground());
         }
 
@@ -96,15 +91,6 @@ namespace Modstoke.Loader
             HostStatus.MarkChanged();
             if (!snapshot.Ready)
                 HostEvents.Emit("integrity", new { status = snapshot.Status, mismatches = snapshot.IssueEntries.Count });
-        }
-
-        private static bool IsDedicatedServer()
-        {
-            if (RedLoader.Utils.LoaderEnvironment.IsDedicatedServer)
-                return true;
-            // The RedLoader environment is filled in after runtime services start, so check the executable too.
-            var executable = SafeReadPath(() => Paths.ExecutablePath);
-            return executable != null && executable.EndsWith("DS.exe", StringComparison.OrdinalIgnoreCase);
         }
 
         private static FileIntegritySnapshot Publish(out bool published)
@@ -158,7 +144,7 @@ namespace Modstoke.Loader
         {
             var manifestPath = SafeReadPath(() => global::Modstoke.Loader.LoaderPaths.FileManifestPath);
             var mirrorManifestPath = SafeReadPath(() => global::Modstoke.Loader.LoaderPaths.LegacyBootstrapFileManifestPath);
-            var gameRoot = SafeReadPath(() => Paths.GameRootPath);
+            var gameRoot = SafeReadPath(() => global::Modstoke.Loader.LoaderPaths.HomeDirectory);
             var updatedUtc = DateTimeOffset.UtcNow.ToString("O");
 
             var manifestPresent = !string.IsNullOrWhiteSpace(manifestPath) && File.Exists(manifestPath);

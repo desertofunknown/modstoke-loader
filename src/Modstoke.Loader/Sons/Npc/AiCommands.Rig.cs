@@ -14,27 +14,40 @@ namespace Modstoke.Sons.Npc;
 // counts as a player's eyes (for a dedicated server with nobody near a village), and a fixed target: the player taken to
 // a distance from an NPC that stays put (a tied mutant), facing it, or an NPC put down in front of him with every group
 // of its rig held until released (that holds a calm NPC; one in a fight walks back to him within seconds), a tied
-// mutant the game counts as an enemy, to throw at, and a death with nobody's hand in it, for what comes after one.
+// mutant the game counts as an enemy, to throw at, and a death with nobody's hand in it, for what comes after one; and
+// a player who defends himself: turns to the nearest cannibal and shoots it with the gun in his hand.
 internal static partial class AiCommands
 {
     private const float TargetMetres = 28f, TargetMinutes = 10f, AimMostSeconds = 20f;
+    // The defending player: picks the nearest cannibal this often, turns at most this fast (a quick player's flick), and
+    // fires only with the view this close to its chest.
+    private const float DefendPickSeconds = .4f, DefendTurnDegrees = 300f, DefendOnDegrees = 4f, DefendMostSeconds = 600f;
     private static readonly List<(int Id, GameObject Eye)> Viewers = new();
     private static readonly List<IDisposable> TargetHolds = new();
     private static int _target, _viewerId, _aimNpc, _foe;
     private static float _aimHeight, _aimUntil, _foeUntil;
+    // A place the view is held on instead of an NPC: a pickup or anything else that shows a prompt when looked at.
+    private static Vector3 _aimPlace;
+    private static bool _aimAtPlace;
+    private static NpcInfo[] _near = new NpcInfo[64];
+    private static int _defendNpc, _shots, _reloads, _picks;
+    private static float _defendUntil, _defendEvery, _defendMetres, _nextPick, _nextShot, _defendStarted;
 
     private static void RegisterRig()
     {
         ServerHosting.RegisterCommand("ai.rig", "ai.rig where | stand | light | viewer add [x y z] | viewer remove <id|all> | viewer list | "
-            + "face <npc id|at x y z> [metres] | aim <npc id> [height] [seconds] | target [nearest|<npc id>] [metres] [minutes] | target release | "
-            + "foe <npc id> [minutes] | foe release | kill <npc id|nearest>: the test rig; where and stand read and stand "
+            + "face <npc id|at x y z> [metres] | aim <npc id> [height] [seconds] | aim at x y z [seconds] | target [nearest|<npc id>] [metres] [minutes] | target release | "
+            + "foe <npc id> [minutes] | foe release | kill <npc id|nearest> | hurt <npc id|nearest> [share] | defend <seconds> [every] [metres] | defend stop: "
+            + "the test rig; where and stand read and stand "
             + "up this machine's player, light sets the molotov or torch in his hand alight, viewer adds eyes the game counts as a player's (at x y z, or where you stand), face takes you to that "
             + "distance from an NPC that stays put (a tied mutant) or a place, facing it, aim says how far to turn the view onto an NPC's chest (or the height given) "
-            + "and, with seconds, keeps the view on it that long, "
+            + "or onto a place, and, with seconds, keeps the view on it that long, "
             + "and target puts an NPC down in front of you and holds every group "
             + "its rig has (a calm one stays; one in a fight walks back to you). face and target are 28 m unless given. foe switches a tied captive's own "
             + "stimulus back on, so the game counts it as an enemy and throws at it where it is tied (10 min unless given). kill puts an NPC down with the game's own "
-            + "damage and nobody's hand in it.", request => Rig(request.Arguments));
+            + "damage and nobody's hand in it; hurt takes it down to that share of its health (0.05 unless given), so a cannibal falls dying. defend "
+            + "turns you to the nearest living cannibal within the metres (15 unless given) and fires the gun in your hand at it every that many seconds "
+            + "(1.5 unless given, 0 to only turn), reloading it when empty (single player).", request => Rig(request.Arguments));
         GameRuntime.WorldChanged += _ => ForgetRig();
     }
 
@@ -55,6 +68,8 @@ internal static partial class AiCommands
                 "target" => ServerHostReply.Ok(null, Target(args)),
                 "foe" => ServerHostReply.Ok(null, Foe(args)),
                 "kill" => ServerHostReply.Ok(null, Kill(args)),
+                "hurt" => ServerHostReply.Ok(null, Hurt(args)),
+                "defend" => ServerHostReply.Ok(null, Defend(args)),
                 _ => ServerHostReply.Fail("invalid-arguments", "unknown: " + args[0])
             };
         }
@@ -146,28 +161,48 @@ internal static partial class AiCommands
     private static string AimView(string[] args)
     {
         var at = 1;
-        if (!TryScope(args, ref at, out var scope, out var why) || !scope.IsNpc) return why ?? "aim takes one NPC";
+        if (args.Length > at && args[at] == "at") return AimAtPlace(args);
+        if (!TryScope(args, ref at, out var scope, out var why) || !scope.IsNpc) return why ?? "aim takes one NPC, or at x y z";
         var height = args.Length > at && TryNumber(args[at], out var h) ? h : 1.2f;
         at++;
         if (!Sight(scope.Id, height, out var metres, out var across, out var down)) return "npc " + scope.Id + " is not real near a local player";
         var held = "";
         if (args.Length > at && TryNumber(args[at], out var seconds))
         {
-            (_aimNpc, _aimHeight, _aimUntil) = (scope.Id, height, Time.unscaledTime + Math.Clamp(seconds, 0.5f, AimMostSeconds));
+            (_aimNpc, _aimHeight, _aimUntil, _aimAtPlace) = (scope.Id, height, Time.unscaledTime + Math.Clamp(seconds, 0.5f, AimMostSeconds), false);
             held = ", held " + Math.Clamp(seconds, 0.5f, AimMostSeconds).ToString("0.#", CultureInfo.InvariantCulture) + " s";
         }
         return "npc " + scope.Id + " at " + metres.ToString("0.0", CultureInfo.InvariantCulture) + " m: turn " + across.ToString("0.00", CultureInfo.InvariantCulture)
             + " " + down.ToString("0.00", CultureInfo.InvariantCulture) + held;
     }
 
-    // Every frame: a foe whose time is up let go; while an aim is held, the view turned the rest of the way onto the NPC.
+    private static string AimAtPlace(string[] args)
+    {
+        if (args.Length < 5 || !TryNumber(args[2], out var x) || !TryNumber(args[3], out var y) || !TryNumber(args[4], out var z))
+            return "aim at x y z [seconds]";
+        var place = new Vector3(x, y, z);
+        if (!SightTo(place, out var metres, out var across, out var down)) return "no local player";
+        var held = "";
+        if (args.Length > 5 && TryNumber(args[5], out var seconds))
+        {
+            var hold = Math.Clamp(seconds, 0.5f, AimMostSeconds);
+            (_aimNpc, _aimPlace, _aimAtPlace, _aimUntil) = (0, place, true, Time.unscaledTime + hold);
+            held = ", held " + hold.ToString("0.#", CultureInfo.InvariantCulture) + " s";
+        }
+        return "the place at " + metres.ToString("0.0", CultureInfo.InvariantCulture) + " m: turn " + across.ToString("0.00", CultureInfo.InvariantCulture)
+            + " " + down.ToString("0.00", CultureInfo.InvariantCulture) + held;
+    }
+
+    // Every frame: a foe whose time is up let go; while an aim is held, the view turned the rest of the way onto the NPC or place.
     internal static void TickRig()
     {
         if (_foe != 0 && Time.unscaledTime > _foeUntil) ReleaseFoe();
-        if (_aimNpc == 0) return;
-        if (Time.unscaledTime > _aimUntil || !Sight(_aimNpc, _aimHeight, out _, out var across, out var down))
+        if (_defendUntil > 0) TickDefend();
+        if (_aimNpc == 0 && !_aimAtPlace) return;
+        var sighted = _aimAtPlace ? SightTo(_aimPlace, out _, out var across, out var down) : Sight(_aimNpc, _aimHeight, out _, out across, out down);
+        if (Time.unscaledTime > _aimUntil || !sighted)
         {
-            _aimNpc = 0;
+            (_aimNpc, _aimAtPlace) = (0, false);
             return;
         }
         var body = TheForest.Utils.LocalPlayer.MainRotator;
@@ -180,13 +215,113 @@ internal static partial class AiCommands
         view.OffsetFollowAngles(down * 0.5f, 0);
     }
 
+    private static string Defend(string[] args)
+    {
+        if (args.Length > 1 && args[1] == "stop") return StopDefending();
+        if (GameplayAuthority.Mode != GameplayMode.Offline) return "defend is for single player";
+        if (args.Length < 2 || !TryNumber(args[1], out var seconds)) return "defend <seconds> [every] [metres] | defend stop";
+        _defendEvery = args.Length > 2 && TryNumber(args[2], out var every) ? Math.Clamp(every, 0f, 30f) : 1.5f;
+        _defendMetres = args.Length > 3 && TryNumber(args[3], out var metres) ? Math.Clamp(metres, 3f, 60f) : 15f;
+        var now = Time.unscaledTime;
+        (_defendStarted, _defendUntil, _nextPick, _nextShot, _defendNpc, _shots, _reloads, _picks) =
+            (now, now + Math.Clamp(seconds, 1f, DefendMostSeconds), now, now + _defendEvery, 0, 0, 0, 0);
+        (_aimNpc, _aimAtPlace) = (0, false);
+        var gun = HeldGun();
+        return "defending " + Math.Clamp(seconds, 1f, DefendMostSeconds).ToString("0.#", CultureInfo.InvariantCulture) + " s: turning to the nearest cannibal within "
+            + _defendMetres.ToString("0.#", CultureInfo.InvariantCulture) + " m"
+            + (_defendEvery <= 0 ? "" : gun == null ? ", no gun in hand to fire" : ", firing the held " + gun.name + " every "
+                + _defendEvery.ToString("0.#", CultureInfo.InvariantCulture) + " s");
+    }
+
+    private static string StopDefending()
+    {
+        if (_defendUntil <= 0) return "not defending";
+        _defendUntil = 0;
+        return "defended " + (Time.unscaledTime - _defendStarted).ToString("0", CultureInfo.InvariantCulture) + " s: " + _picks + " turn(s) to a new cannibal, "
+            + _shots + " shot(s), " + _reloads + " reload(s)";
+    }
+
+    // Every frame while defending: the nearest living cannibal picked now and then, the view turned onto its chest at a
+    // player's speed, and the gun fired once the view is on it.
+    private static void TickDefend()
+    {
+        var now = Time.unscaledTime;
+        if (now > _defendUntil)
+        {
+            StopDefending();
+            return;
+        }
+        var view = TheForest.Utils.LocalPlayer.MainCamTr;
+        if (!LiveObject(view)) return;
+        if (now >= _nextPick)
+        {
+            _nextPick = now + DefendPickSeconds;
+            if (_near.Length < NpcDirectory.ActiveCount) _near = new NpcInfo[NpcDirectory.ActiveCount * 2];
+            var count = NpcDirectory.CopyActive(_near);
+            var from = view.position;
+            var (best, nearest) = (0, _defendMetres * _defendMetres);
+            for (var i = 0; i < count; i++)
+            {
+                var npc = _near[i];
+                if (npc.Kind != NpcKind.Cannibal || npc.IsDead || !npc.IsReal) continue;
+                var dx = npc.Position.X - from.x;
+                var dz = npc.Position.Z - from.z;
+                var flat = dx * dx + dz * dz;
+                if (flat < nearest) (best, nearest) = (npc.Id, flat);
+            }
+            if (best != 0 && best != _defendNpc) _picks++;
+            _defendNpc = best;
+        }
+        if (_defendNpc == 0 || !Sight(_defendNpc, 1.2f, out _, out var across, out var down)) return;
+        var body = TheForest.Utils.LocalPlayer.MainRotator;
+        var eye = TheForest.Utils.LocalPlayer.CamRotator;
+        if (!LiveObject(body) || !LiveObject(eye)) return;
+        var most = DefendTurnDegrees * Time.unscaledDeltaTime;
+        var turn = Mathf.Clamp(across, -most, most);
+        var tilt = Mathf.Clamp(down, -most, most);
+        body.OffsetTargetAngles(0, turn);
+        body.OffsetFollowAngles(0, turn);
+        eye.OffsetTargetAngles(tilt, 0);
+        eye.OffsetFollowAngles(tilt, 0);
+        if (_defendEvery <= 0 || now < _nextShot || Mathf.Abs(across) > DefendOnDegrees || Mathf.Abs(down) > DefendOnDegrees) return;
+        var gun = HeldGun();
+        if (gun == null) return;
+        _nextShot = now + _defendEvery;
+        var held = Combat.WeaponHandling.Held;
+        if (held.IsHeld && held.Ammo <= 0)
+        {
+            if (!held.Reloading && gun.CanReload())
+            {
+                gun.Reload();
+                _reloads++;
+            }
+            return;
+        }
+        gun.TriggerFireWeapon();
+        _shots++;
+    }
+
+    private static global::Sons.Weapon.RangedWeaponController HeldGun()
+    {
+        var inventory = TheForest.Utils.LocalPlayer.Inventory;
+        var item = LiveObject(inventory) ? inventory.RightHandItem?.ItemObject : null;
+        var gun = LiveObject(item) ? item.GetComponentInChildren<global::Sons.Weapon.RangedWeaponController>(true) : null;
+        return LiveObject(gun) ? gun : null;
+    }
+
     private static bool Sight(int npc, float height, out float metres, out float across, out float down)
     {
         metres = across = down = 0;
         var actor = NpcDirectory.FindActor(npc);
+        return actor != null && SightTo(actor.transform.position + Vector3.up * height, out metres, out across, out down);
+    }
+
+    private static bool SightTo(Vector3 target, out float metres, out float across, out float down)
+    {
+        metres = across = down = 0;
         var view = TheForest.Utils.LocalPlayer.MainCamTr;
-        if (actor == null || !LiveObject(view)) return false;
-        var line = actor.transform.position + Vector3.up * height - view.position;
+        if (!LiveObject(view)) return false;
+        var line = target - view.position;
         metres = line.magnitude;
         var yaw = Mathf.Atan2(line.x, line.z) * Mathf.Rad2Deg;
         var pitch = -Mathf.Asin(Mathf.Clamp(line.y / metres, -1f, 1f)) * Mathf.Rad2Deg;
@@ -302,6 +437,24 @@ internal static partial class AiCommands
             + ": health " + health.ToString("0", CultureInfo.InvariantCulture) + " to " + actor.GetHealth().ToString("0", CultureInfo.InvariantCulture);
     }
 
+    // Down to a share of its health (a twentieth unless given) through the game's own damage, nobody's hand in it: low
+    // enough that a cannibal falls dying, as one beaten in a fight does.
+    private static string Hurt(string[] args)
+    {
+        var at = 1;
+        if (!TryScope(args, ref at, out var scope, out var why) || !scope.IsNpc) return why ?? "hurt takes one NPC";
+        var share = args.Length > at && float.TryParse(args[at], NumberStyles.Float, CultureInfo.InvariantCulture, out var s) ? Math.Clamp(s, 0.01f, 1f) : 0.05f;
+        var actor = NpcDirectory.FindActor(scope.Id);
+        if (actor == null || actor.IsDead()) return "npc " + scope.Id + " is not alive near a player";
+        var health = actor.GetHealth();
+        var most = NpcActions.TryReadHealth(scope.Id, out _, out var maximum, out _) && maximum > 0 ? maximum : health;
+        var damage = health - most * share;
+        if (damage > 0) actor.DamageActor(damage, false);
+        NpcActions.TryReadHealth(scope.Id, out var left, out _, out var dying);
+        return "npc " + scope.Id + " " + actor.TypeId + " of family " + actor.FamilyId + ": health " + health.ToString("0", CultureInfo.InvariantCulture)
+            + " to " + left.ToString("0", CultureInfo.InvariantCulture) + " of " + most.ToString("0", CultureInfo.InvariantCulture) + (dying ? ", dying" : "");
+    }
+
     private static string ReleaseTarget()
     {
         foreach (var hold in TargetHolds) hold.Dispose();
@@ -317,8 +470,9 @@ internal static partial class AiCommands
         foreach (var hold in TargetHolds) hold.Dispose();
         TargetHolds.Clear();
         _target = 0;
-        _aimNpc = 0;
+        (_aimNpc, _aimAtPlace) = (0, false);
         _foe = 0;
+        _defendUntil = 0;
         Viewers.Clear();
     }
 

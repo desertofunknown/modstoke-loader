@@ -16,7 +16,8 @@ namespace Modstoke.Sons
     /// A held item's hand animation, baked offline against its own art: for each animator state the game plays with it (by
     /// its layer's name and full path hash), keys over the state's normalized time that turn each hand's arm and finger
     /// bones on top of the game's pose, and over up to two animator parameters where the state is a blend tree of them;
-    /// and for a crossfade from one state to another, keys over how far it has gone put on top of the two states' blend.
+    /// for a crossfade from one state to another, keys over how far it has gone put on top of the two states' blend; and,
+    /// where a state says so, keys that move the held item from where the game has it.
     /// </summary>
     /// <remarks>
     /// Ship it as a <c>hand.track</c> definition in the mod's <c>defs</c> folder (docs/sdk.md has the format), read it with
@@ -39,6 +40,13 @@ namespace Modstoke.Sons
         {
             internal string Layer = "", Name = "";
             internal int Hash;
+            // The states its layer came from that it alone plays after (full path hashes), or none for any; whether it
+            // plays only for a weapon that had no round loaded ("when": "empty") or only for a reload that seats a carried
+            // magazine or speedloader ("when": "loader"); and the key the track finds it by: its hash, or for one with an
+            // "after" a key made of its hash and the first of them (Base), made again apart for an empty or loader one.
+            internal int[] Afters = Array.Empty<int>();
+            internal bool Empty, Loader;
+            internal int Base, Key;
             internal bool Loop;
             // The animator parameters the keys also run over, none, one or two: each one's name, hash (as the animator
             // hashes names) and values, ascending. The keys go through time at the grid's first point, then at the next,
@@ -52,6 +60,45 @@ namespace Modstoke.Sons
             internal readonly Quat[][] Keys = new Quat[2][];
             internal readonly int[] Count = new int[2];
             internal readonly uint[] Turned = new uint[2];
+            // Per prop of the track, its keys in this state, or none where the state leaves it as the game has it.
+            internal PropKeys[] Props;
+            // Where the state moves the held item from the game's place ("held"), or none where it leaves it there: keys
+            // evenly over its normalized time, as a hand's are, each a shift (metres) and a turn about the carrying wrist,
+            // both along the carrying hand's own axes as the game posed it.
+            internal Vec[] HeldShift;
+            internal Quat[] HeldTurn;
+        }
+
+        // Something the hands carry that the track places (a round on its way into the gun): its name, the object under the
+        // held item it moves (by name), the hand it rides, the object of the held item it can be laid on (a bolt on the
+        // crossbow's rail), and the scale it is drawn at where it rests unseen.
+        internal sealed class Prop
+        {
+            internal string Name = "", Part = "", On = "";
+            internal int Side;
+            internal float Scale = 1;
+        }
+
+        // A prop's keys in a state, over its normalized time: each one hidden, as the game has it, or placed against its
+        // hand or the held item's object it is laid on (where, metres along that bone's or object's axes from its origin,
+        // and how it is turned against it).
+        internal sealed class PropKeys
+        {
+            internal float[] Times;
+            internal byte[] Kinds;
+            internal Vec[] At;
+            internal Quat[] Turn;
+        }
+
+        internal const byte PropHidden = 0, PropAsGame = 1, PropPlaced = 2, PropLaid = 3;
+
+        // Where a prop is at a time: the key at or before it, and the next placed key it is on its way to (Toward 0 to 1).
+        internal struct PropSample
+        {
+            internal byte Kind, NextKind;
+            internal Vec At, NextAt;
+            internal Quat Turn, NextTurn;
+            internal float Toward;
         }
 
         // By full path hash, which names the layer too.
@@ -60,24 +107,57 @@ namespace Modstoke.Sons
         // to end, as a state's over its time (the first and last turning nothing, so the fade starts and ends on the
         // states' own blend).
         private readonly Dictionary<(int From, int To), State> _fades;
+        // The entries kept for a state's arrival from another, by the two hashes, and the states that have any; the
+        // entries an empty weapon and a reload with a magazine or speedloader play in place of others, by those others'
+        // keys, and the states that have either.
+        private readonly Dictionary<(int State, int After), int> _afters = new();
+        private readonly HashSet<int> _hasAfters = new();
+        private readonly Dictionary<int, int> _empties = new(), _loaders = new();
+        private readonly HashSet<int> _hasWhen = new();
 
-        private HandTrack(State[] states, string[] layers, Dictionary<(int From, int To), State> fades, bool[] carried)
+        private HandTrack(State[] states, string[] layers, Dictionary<(int From, int To), State> fades, bool[] carried, Prop[] props)
         {
             States = states;
             Layers = layers;
             _states = new Dictionary<int, State>(states.Length);
-            foreach (var state in states) _states[state.Hash] = state;
+            foreach (var state in states)
+            {
+                _states[state.Key] = state;
+                if (state.HeldShift != null) MovesHeld = true;
+                foreach (var after in state.Afters) _afters[(state.Hash, after)] = state.Base;
+                if (state.Afters.Length > 0) _hasAfters.Add(state.Hash);
+                if (state.Empty) _empties[state.Base] = state.Key;
+                else if (state.Loader) _loaders[state.Base] = state.Key;
+                else continue;
+                _hasWhen.Add(state.Hash);
+            }
             _fades = fades;
             Carried = carried;
+            Props = props;
         }
 
         internal State[] States { get; }
+
+        // What the hands carry that the track places, if anything.
+        internal Prop[] Props { get; }
+
+        /// <summary>The names of the objects under the held item its states place or hide as the hands carry them (its props' parts).</summary>
+        public IEnumerable<string> PropParts
+        {
+            get
+            {
+                foreach (var prop in Props) yield return prop.Part;
+            }
+        }
 
         // The names of the animator layers the states are on.
         internal string[] Layers { get; }
 
         // Per hand (HandSide), whether the bake carried it to art held well off the game's own grip ("carried").
         internal bool[] Carried { get; }
+
+        // Whether any state moves the held item ("held"): without, the layer reads nothing more for it.
+        internal bool MovesHeld { get; }
 
         // The most a key may turn a bone, in degrees, before it is a bake gone wrong. A track corrects the game's pose
         // rather than replacing it: an arm bone stays within 45, the hand within 60 (its own turn and what keeps it so as
@@ -86,14 +166,20 @@ namespace Modstoke.Sons
         // between looking ahead and looking well down, and the carried hand's keys take that back.
         internal static float Most(int bone, bool carried) => bone > 2 ? 90 : carried ? 180 : bone < 2 ? 45 : 60;
 
+        // The most a "held" key may move the held item, metres and degrees, before it is a bake gone wrong: the hand
+        // brings the gun in to the other hand, it does not throw it.
+        internal const float MostHeldShift = .5f, MostHeldTurn = 90;
+
         /// <summary>An animator parameter a state's keys run over, and the values they were baked at.</summary>
         public readonly record struct Parameter(string Name, IReadOnlyList<float> Values);
 
         /// <summary>
         /// One state it has keys for: its animator layer's name and full path hash, its name, whether it loops, its keys over
-        /// time and the parameters they also run over.
+        /// time, the parameters they also run over, the states it alone plays after (none for any), and whether it plays only
+        /// for a weapon that had no round loaded or only for a reload that seats a carried magazine or speedloader.
         /// </summary>
-        public readonly record struct Entry(string Layer, int State, string Name, bool Loop, int Keys, IReadOnlyList<Parameter> Parameters);
+        public readonly record struct Entry(string Layer, int State, string Name, bool Loop, int Keys, IReadOnlyList<Parameter> Parameters, IReadOnlyList<int> After,
+            bool Empty, bool Loader);
 
         /// <summary>How many states it has keys for.</summary>
         public int StateCount => States.Length;
@@ -110,7 +196,8 @@ namespace Modstoke.Sons
                 {
                     var parameters = new Parameter[state.Parameters.Length];
                     for (var i = 0; i < parameters.Length; i++) parameters[i] = new Parameter(state.Parameters[i], state.Grid[i]);
-                    yield return new Entry(state.Layer, state.Hash, state.Name, state.Loop, Math.Max(state.Count[0], state.Count[1]), parameters);
+                    yield return new Entry(state.Layer, state.Hash, state.Name, state.Loop, Math.Max(state.Count[0], state.Count[1]), parameters, state.Afters,
+                        state.Empty, state.Loader);
                 }
             }
         }
@@ -119,9 +206,36 @@ namespace Modstoke.Sons
         public static bool TryGet(DefId id, out HandTrack track) => Definitions.TryGet(id, out track);
 
         // At the Loader's start with the other kinds, so the defs a mod ships are read, and checked, on a server too.
-        internal static void Install() => Definitions.TryRegisterKind<HandTrack>(Kind, Schema, TryParse);
+        // The tracks are most of the definitions' parsing (185 ms on the game thread after the title), and TryParse reads
+        // only its JSON.
+        internal static void Install() => Definitions.TryRegisterKind<HandTrack>(Kind, Schema, TryParse, networked: false, parseOnWorker: true);
 
         internal State Find(int hash) => _states.TryGetValue(hash, out var state) ? state : null;
+
+        // The key a state is found by when its layer came into it from another: the entry kept for that arrival ("after"),
+        // or the state's own; in place of that one, if it has them, the entry for a reload that seats a magazine or
+        // speedloader, else for a weapon that had no round loaded.
+        internal int Arrived(int hash, int before, bool empty = false, bool loader = false)
+        {
+            var key = _hasAfters.Contains(hash) && _afters.TryGetValue((hash, before), out var after) ? after : hash;
+            if (loader && _loaders.TryGetValue(key, out var loaded)) return loaded;
+            return empty && _empties.TryGetValue(key, out var unloaded) ? unloaded : key;
+        }
+
+        // Whether a state has an entry for a weapon that had no round loaded or for a reload with a magazine or speedloader.
+        internal bool HasWhen(int hash) => _hasWhen.Count > 0 && _hasWhen.Contains(hash);
+
+        // Whether any state has an entry for a reload with a magazine or speedloader.
+        internal bool HasLoader => _loaders.Count > 0;
+
+        // A key for a state's entry kept for its arrival from another, apart from every state's own hash.
+        private static int AfterKey(int hash, int after) => unchecked((int)((uint)hash * 2654435761u) ^ after ^ 0x5bd1e995);
+
+        // A key for an entry an empty weapon plays, apart from the entry it takes the place of and every state's own hash.
+        private static int EmptyKey(int key) => unchecked((int)((uint)key * 2246822519u) ^ 0x27d4eb2f);
+
+        // The same for an entry a reload with a magazine or speedloader plays.
+        private static int LoaderKey(int key) => unchecked((int)((uint)key * 3266489917u) ^ 0x165667b1);
 
         internal State FindFade(int from, int to) => _fades.TryGetValue((from, to), out var fade) ? fade : null;
 
@@ -187,6 +301,80 @@ namespace Modstoke.Sons
                     : MonotoneCurve.Along(grid[1][ys[0]], grid[1][ys[1]], grid[1][ys[2]], grid[1][ys[3]], rows[0], rows[1], rows[2], rows[3], ty);
             }
             return true;
+        }
+
+        /// <summary>
+        /// Where a state moves the held item at a normalized time, as <see cref="Sample"/> runs a hand's keys over time:
+        /// the two keys either side blended, the shift straight and the turn the short way round. False where the state
+        /// leaves the held item where the game has it.
+        /// </summary>
+        internal static bool SampleHeld(State state, float time, out Vec shift, out Quat turn)
+        {
+            shift = Vec.Zero;
+            turn = Quat.Identity;
+            var shifts = state.HeldShift;
+            if (shifts == null) return false;
+            var count = shifts.Length;
+            int a = 0, b = 0;
+            var f = 0f;
+            if (count > 1 && state.Loop)
+            {
+                var u = (time - MathF.Floor(time)) * count;
+                a = Math.Min((int)u, count - 1);
+                f = u - a;
+                b = a + 1 == count ? 0 : a + 1;
+            }
+            else if (count > 1)
+            {
+                var u = Math.Clamp(time, 0, 1) * (count - 1);
+                a = Math.Min((int)u, count - 2);
+                f = u - a;
+                b = a + 1;
+            }
+            shift = Vec.Lerp(shifts[a], shifts[b], f);
+            turn = Blend(state.HeldTurn[a], state.HeldTurn[b], f);
+            return true;
+        }
+
+        /// <summary>
+        /// Where a prop is in a state at a normalized time (a looping state's taken round, another's held at its ends): the
+        /// key at or before the time says whether it is hidden, as the game has it, placed against its hand or laid on the
+        /// held item, and a placed or laid one goes on toward the next key at an even pace where that is placed or laid too
+        /// (a looping state's last key toward its first), the two blended where they are in the world. -1 where the state
+        /// has no keys for it.
+        /// </summary>
+        internal static int SampleProp(State state, int prop, float time, out PropSample sample)
+        {
+            sample = new PropSample { Turn = Quat.Identity, NextTurn = Quat.Identity };
+            var keys = state.Props?[prop];
+            if (keys == null) return -1;
+            var times = keys.Times;
+            var count = times.Length;
+            var t = state.Loop ? time - MathF.Floor(time) : Math.Clamp(time, 0, 1);
+            var a = count - 1;
+            while (a >= 0 && times[a] > t) a--;
+            if (a < 0) a = state.Loop ? count - 1 : 0;
+            var kind = keys.Kinds[a];
+            sample.Kind = kind;
+            if (kind is not (PropPlaced or PropLaid)) return kind;
+            sample.At = keys.At[a];
+            sample.Turn = keys.Turn[a];
+            var b = a + 1;
+            if (b == count)
+            {
+                if (!state.Loop) return kind;
+                b = 0;
+            }
+            if (b == a || keys.Kinds[b] is not (PropPlaced or PropLaid)) return kind;
+            var span = times[b] - times[a];
+            if (span <= 0) span += 1;
+            var gone = t - times[a];
+            if (gone < 0) gone += 1;
+            sample.NextKind = keys.Kinds[b];
+            sample.NextAt = keys.At[b];
+            sample.NextTurn = keys.Turn[b];
+            sample.Toward = Math.Clamp(gone / span, 0, 1);
+            return kind;
         }
 
         // The four points of a parameter's grid about a value (the two either side of it and the next one out each way,
@@ -269,6 +457,8 @@ namespace Modstoke.Sons
             }
             var carried = new bool[2];
             if (json.TryGetProperty("carried", out var hands) && !CarriedHands(hands, carried, out error)) return false;
+            var props = Array.Empty<Prop>();
+            if (json.TryGetProperty("props", out var propList) && !ReadProps(propList, out props, out error)) return false;
             var states = new State[list.GetArrayLength()];
             var layers = new List<string>();
             var seen = new HashSet<int>();
@@ -287,7 +477,26 @@ namespace Modstoke.Sons
                     error = at + " names its animator \"layer\" (by name) and \"state\" (the full path hash)";
                     return false;
                 }
-                if (!seen.Add(state.Hash))
+                if (item.TryGetProperty("after", out var after) && !Afters(after, state))
+                {
+                    error = at + "'s \"after\" is the full path hash of another state, or a list of them";
+                    return false;
+                }
+                if (item.TryGetProperty("when", out var when))
+                {
+                    var condition = when.ValueKind == JsonValueKind.String ? when.GetString() : null;
+                    if (condition is not ("empty" or "loader"))
+                    {
+                        error = at + "'s \"when\" is \"empty\" (the entry plays for a weapon that had no round loaded) or \"loader\" (for a reload that"
+                            + " seats a carried magazine or speedloader)";
+                        return false;
+                    }
+                    state.Empty = condition == "empty";
+                    state.Loader = condition == "loader";
+                }
+                state.Base = state.Afters.Length == 0 ? state.Hash : AfterKey(state.Hash, state.Afters[0]);
+                state.Key = state.Empty ? EmptyKey(state.Base) : state.Loader ? LoaderKey(state.Base) : state.Base;
+                if (!seen.Add(state.Key))
                 {
                     error = at + " is listed twice";
                     return false;
@@ -311,13 +520,196 @@ namespace Modstoke.Sons
                     error = at + " has keys for neither hand";
                     return false;
                 }
+                if (item.TryGetProperty("props", out var stateProps) && !PropKeysOf(stateProps, props, state, out error))
+                {
+                    error = at + ": " + error;
+                    return false;
+                }
+                if (item.TryGetProperty("held", out var held) && !HeldKeys(held, state, out error))
+                {
+                    error = at + ": " + error;
+                    return false;
+                }
                 if (!layers.Contains(state.Layer)) layers.Add(state.Layer);
                 states[i++] = state;
             }
             var fades = new Dictionary<(int From, int To), State>();
             if (json.TryGetProperty("fades", out var fadeList) && !Fades(fadeList, fades, carried, out error)) return false;
-            track = new HandTrack(states, layers.ToArray(), fades, carried);
+            track = new HandTrack(states, layers.ToArray(), fades, carried, props);
             error = null;
+            return true;
+        }
+
+        // A state entry's "after": the state its layer came from, or a list of them, each another state's full path hash.
+        private static bool Afters(JsonElement after, State state)
+        {
+            var list = new List<int>();
+            if (after.ValueKind == JsonValueKind.Array)
+            {
+                foreach (var item in after.EnumerateArray())
+                {
+                    if (!item.TryGetInt32(out var hash)) return false;
+                    list.Add(hash);
+                }
+            }
+            else if (after.TryGetInt32(out var one)) list.Add(one);
+            if (list.Count == 0 || list.Contains(0) || list.Contains(state.Hash)) return false;
+            state.Afters = list.ToArray();
+            return true;
+        }
+
+        // The track's props: each with a "name" its states' keys use, the "part" it moves (an object under the held item, by
+        // name), the "hand" it rides, and optionally the object of the held item it is laid on ("on", by name) and the
+        // "scale" it is drawn at where it rests at none (unseen).
+        private static bool ReadProps(JsonElement list, out Prop[] props, out string error)
+        {
+            props = Array.Empty<Prop>();
+            error = "\"props\" lists objects, each with a \"name\", the \"part\" it moves and the \"hand\" (\"right\" or \"left\") it rides";
+            if (list.ValueKind != JsonValueKind.Array) return false;
+            var found = new List<Prop>();
+            foreach (var item in list.EnumerateArray())
+            {
+                if (item.ValueKind != JsonValueKind.Object || !item.TryGetProperty("name", out var name) || name.ValueKind != JsonValueKind.String
+                    || !item.TryGetProperty("part", out var part) || part.ValueKind != JsonValueKind.String || !item.TryGetProperty("hand", out var hand)
+                    || hand.ValueKind != JsonValueKind.String || hand.GetString() is not ("right" or "left")) return false;
+                var prop = new Prop { Name = name.GetString() ?? "", Part = part.GetString() ?? "", Side = hand.GetString() == "right" ? 0 : 1 };
+                if (prop.Name.Length == 0 || prop.Part.Length == 0) return false;
+                if (found.Exists(other => other.Name == prop.Name))
+                {
+                    error = "prop " + prop.Name + " is listed twice";
+                    return false;
+                }
+                if (item.TryGetProperty("on", out var on))
+                {
+                    if (on.ValueKind != JsonValueKind.String || string.IsNullOrEmpty(prop.On = on.GetString() ?? ""))
+                    {
+                        error = "prop " + prop.Name + "'s \"on\" names an object of the held item";
+                        return false;
+                    }
+                }
+                if (item.TryGetProperty("scale", out var scale) && (scale.ValueKind != JsonValueKind.Number || !(scale.GetSingle() is > 0 and < float.PositiveInfinity)))
+                {
+                    error = "prop " + prop.Name + "'s \"scale\" is a number over 0";
+                    return false;
+                }
+                if (scale.ValueKind == JsonValueKind.Number) prop.Scale = scale.GetSingle();
+                found.Add(prop);
+            }
+            props = found.ToArray();
+            error = null;
+            return true;
+        }
+
+        // A state's keys for the track's props, by name: each key [time, 0] hidden, [time, 1] as the game has it, [time,
+        // 1, x, y, z, rx, ry, rz] placed against its hand (metres along the hand bone's axes from its origin, and a
+        // rotation vector in degrees, Unity's axes, against the bone's turn), or [time, 2, x, y, z, rx, ry, rz] laid the
+        // same way on the object it is "on", the times rising from 0 to 1.
+        private static bool PropKeysOf(JsonElement map, Prop[] props, State state, out string error)
+        {
+            error = null;
+            if (map.ValueKind != JsonValueKind.Object)
+            {
+                error = "\"props\" maps prop names to keys";
+                return false;
+            }
+            state.Props = new PropKeys[props.Length];
+            foreach (var entry in map.EnumerateObject())
+            {
+                var index = Array.FindIndex(props, prop => prop.Name == entry.Name);
+                if (index < 0)
+                {
+                    error = "prop " + entry.Name + " is not in the track's \"props\"";
+                    return false;
+                }
+                var list = entry.Value;
+                var count = list.ValueKind == JsonValueKind.Array ? list.GetArrayLength() : 0;
+                if (count == 0)
+                {
+                    error = "prop " + entry.Name + " has no keys";
+                    return false;
+                }
+                var keys = new PropKeys { Times = new float[count], Kinds = new byte[count], At = new Vec[count], Turn = new Quat[count] };
+                var k = 0;
+                var v = new float[8];
+                foreach (var key in list.EnumerateArray())
+                {
+                    var length = key.ValueKind == JsonValueKind.Array ? key.GetArrayLength() : 0;
+                    var n = 0;
+                    if (length is 2 or 8)
+                        foreach (var number in key.EnumerateArray())
+                            if (number.ValueKind == JsonValueKind.Number && float.IsFinite(v[n] = number.GetSingle())) n++;
+                    if (n != length || length == 0 || v[1] is not (0 or 1 or 2) || length == 8 && v[1] == 0 || length == 2 && v[1] == 2
+                        || v[0] < 0 || v[0] > 1 || k > 0 && v[0] <= keys.Times[k - 1])
+                    {
+                        error = "prop " + entry.Name + "'s key " + k + " is not [time, 0], [time, 1], [time, 1, x, y, z, rx, ry, rz] or [time, 2, x, y, z, rx, ry, rz] with the times rising from 0 to 1";
+                        return false;
+                    }
+                    if (v[1] == 2 && props[index].On.Length == 0)
+                    {
+                        error = "prop " + entry.Name + "'s key " + k + " is laid on the held item, and the prop names no object to lay it \"on\"";
+                        return false;
+                    }
+                    keys.Times[k] = v[0];
+                    keys.Kinds[k] = length == 8 ? v[1] == 2 ? PropLaid : PropPlaced : v[1] == 0 ? PropHidden : PropAsGame;
+                    keys.Turn[k] = Quat.Identity;
+                    if (length == 8)
+                    {
+                        keys.At[k] = new Vec(v[2], v[3], v[4]);
+                        var turn = new Vec(v[5], v[6], v[7]);
+                        var angle = turn.Length();
+                        if (angle > 1e-6f) keys.Turn[k] = Quat.CreateFromAxisAngle(turn / angle, angle * Degrees);
+                    }
+                    k++;
+                }
+                state.Props[index] = keys;
+            }
+            return true;
+        }
+
+        // A state's "held" keys: rows [x, y, z, rx, ry, rz] evenly over its normalized time, as a hand's keys are, each a
+        // shift in metres and a rotation vector in degrees (Unity's axes) about the carrying wrist, both along the carrying
+        // hand's axes as the game posed it; none past MostHeldShift or MostHeldTurn. Over time only.
+        private static bool HeldKeys(JsonElement keys, State state, out string error)
+        {
+            error = null;
+            var count = keys.ValueKind == JsonValueKind.Array ? keys.GetArrayLength() : 0;
+            if (count == 0)
+            {
+                error = "\"held\" is a list of rows [x, y, z, rx, ry, rz]";
+                return false;
+            }
+            if (state.Grid.Length > 0)
+            {
+                error = "\"held\" keys run over time only, and the state's keys also run over animator parameters";
+                return false;
+            }
+            var shifts = new Vec[count];
+            var turns = new Quat[count];
+            var v = new float[6];
+            var k = 0;
+            foreach (var row in keys.EnumerateArray())
+            {
+                var n = 0;
+                if (row.ValueKind == JsonValueKind.Array && row.GetArrayLength() == 6)
+                    foreach (var number in row.EnumerateArray())
+                        if (number.ValueKind == JsonValueKind.Number && float.IsFinite(v[n] = number.GetSingle())) n++;
+                if (n != 6)
+                {
+                    error = "held key " + k + " is not [x, y, z, rx, ry, rz]";
+                    return false;
+                }
+                shifts[k] = new Vec(v[0], v[1], v[2]);
+                var turn = new Vec(v[3], v[4], v[5]);
+                var angle = turn.Length();
+                if (shifts[k].Length() > MostHeldShift || angle > MostHeldTurn)
+                {
+                    error = "held key " + k + " moves the held item past " + MostHeldShift * 1000 + " mm or " + MostHeldTurn + " degrees";
+                    return false;
+                }
+                turns[k++] = angle < 1e-6f ? Quat.Identity : Quat.CreateFromAxisAngle(turn / angle, angle * Degrees);
+            }
+            state.HeldShift = shifts;
+            state.HeldTurn = turns;
             return true;
         }
 

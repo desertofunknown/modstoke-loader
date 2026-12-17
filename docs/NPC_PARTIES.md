@@ -8,7 +8,9 @@ spawn actors or change retreat behavior.
 
 ## Availability and scope
 
-Check `State.Status` and `State.Detail` for hook availability. `Installed` means
+The hooks go on with the first `Considering` or `Attempted` handler, so add it on
+the game thread; until then `State.Status` is `NotAttempted`. Check
+`State.Status` and `State.Detail` for hook availability. `Installed` means
 the hooks registered; it does not establish successful spawning or multiplayer
 qualification. The API is compiled but native multiplayer behavior remains
 unqualified.

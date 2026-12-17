@@ -65,7 +65,7 @@ public sealed class CombatHit
     public float Stagger { get; set; } = 1f;
     /// <summary>Seconds of the Injured status added once the hit has resolved; 0 for none.</summary>
     public float Limp { get; set; }
-    /// <summary>Knocks the actor down with the KnockDown status once the hit has resolved.</summary>
+    /// <summary>Knocks the actor down with its own fall and getting up, and the KnockDown status once the hit has resolved.</summary>
     public bool KnockDownStatus { get; set; }
     /// <summary>Breaks the armour plate this hit met off at once.</summary>
     public bool PopArmour { get; set; }

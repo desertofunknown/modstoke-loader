@@ -225,7 +225,7 @@ public static partial class NpcActions
     // While the world loads: the calls a cover search makes, run once where they find nothing.
     internal static void WarmCover()
     {
-        Warmup.Touch(typeof(TreeCutStimuli), typeof(MaeSequence), typeof(MoveAligned), typeof(Layers));
+        Warmup.Touch(typeof(TreeCutStimuli), typeof(SurroundTargetStimuli), typeof(MaeSequence), typeof(MoveAligned), typeof(Layers));
         var high = new Vector3(0, 5000f, 0);
         Cut(high, high + Vector3.up, null, out _);
         Physics.Raycast(high, Vector3.up, out _, 1f, SightMask);
@@ -258,6 +258,7 @@ public static partial class NpcActions
             var mark = new GameObject("Modstoke cover warm");
             mark.SetActive(false);
             mark.AddComponent<TreeCutStimuli>();
+            mark.AddComponent<SurroundTargetStimuli>();
             UnityEngine.Object.Destroy(mark);
         }
         catch (Exception error) { GameplayRuntime.ReportHandler("npc cover warm", error); }

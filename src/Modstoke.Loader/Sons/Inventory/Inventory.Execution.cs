@@ -133,10 +133,15 @@ namespace Modstoke.Sons
             context = default;
             data = null;
             detail = "";
-            if (!LocalPlayer.IsInWorld || !GameBuild.IsRecognized
-                || !TryGetExecutionItem(itemId, out data, out detail))
+            // The game counts the player in the world only while its view is the world's, not the inventory's or a book's.
+            if (!LocalPlayer.IsInWorld)
             {
-                detail = "An in-world local player, recognized game and live item definition are required. " + detail;
+                detail = "The player's view is not the world: close the inventory, book or menu and try again.";
+                return false;
+            }
+            if (!GameBuild.IsRecognized || !TryGetExecutionItem(itemId, out data, out detail))
+            {
+                detail = "A recognized game and live item definition are required. " + detail;
                 return false;
             }
             if (PlayerInventoryEnforcement.IsEquipmentAuthorityHeld(inventory))

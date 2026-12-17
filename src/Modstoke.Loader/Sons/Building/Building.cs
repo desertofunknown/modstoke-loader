@@ -923,7 +923,7 @@ namespace Modstoke.Sons
             {
                 try
                 {
-                    return Paths.GameRootPath;
+                    return LoaderPaths.HomeDirectory;
                 }
                 catch
                 {

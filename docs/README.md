@@ -18,6 +18,7 @@ the [SDK guide](sdk.md) to write a mod. See
   [named states](NAMED_STATE_ACCESS.md).
 - [Particle jobs](UNITY_PARTICLE_JOBS.md) and [transform jobs](UNITY_TRANSFORM_JOBS.md).
 - [Preview stage and screen host](PREVIEW_STAGE_AND_SCREEN_HOST.md): character previews and full-screen editors.
+- [Network bans](NETWORK_BANS.md): following Modstoke's ban list and sending cases from a server.
 
 ## Loader development
 

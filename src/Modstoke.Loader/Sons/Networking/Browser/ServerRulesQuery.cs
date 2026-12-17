@@ -115,7 +115,8 @@ namespace Modstoke.Sons
         private static Dictionary<string, string> Parse(byte[] payload)
         {
             if (payload.Length < 7) return null;
-            var count = BinaryPrimitives.ReadUInt16LittleEndian(payload.AsSpan(5));
+            // Modstoke publishes a few dozen rules; past this many, the rest aren't read.
+            var count = Math.Min(BinaryPrimitives.ReadUInt16LittleEndian(payload.AsSpan(5)), (ushort)512);
             var rules = new Dictionary<string, string>(StringComparer.Ordinal);
             var at = 7;
             for (var i = 0; i < count; i++)

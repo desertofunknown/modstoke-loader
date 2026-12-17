@@ -17,22 +17,22 @@ public static class ConsoleHost
     public const string EndpointFileName = "console-endpoint.json";
     private static readonly object Sync = new();
     private static CancellationTokenSource? _stop;
-    private static string? _gameRoot, _pipeName, _endpointPath;
+    private static string? _home, _pipeName, _endpointPath;
     private static Process? _desktop;
     private static bool _stopped;
 
-    public static void Start(string gameRoot)
+    public static void Start(string home)
     {
         if (!OperatingSystem.IsWindows()) return;
         lock (Sync)
         {
             if (_stop != null || _stopped) return;
-            var root = Path.GetFullPath(gameRoot);
+            var root = Path.GetFullPath(home);
             if (!Directory.Exists(root)) throw new DirectoryNotFoundException(root);
             string name = "modstoke-console-" + Environment.ProcessId + "-" + Guid.NewGuid().ToString("N");
             // Create the first endpoint synchronously so startup can fall back if local IPC is unavailable.
             var first = CreatePipe(name);
-            _gameRoot = root;
+            _home = root;
             _pipeName = name;
             PublishEndpoint(root, name);
             _stop = new CancellationTokenSource();
@@ -47,7 +47,7 @@ public static class ConsoleHost
     {
         lock (Sync)
         {
-            if (_stop == null || _stop.IsCancellationRequested || _gameRoot == null || _pipeName == null)
+            if (_stop == null || _stop.IsCancellationRequested || _home == null || _pipeName == null)
             {
                 detail = "The desktop console transport is unavailable.";
                 return false;
@@ -74,7 +74,7 @@ public static class ConsoleHost
                 };
                 start.ArgumentList.Add("--pipe");
                 start.ArgumentList.Add(_pipeName);
-                string runtime = Path.Combine(_gameRoot, "dotnet");
+                string runtime = Path.Combine(_home, "dotnet");
                 start.Environment["DOTNET_ROOT"] = runtime;
                 start.Environment["DOTNET_ROOT_X64"] = runtime;
                 start.Environment["DOTNET_MULTILEVEL_LOOKUP"] = "0";

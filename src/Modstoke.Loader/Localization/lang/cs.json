@@ -86,6 +86,10 @@
     "refusedToast": "Uložení tohoto světa se nepodařilo načíst. Odejděte na hlavní obrazovku a obnovte dřívější uložení.",
     "clientDamagedToast": "Vaše uložení na tomto serveru vypadá poškozeně. Jeho dřívější kopie zůstávají.",
     "clientRefusedToast": "Vaše uložení na tomto serveru se nepodařilo načíst. Jeho dřívější kopie zůstávají.",
+    "notSavedToast": "Tento svět nebyl uložen: jeho data Modstoke nešlo přečíst a uložení přes ně by je mohlo smazat. Modstoke to zkusí znovu při dalším uložení.",
+    "playerNotSavedToast": "Vaše postava nebyla uložena: Modstoke nemohl bezpečně uložit data předmětů. Podrobnosti jsou v logu.",
+    "savingPausedToast": "Ukládání je pozastaveno: data Modstoke tohoto světa nešlo při načtení přečíst. Modstoke to zkusí znovu při každém uložení.",
+    "savingResumedToast": "Data Modstoke tohoto světa se nakonec podařilo přečíst, ukládání zase funguje.",
     "checking": "Kontroluje se toto uložení…",
     "noOther": "Žádná dřívější kopie se od tohoto uložení neliší. Zvolte znovu Pokračovat a zkuste ho načíst tak, jak je."
   },
@@ -210,6 +214,7 @@
       "narrationSpeed": { "name": "Rychlost předčítání", "about": "Jak rychle hlas čte." },
       "narrationDetails": { "name": "Číst popisy", "about": "Po názvu a hodnotě nastavení hlas přečte, co dělá, a jeho výchozí hodnotu." },
       "narrationMessages": { "name": "Číst herní zprávy", "about": "Ve hře hlas čte zprávy a oznámení hry, jakmile se objeví: sebrané věci, tipy, úkoly a varování, i s klávesou, kterou zpráva uvádí." },
+      "narrationLook": { "name": "Číst, na co se díváš", "about": "Ve hře, jakmile se pohled na něčem zastaví, hlas řekne, co by klávesa interakce udělala: název věci, kterou by sebrala, třeba lano nebo klacek, nebo co by udělala, třeba otevřít nebo spát." },
       "highContrast": { "name": "Vysoký kontrast", "about": "Nabídky Modstoke dostanou tmavší pozadí, světlejší vedlejší text a výraznější čáry a rámečky a zprávy, bannery a stavové štítky ve hře leží na tmavších podkladech, takže se nad světem lépe vyjímají." },
       "reduceMotion": { "name": "Omezit pohyb v nabídkách", "about": "V nabídkách Modstoke výběr přeskočí místo plynulého přesunu, text se netřese ani nebliká, obrazovky se objeví bez vyjíždění a obrázky při načítání stojí." },
       "loadingScreen": { "name": "Načítací obrazovka", "about": "Načítací obrazovka Modstoke s obrázky ostrova a vašimi fotkami, nebo původní obrazovka hry." },
@@ -1115,6 +1120,14 @@
     "later": "Později",
     "hungTitle": "DirectX 12 přestal reagovat",
     "hungBody": "Grafická karta minule v DirectX 12 přestala reagovat a hra se zavřela. Od dalšího spuštění hra opět používá DirectX 11, jak byla vydána.",
+    "crashTitle": "Hra se zavřela s chybou",
+    "crashBody": "Minule hru zastavila chyba v {mod}. Pokud se to stane znovu, vypněte {mod} v nabídce Mody.",
+    "openMods": "Otevřít Mody",
+    "safeTitle": "Spuštěno bez některých modů",
+    "safeBody": "Hra se naposledy dvakrát zavřela dřív, než jste mohli hrát, takže toto spuštění vynechává {mods}. Vypněte je, nebo si je nechte a při příštím spuštění se načtou znovu.",
+    "safeAll": "všechny mody",
+    "safeMore": { "one": "{count} další", "few": "{count} další", "other": "{count} dalších" },
+    "turnOff": "Vypnout",
     "quit": "Ukončit"
   },
 
@@ -1200,6 +1213,7 @@
       "players": "Hráči",
       "ping": "Ping",
       "pingValue": "{ping} ms",
+      "rules": "Pravidla: {preset}",
       "modstoke": "Modstoke",
       "full": "Plný"
     },
@@ -1241,7 +1255,8 @@
     "noModContent": "žádný obsah z modů",
     "title": {
       "modsDontMatch": "Mody se neshodují",
-      "couldNotJoin": "Nelze se připojit"
+      "couldNotJoin": "Nelze se připojit",
+      "networkBan": "Síťový ban"
     },
     "modsDiffer": "Vaše mody se neshodují s mody tohoto serveru.",
     "install": "Nainstalujte {mods}.",
@@ -1271,6 +1286,20 @@
     "checkNeedsMore": "Kontrola připojení Modstoke na tomto serveru vyžaduje něco, co váš Modstoke nenabízí.",
     "checkMismatch": "Kontrola připojení Modstoke na tomto serveru se neshoduje s vaší.",
     "checkBrokeOff": "Kontrola připojení Modstoke s tímto serverem se přerušila."
+  },
+
+  "bans": {
+    "refused": "Váš účet je na seznamu banů Modstoke, který tento server dodržuje: {category}, {ends}. Odvolání:",
+    "until": "do {date:g} UTC",
+    "permanent": "trvale",
+    "category": {
+      "movement": "podvádění s pohybem",
+      "damage": "podvádění se zraněním",
+      "items": "podvádění s předměty",
+      "building": "podvádění při stavění",
+      "evasion": "obcházení banu",
+      "other": "jiný důvod"
+    }
   },
 
   "content": {
@@ -1322,12 +1351,97 @@
       "all": "Všechny"
     }
   },
+  "water": {
+    "rule": {
+      "section": "Voda",
+      "name": "Potápění",
+      "about": "Jak tvé tělo zvládá pobyt pod vodou. Vanilla je hra sama: když ti dojde vzduch, hned zemřeš. Zápas ti dá pár sekund boje o dech, které stojí zdraví, než se vynoříš. Příběh, Přežití a Realita ti dají tělo potápěče: kruh vzduchu ukazuje nutkání nadechnout se, zatímco kyslík za ním vydrží déle, studená voda tě šokuje a znecitliví ti končetiny a uši si musíš cestou dolů vyrovnávat. Příběh je shovívavý a uši vyrovnává za tebe; Realita má skutečné zadržení dechu a při výstupu můžeš ztratit vědomí.",
+      "vanilla": "Vanilla",
+      "struggle": "Zápas",
+      "story": "Příběh",
+      "survival": "Přežití",
+      "real": "Realita"
+    },
+    "rescue": {
+      "prompt": "Vytáhnout {name} nahoru",
+      "someone": "někoho"
+    },
+    "diver": {
+      "ears": "Uši",
+      "burst": "Protržený bubínek",
+      "cold": "Studená voda",
+      "numb": "Necitlivé končetiny",
+      "equalizeHint": "Bolí tě uši: vyrovnej tlak",
+      "locked": "Příliš hluboko na vyrovnání: vystup trochu výš",
+      "tooFast": "Klesáš moc rychle na vyrovnání",
+      "noseKey": "Vyrovnat tlak v uších, vyfouknout masku",
+      "noseAbout": "Stisk vyrovná tlak v uších při sestupu, jako když potápěč stiskne nos a fouká: každých pár metrů, než to začne bolet. Podržení se zaplavenou maskou vyfoukne vodu z masky nosem, což stojí kus dechu.",
+      "flooded": "Maska je zaplavená: podrž pro vyfouknutí"
+    }
+  },
   "hud": {
     "section": "HUD",
     "breakFree": "Podržte pro vyproštění",
+    "pickupFull": "Plno",
+    "pages": {
+      "items": "Předměty",
+      "gear": "Vybavení",
+      "weapons": "Zbraně",
+      "weaponsNumbered": "Zbraně {page}",
+      "building": "Stavění"
+    },
+    "prompt": {
+      "open": "Otevřít",
+      "unlock": "Odemknout",
+      "climb": "Vylézt",
+      "row": "Veslovat",
+      "refill": "Doplnit",
+      "fill": "Naplnit",
+      "drink": "Pít",
+      "sleep": "Spát",
+      "noSleep": "Teď spát nelze",
+      "save": "Uložit",
+      "store": "Uskladnit",
+      "feed": "Nakrmit",
+      "reload": "Nabít",
+      "trigger": "Spustit",
+      "take": "Vzít",
+      "push": "Tlačit",
+      "ride": "Sjet",
+      "drive": "Řídit",
+      "getIn": "Nastoupit",
+      "grab": "Chytit",
+      "carry": "Nést",
+      "kick": "Vykopnout",
+      "revive": "Oživit",
+      "helpUp": "Pomoci vstát",
+      "tapShoulder": "Poklepat na rameno",
+      "giveItem": "Dát předmět",
+      "orders": "Rozkazy",
+      "light": "Zapálit oheň",
+      "cook": "Vařit",
+      "reset": "Znovu nastražit",
+      "breakFree": "Vyprostit se"
+    },
     "waitForSave": "Okamžik: hráč, který to upustil, ještě ukládá.",
     "readKey": "{message}. Klávesa: {key}",
     "readButton": "{message}. Tlačítko: {key}",
+    "magazines": {
+      "filled": "Natlačeno nábojů: {rounds}. Plné zásobníky: {full} z {carried}.",
+      "full": "Vaše zásobníky jsou už plné.",
+      "none": "Nemáte žádné volné náboje, které by pasovaly.",
+      "remote": "Zásobníky se zatím dají plnit jen ve vašem vlastním světě."
+    },
+    "speedloaders": {
+      "filled": "Nabito nábojů: {rounds}. Plné rychlonabíječe: {full} z {carried}.",
+      "full": "Vaše rychlonabíječe jsou už plné.",
+      "none": "Nemáte žádné volné náboje, které by pasovaly.",
+      "remote": "Rychlonabíječe se zatím dají plnit jen ve vašem vlastním světě."
+    },
+    "brass": {
+      "gathered": "Sebráno prázdných nábojnic: {count}.",
+      "full": "V kapsách už nemáte místo na další nábojnice."
+    },
     "profile": {
       "name": "HUD",
       "about": "Kolik obrazovka ukazuje. Pohlcující nechá na obrazovce jen zprávy a zbytek přesune na hodinky; Terén ukazuje, co je důležité, dokud je to důležité; Úplný ukazuje pořád všechno.",
@@ -1342,5 +1456,32 @@
     "about": "Co odrážejí kov a lesklé povrchy ve tvých rukou. Okolí ukazuje tolik oblohy, kolik k tobě dosáhne, slabší pod stromy a tmavou v jeskyních a přístřeších. Původní ponechá všude jediný lesní odraz hry. Tmavý kov některých zbraní Modstoke Armory v něm vypadá téměř černě.",
     "surroundings": "Okolí",
     "original": "Původní"
+  },
+  "controller": {
+    "section": "Odezva ovladače",
+    "triggers": { "name": "Adaptivní spouště", "about": "Jak pevně kladou spouště DualSense odpor: bod spuštění každé zbraně, napětí tětivy luku, mrtvá spoušť u prázdné zbraně. Při 0 % zůstávají spouště volné." },
+    "triggerRumble": { "name": "Vibrace spouští", "about": "Jak silně cuknou samotné spouště při výstřelu: motory spouští u ovladače Xbox, bzučení ve spoušti DualSense. Při 0 % vibruje jen tělo ovladače." },
+    "textures": { "name": "HD haptika", "about": "Jak silně DualSense na kabelu USB přenáší do rukojetí pocit z dění: závěr zbraně, kroky po štěrku, déšť, motor motorové pily. Při 0 % zůstane jen vibrace." },
+    "world": { "name": "Svět v rukojetích", "about": "S HD haptikou ucítíš každý krok podle povrchu pod nohama (tráva, štěrk, dřevo, kov, sníh, voda), váhu dopadu a déšť, který na tebe padá." },
+    "speaker": { "name": "Reproduktor ovladače", "about": "Zvuky z reproduktoru DualSense přes USB: přátelé ve vysílačce, cvaknutí tvé vysílačky, cvaknutí prázdné zbraně, cvakání věžičky zaměřovače. Sluchátka v konektoru ovladače je převezmou místo něj. 0 ho vypne." },
+    "light": { "name": "Světlo ovladače", "about": "Světlo DualSense ukazuje tvé zdraví od zelené po červenou a pulzuje, když jsi blízko smrti." },
+    "gyro": {
+      "section": "Míření gyroskopem",
+      "mode": { "name": "Míření gyroskopem", "about": "Otáčej pohledem natáčením ovladače DualSense, pro jemné míření navíc k páčce. Při míření funguje jen se zvednutou zbraní, Vždy kdykoli se můžeš rozhlížet.", "off": "Vypnuto", "aiming": "Při míření", "always": "Vždy" },
+      "speed": { "name": "Rychlost gyroskopu", "about": "O kolik se pohled otočí za každý stupeň otočení ovladače: při 1× se otočí stejně jako ovladač. Zaměřovače ho zpomalí stejně jako páčku." },
+      "invert": { "name": "Obrátit gyroskop svisle", "about": "Naklonění přední strany ovladače nahoru otočí pohled dolů." },
+      "touch": { "name": "Touchpad drží míření", "about": "Dokud máš prst na touchpadu, gyroskop se zastaví, takže můžeš vrátit ovladač do pohodlné polohy bez pohybu pohledu." }
+    },
+    "touchpad": {
+      "section": "Gesta touchpadu",
+      "enabled": { "name": "Gesta touchpadu", "about": "Přejeď po touchpadu DualSense nahoru, dolů, doleva nebo doprava nebo na něj klepni dvěma prsty pro akce níže. Kliknutí na touchpad dělá dál to, co vždycky." },
+      "up": "Přejetí nahoru",
+      "down": "Přejetí dolů",
+      "left": "Přejetí doleva",
+      "right": "Přejetí doprava",
+      "tap": "Klepnutí dvěma prsty",
+      "gesture": "Co toto gesto dělá ve světě. Když je otevřený inventář nebo kniha, zavře je jejich vlastní gesto.",
+      "action": { "nothing": "Nic", "inventory": "Inventář", "gps": "GPS", "book": "Kniha přežití", "light": "Zapalovač nebo svítilna", "photo": "Fotorežim" }
+    }
   }
 }

@@ -126,6 +126,8 @@ namespace Modstoke.Loader
             PathSnapshotValues.Clear();
             SetPath("gameRoot", () => Paths.GameRootPath);
             SetPath("gameExecutable", () => Paths.ExecutablePath);
+            SetPath("modstokeHome", () => LoaderPaths.HomeDirectory);
+            SetPath("modstokeConfigDirectory", () => Paths.ConfigPath);
             SetPath("modstokeRoot", () => LoaderPaths.RootDirectory);
             SetPath("modstokeRuntimeDirectory", () => LoaderPaths.RuntimeDirectory);
             SetPath("modstokeRuntimeCompatibilityDirectory", () => LoaderPaths.RuntimeCompatibilityDirectory);

@@ -3,10 +3,14 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
+using System.Globalization;
+using System.Linq;
 using System.Reflection;
 using System.Reflection.Emit;
 using System.Runtime.CompilerServices;
 using Il2CppInterop.Runtime.InteropTypes;
+using Modstoke.Loader;
 
 namespace Modstoke.Sons;
 
@@ -18,6 +22,7 @@ namespace Modstoke.Sons;
 /// here runs a method of the mod: code is compiled, and wrapper types are bound, which is all their static set-up does.
 /// The runtime's own collections are followed further than other calls: a dictionary keyed by a mod's struct has code
 /// of its own that no shipped image holds, down to the comparer it builds on first use, and that is made ready too.
+/// A mod starting with the game uses <see cref="PrepareSoon"/>, so its warm-up doesn't hold the title screen back.
 /// </remarks>
 public static class Warmup
 {
@@ -32,6 +37,20 @@ public static class Warmup
     // The interop's store of each wrapper type's constructor, which it compiles the first time it wraps an object of the
     // type: 0.2-0.4 ms each, six of them in the first in-world read of the player's vitals.
     private static readonly Type Initializers = typeof(Il2CppObjectBase).GetNestedType("InitializerStore`1", BindingFlags.NonPublic);
+    // Time a frame for warm-ups asked for soon: most under the loading screen, some in the menus and on a server, little in
+    // a world in view.
+    private const double LoadingMilliseconds = 12, UnseenMilliseconds = 4, InWorldMilliseconds = 1;
+    private static readonly Queue<Type> Soon = new();
+    private static readonly Stack<Step> SoonSteps = new();
+    private static readonly Dictionary<Assembly, long> SoonSpent = new();
+    private static Assembly _soonOwner;
+    private static int _soonMethods, _soonFrames;
+    private static IDisposable _soonReveal;
+
+    // One method to compile and follow; bind first binds the wrapper types its caller reached it through.
+    private readonly record struct Step(MethodBase Method, int Deeper, int Generic, bool Bind);
+
+    private static bool SoonPending => Soon.Count > 0 || SoonSteps.Count > 0;
 
     static Warmup()
     {
@@ -51,26 +70,106 @@ public static class Warmup
     /// <returns>How many methods were made ready.</returns>
     public static int Prepare(params Type[] types)
     {
-        var count = 0;
         if (types == null) return 0;
-        foreach (var type in types) count += PrepareType(type);
-        return count;
+        var steps = new Stack<Step>();
+        foreach (var type in types) Expand(type, steps);
+        return Drain(steps);
     }
+
+    /// <summary>
+    /// Makes the types ready as <see cref="Prepare"/> does, a few milliseconds each frame on the game thread instead of
+    /// all at once: for what a mod warms while the game starts, where it would hold the title screen back. A world
+    /// loaded before the work is done stays behind the loading screen until it is.
+    /// </summary>
+    public static void PrepareSoon(params Type[] types)
+    {
+        if (types == null) return;
+        foreach (var type in types)
+            if (type != null) Soon.Enqueue(type);
+    }
+
+    // Each frame on the game thread: some of the warm-ups asked for soon, within the frame's share.
+    internal static void Tick()
+    {
+        if (!SoonPending) return;
+        if (_soonReveal == null && !GameBuild.IsDedicatedServer)
+            _soonReveal = WorldReveal.HoldUntil("Warm-up", () => !SoonPending);
+        var started = Stopwatch.GetTimestamp();
+        var until = started + (long)(Share() * Stopwatch.Frequency / 1000);
+        var mark = started;
+        _soonFrames++;
+        try
+        {
+            while (true)
+            {
+                if (SoonSteps.Count == 0)
+                {
+                    if (Soon.Count == 0) break;
+                    var type = Soon.Dequeue();
+                    _soonOwner = type.Assembly;
+                    Expand(type, SoonSteps);
+                    continue;
+                }
+                _soonMethods += PrepareMethod(SoonSteps.Pop(), SoonSteps);
+                var now = Stopwatch.GetTimestamp();
+                SoonSpent[_soonOwner] = SoonSpent.GetValueOrDefault(_soonOwner) + now - mark;
+                mark = now;
+                if (now >= until) break;
+            }
+        }
+        catch (Exception error)
+        {
+            // A type that can't be read (a missing reference) is left to compile when it's used.
+            SoonSteps.Clear();
+            RuntimeEntryPoint.LogSource?.LogWarning("A warm-up for " + _soonOwner?.GetName().Name + " stopped: " + error.Message);
+        }
+        if (SoonPending) return;
+        FinishSoon();
+        _soonReveal?.Dispose();
+        _soonReveal = null;
+    }
+
+    private static double Share()
+    {
+        if (GameBuild.IsDedicatedServer) return UnseenMilliseconds;
+        if (GameRuntime.IsLoadingScene || WorldReveal.Covered) return LoadingMilliseconds;
+        return GameRuntime.IsGameScene ? InWorldMilliseconds : UnseenMilliseconds;
+    }
+
+    private static void FinishSoon()
+    {
+        var total = SoonSpent.Values.Sum();
+        var each = string.Join(", ", SoonSpent.OrderByDescending(entry => entry.Value)
+            .Select(entry => OwnerName(entry.Key) + " " + Milliseconds(entry.Value)));
+        RuntimeEntryPoint.LogSource?.LogInfo("Warm-ups after the start made " + _soonMethods + " methods ready over " + _soonFrames
+            + " frames, " + Milliseconds(total) + " ms in all: " + each + ".");
+        SoonSpent.Clear();
+        _soonMethods = _soonFrames = 0;
+    }
+
+    private static string OwnerName(Assembly assembly)
+    {
+        if (assembly == typeof(Warmup).Assembly) return "Loader";
+        try { return HostMods.FindByAssembly(assembly.Location)?.Name ?? assembly.GetName().Name; }
+        catch (Exception) { return assembly.GetName().Name; }
+    }
+
+    private static string Milliseconds(long ticks) => (ticks * 1000.0 / Stopwatch.Frequency).ToString("0", CultureInfo.InvariantCulture);
 
     /// <summary>Compiles the classes of everything subscribed to an event, so its first raise runs ready code.</summary>
     /// <returns>How many methods were made ready.</returns>
     public static int Listeners(Delegate handlers)
     {
         if (handlers == null) return 0;
-        var count = 0;
+        var steps = new Stack<Step>();
         foreach (var handler in handlers.GetInvocationList())
         {
             var type = handler.Method.DeclaringType;
             // A lambda lives in a class the compiler nests in the one that wrote it.
             while (type is { IsNested: true } && type.Name.StartsWith('<')) type = type.DeclaringType;
-            count += PrepareType(type);
+            Expand(type, steps);
         }
-        return count;
+        return Drain(steps);
     }
 
     /// <summary>Runs the static set-up of game wrapper types, which binds their members to the game.</summary>
@@ -84,18 +183,34 @@ public static class Warmup
         return count;
     }
 
-    private static int PrepareType(Type type)
+    // The steps for every method of a type and of the types nested in it; a stack takes them in the order they were added.
+    private static void Expand(Type type, Stack<Step> steps)
     {
-        if (type == null || type.ContainsGenericParameters || type.IsInterface) return 0;
+        if (type == null || type.ContainsGenericParameters || type.IsInterface) return;
+        var nested = type.GetNestedTypes(BindingFlags.Public | BindingFlags.NonPublic);
+        for (var index = nested.Length - 1; index >= 0; index--) Expand(nested[index], steps);
+        var constructors = type.GetConstructors(Declared);
+        for (var index = constructors.Length - 1; index >= 0; index--) steps.Push(new Step(constructors[index], Levels, GenericLevels, false));
+        var methods = type.GetMethods(Declared);
+        for (var index = methods.Length - 1; index >= 0; index--) steps.Push(new Step(methods[index], Levels, GenericLevels, false));
+    }
+
+    private static int Drain(Stack<Step> steps)
+    {
         var count = 0;
-        foreach (var method in type.GetMethods(Declared)) count += PrepareMethod(method, Levels, GenericLevels);
-        foreach (var constructor in type.GetConstructors(Declared)) count += PrepareMethod(constructor, Levels, GenericLevels);
-        foreach (var nested in type.GetNestedTypes(BindingFlags.Public | BindingFlags.NonPublic)) count += PrepareType(nested);
+        while (steps.Count > 0) count += PrepareMethod(steps.Pop(), steps);
         return count;
     }
 
-    private static int PrepareMethod(MethodBase method, int deeper, int generic)
+    private static int PrepareMethod(Step step, Stack<Step> steps)
     {
+        var (method, deeper, generic, bind) = step;
+        if (bind && method != null)
+        {
+            Bind(method.DeclaringType);
+            // A game call's result is wrapped as its declared type, a field read's included.
+            if (method is MethodInfo { ReturnType: var returned }) Bind(returned);
+        }
         if (method == null || method.IsAbstract || method.ContainsGenericParameters || !Done.Add(method)) return 0;
         var type = method.DeclaringType;
         if (type == null || type.ContainsGenericParameters) return 0;
@@ -116,22 +231,18 @@ public static class Warmup
             else RuntimeHelpers.PrepareMethod(method.MethodHandle);
         }
         catch (Exception) { return 0; }
-        var count = 1 + SetUp(type, generic);
-        if (deeper <= 0 && (generic <= 0 || !Instanced(method))) return count;
+        SetUp(type, generic, steps);
+        if (deeper <= 0 && (generic <= 0 || !Instanced(method))) return 1;
         // Two levels down: what this method calls is as cold as it is, most of it the game's wrappers, and what those
         // call binds the wrapper types they hand back. Past that only the runtime's generic code is followed.
-        foreach (var called in Calls(method, code))
+        var calls = Calls(method, code);
+        for (var index = calls.Count - 1; index >= 0; index--)
         {
-            if (deeper > 0)
-            {
-                Bind(called.DeclaringType);
-                // A game call's result is wrapped as its declared type, a field read's included.
-                if (called is MethodInfo { ReturnType: var returned }) Bind(returned);
-                count += PrepareMethod(called, deeper - 1, generic);
-            }
-            else if (Instanced(called)) count += PrepareMethod(called, 0, generic - 1);
+            var called = calls[index];
+            if (deeper > 0) steps.Push(new Step(called, deeper - 1, generic, true));
+            else if (Instanced(called)) steps.Push(new Step(called, 0, generic - 1, false));
         }
-        return count;
+        return 1;
     }
 
     // Code the runtime makes per set of type arguments.
@@ -140,26 +251,24 @@ public static class Warmup
 
     // The static set-up of one of the runtime's own generic types, which has no effect outside it, and the comparer a
     // collection asks for the first time it hashes or compares a key.
-    private static int SetUp(Type type, int generic)
+    private static void SetUp(Type type, int generic, Stack<Step> steps)
     {
-        if (!type.IsConstructedGenericType || type.Assembly != Runtime || !Set.Add(type)) return 0;
-        var count = 0;
+        if (!type.IsConstructedGenericType || type.Assembly != Runtime || !Set.Add(type)) return;
         try
         {
             RuntimeHelpers.RunClassConstructor(type.TypeHandle);
             var definition = type.GetGenericTypeDefinition();
-            if (definition != typeof(EqualityComparer<>) && definition != typeof(Comparer<>)) return 0;
+            if (definition != typeof(EqualityComparer<>) && definition != typeof(Comparer<>)) return;
             if (type.GetProperty("Default", BindingFlags.Public | BindingFlags.Static)?.GetValue(null) is { } comparer)
                 foreach (var method in comparer.GetType().GetMethods(BindingFlags.Public | BindingFlags.NonPublic | BindingFlags.Instance))
-                    count += PrepareMethod(method, 0, generic);
+                    steps.Push(new Step(method, 0, generic, false));
             // The key's own equality, which the comparer reaches through an interface the walk cannot see.
             var key = type.GetGenericArguments()[0];
             if (key.IsValueType && !key.IsPrimitive && !key.IsEnum)
                 foreach (var method in key.GetMethods(BindingFlags.Public | BindingFlags.Instance))
-                    if (method.Name is nameof(Equals) or nameof(GetHashCode) or "CompareTo") count += PrepareMethod(method, 0, generic);
+                    if (method.Name is nameof(Equals) or nameof(GetHashCode) or "CompareTo") steps.Push(new Step(method, 0, generic, false));
         }
         catch (Exception) { }
-        return count;
     }
 
     // Only wrapper types: their static set-up looks members up and does nothing else, and their constructor's store only

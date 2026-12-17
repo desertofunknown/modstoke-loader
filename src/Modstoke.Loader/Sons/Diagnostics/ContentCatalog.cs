@@ -18,7 +18,8 @@ namespace Modstoke.Sons
     /// <summary>
     /// A one-shot report of the game's loot and printer content: every container loot table with its weighted items,
     /// the containers in the world that use each table, and the 3D printer blueprints. Mods pick loot targets from it.
-    /// It also lists every equippable item as a pose donor for held models.
+    /// It also lists every equippable item as a pose donor for held models, and the food and drink: each edible's own
+    /// effects and its spoiling states, the drink and cooking recipes, and the drinking places loaded in the world.
     /// Armed by <c>content-catalog-next-launch.flag</c> in the user data folder; written once a world is up, to
     /// <c>content-catalog-&lt;time&gt;.json</c> beside it.
     /// </summary>
@@ -64,8 +65,129 @@ namespace Modstoke.Sons
             WriteLootTables(json);
             WritePrinterBlueprints(json);
             WriteHeldDonors(json);
+            WriteFood(json);
             json.WriteEndObject();
             return path;
+        }
+
+        private static void WriteFood(Utf8JsonWriter json)
+        {
+            var database = ItemDatabaseManager._instance;
+            var items = database != null ? database._itemDataList : null;
+            json.WriteStartArray("edibles");
+            for (int i = 0; items != null && i < items.Count; i++)
+            {
+                var item = items[i];
+                if (item == null) continue;
+                var perishable = item._isPerishable ? item._perishableData : null;
+                var volume = item._volumeContainerData;
+                if ((item._usedStatEffect == null || item._usedStatEffect.Length == 0) && perishable == null && volume == null) continue;
+                json.WriteStartObject();
+                json.WriteNumber("id", item._id);
+                json.WriteString("name", item._name ?? "");
+                WriteEffects(json, "used", item._usedStatEffect);
+                if (perishable != null && perishable.StatesData != null)
+                {
+                    json.WriteStartArray("states");
+                    foreach (var state in perishable.StatesData)
+                    {
+                        if (state == null) continue;
+                        json.WriteStartObject();
+                        json.WriteString("state", state.State.ToString());
+                        json.WriteString("next", state.NextState.ToString());
+                        json.WriteNumber("days", state.DurationGameDays);
+                        WriteEffects(json, "effects", state.StatEffects);
+                        json.WriteEndObject();
+                    }
+                    json.WriteEndArray();
+                }
+                if (volume != null)
+                {
+                    json.WriteNumber("volume", volume.TotalVolume);
+                    json.WriteNumber("startingVolume", volume.StartingVolume);
+                }
+                json.WriteEndObject();
+            }
+            json.WriteEndArray();
+            json.WriteStartArray("statRecipes");
+            var recipes = database != null && database._statRecipesData != null ? database._statRecipesData._statRecipes : null;
+            for (int i = 0; recipes != null && i < recipes.Count; i++) WriteRecipe(json, recipes[i]);
+            json.WriteEndArray();
+            json.WriteStartArray("cookingRecipes");
+            foreach (var recipe in Resources.FindObjectsOfTypeAll<global::Sons.Gameplay.Cooking.CookingRecipe>()) WriteRecipe(json, recipe);
+            json.WriteEndArray();
+            json.WriteStartArray("waterRecipes");
+            foreach (var cooking in Resources.FindObjectsOfTypeAll<global::Sons.Gameplay.Cooking.CookingRecipeDatabase>())
+            {
+                json.WriteStartObject();
+                json.WriteString("database", cooking.name);
+                json.WriteString("dirty", cooking._dirtyWaterRecipe != null ? cooking._dirtyWaterRecipe.name : "");
+                json.WriteString("clean", cooking._cleanWaterRecipe != null ? cooking._cleanWaterRecipe.name : "");
+                json.WriteEndObject();
+            }
+            json.WriteEndArray();
+            json.WriteStartArray("drinkNodes");
+            foreach (var node in Resources.FindObjectsOfTypeAll<InteractableWaterNode>())
+            {
+                if (node == null || !node.gameObject.scene.IsValid()) continue;
+                var position = node.transform.position;
+                json.WriteStartObject();
+                json.WriteString("object", node.gameObject.name);
+                json.WriteString("parent", node.transform.parent != null ? node.transform.parent.name : "");
+                json.WriteString("position", position.x.ToString("F1") + " " + position.y.ToString("F1") + " " + position.z.ToString("F1"));
+                json.WriteBoolean("active", node.isActiveAndEnabled);
+                json.WriteString("recipe", node._statRecipe != null ? node._statRecipe.name : "");
+                json.WriteEndObject();
+            }
+            json.WriteEndArray();
+        }
+
+        private static void WriteRecipe(Utf8JsonWriter json, StatRecipe recipe)
+        {
+            if (recipe == null) return;
+            json.WriteStartObject();
+            json.WriteString("name", recipe.name);
+            json.WriteNumber("hash", recipe._hashId);
+            json.WriteBoolean("cookingBuff", recipe._isACookingBuff);
+            json.WriteNumber("buffDuration", recipe._cookingBuffDuration);
+            var effects = recipe._statEffects;
+            json.WriteStartArray("effects");
+            for (int i = 0; effects != null && i < effects.Count; i++) WriteEffect(json, effects[i]);
+            json.WriteEndArray();
+            var cooking = recipe.TryCast<global::Sons.Gameplay.Cooking.CookingRecipe>();
+            if (cooking != null)
+            {
+                json.WriteBoolean("pot", cooking._requiresCookingPot);
+                json.WriteBoolean("water", cooking._requiresWater);
+                json.WriteNumber("cookMinutes", cooking._cookTimeGameMinutes);
+                json.WriteStartArray("ingredients");
+                var ingredients = cooking._ingredients;
+                for (int i = 0; ingredients != null && i < ingredients.Count; i++)
+                    if (ingredients[i] != null) json.WriteStringValue(ingredients[i].ItemId + " x" + ingredients[i].Count);
+                json.WriteEndArray();
+            }
+            json.WriteEndObject();
+        }
+
+        private static void WriteEffects(Utf8JsonWriter json, string name, Il2CppInterop.Runtime.InteropTypes.Arrays.Il2CppReferenceArray<StatEffect> effects)
+        {
+            json.WriteStartArray(name);
+            for (int i = 0; effects != null && i < effects.Length; i++) WriteEffect(json, effects[i]);
+            json.WriteEndArray();
+        }
+
+        private static void WriteEffects(Utf8JsonWriter json, string name, Il2CppSystem.Collections.Generic.List<StatEffect> effects)
+        {
+            json.WriteStartArray(name);
+            for (int i = 0; effects != null && i < effects.Count; i++) WriteEffect(json, effects[i]);
+            json.WriteEndArray();
+        }
+
+        private static void WriteEffect(Utf8JsonWriter json, StatEffect effect)
+        {
+            if (effect == null) return;
+            json.WriteStringValue(effect._type + " " + effect._amount.ToString("0.###", System.Globalization.CultureInfo.InvariantCulture)
+                + (effect._buff ? " buff" : "") + (effect._linkedToCookingBuff ? " tier " + effect._cookingBuffTier : ""));
         }
 
         // Every equippable item as a pose donor for held models: its hand, pose data, held controller, render layer

@@ -17,8 +17,12 @@ public static partial class ServerNpcSearch
 {
     private static NpcSearchState _state = new(NpcSearchHookStatus.NotAttempted,
         "NPC search hooks have not been installed.");
-    private static int _installationAttempted;
+    private static int _prepared, _installationAttempted;
     private static int _ownerThread;
+    private static HarmonySupportSnapshot _support;
+    private static Action<string> _warning;
+    private static readonly object HandlerSync = new();
+    private static Action<NpcSearchRequest> _considering;
     [ThreadStatic] private static int _depth;
     [ThreadStatic] private static SearchScope _scope;
     [ThreadStatic] private static bool _publishing;
@@ -33,20 +37,44 @@ public static partial class ServerNpcSearch
     /// in control. Keep callbacks bounded and do not invoke native actions from a callback.
     /// No subscribers or an unavailable observation leaves native selection unchanged.
     /// </summary>
-    public static event Action<NpcSearchRequest> Considering;
+    /// <remarks>The hooks go on with the first handler, as every thought an NPC weighs passes through them; add it on
+    /// the game thread.</remarks>
+    public static event Action<NpcSearchRequest> Considering
+    {
+        add
+        {
+            lock (HandlerSync) _considering += value;
+            Patch();
+        }
+        remove
+        {
+            lock (HandlerSync) _considering -= value;
+        }
+    }
+
     public static NpcSearchState State => Volatile.Read(ref _state);
 
     internal static void InstallHarmonyPatches(HarmonySupportSnapshot support, Action<string> addStartupWarning)
     {
-        if (Interlocked.Exchange(ref _installationAttempted, 1) != 0) return;
+        if (Interlocked.Exchange(ref _prepared, 1) != 0) return;
+        _support = support;
+        _warning = addStartupWarning;
+        _ownerThread = Environment.CurrentManagedThreadId;
+        GameRuntime.SceneChanged += _ => Interlocked.Increment(ref _definitionGeneration);
+        GameRuntime.WorldChanged += _ => Interlocked.Increment(ref _definitionGeneration);
+        SetState(NpcSearchHookStatus.NotAttempted, "NPC search hooks go on with the first Considering handler.");
+        if (Volatile.Read(ref _considering) != null) Patch();
+    }
+
+    private static void Patch()
+    {
+        if (Volatile.Read(ref _prepared) == 0 || Interlocked.Exchange(ref _installationAttempted, 1) != 0) return;
+        var support = _support;
         if (support == null || !support.SafeForHarmonyPatches)
         {
             SetState(NpcSearchHookStatus.Disabled, support?.Detail ?? "Harmony support is unavailable.");
             return;
         }
-        _ownerThread = Environment.CurrentManagedThreadId;
-        GameRuntime.SceneChanged += _ => Interlocked.Increment(ref _definitionGeneration);
-        GameRuntime.WorldChanged += _ => Interlocked.Increment(ref _definitionGeneration);
         SetState(NpcSearchHookStatus.Installing, "Registering native NPC search selection hooks.");
         try
         {
@@ -66,7 +94,7 @@ public static partial class ServerNpcSearch
         catch (Exception error)
         {
             SetState(NpcSearchHookStatus.Failed, "NPC search registration failed; partial hooks remain inactive.");
-            addStartupWarning?.Invoke("NPC search hook failed: " + error);
+            _warning?.Invoke("NPC search hook failed: " + error);
             return;
         }
         SetState(NpcSearchHookStatus.Installed,
@@ -89,7 +117,7 @@ public static partial class ServerNpcSearch
         bool __runOriginal, out int __state)
     {
         __state = ++_depth;
-        if (!__runOriginal || __2 || __3 || _publishing || Considering == null
+        if (!__runOriginal || __2 || __3 || _publishing || Volatile.Read(ref _considering) == null
             || State.Status != NpcSearchHookStatus.Installed) return;
         try
         {
@@ -114,7 +142,7 @@ public static partial class ServerNpcSearch
         bool __runOriginal, ref bool __result)
     {
         var scope = _scope;
-        var handlers = Considering;
+        var handlers = Volatile.Read(ref _considering);
         if (!__runOriginal || !__result || __3 || _publishing || handlers == null || scope == null
             || scope.Depth != _depth || State.Status != NpcSearchHookStatus.Installed) return;
         NpcSearchRequest request = null;

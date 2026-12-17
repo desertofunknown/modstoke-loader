@@ -26,8 +26,8 @@ public static class LoaderEnvironment
     
     public static string GameExecutablePath { get; private set; }
     public static string ModsDirectory { get; private set; }
-    public static string BlueprintDirectory => Path.Combine(GameRootDirectory, "Mods", "Blueprints");
-    public static string LibsDirectory => Path.Combine(GameRootDirectory, "Libs");
+    public static string BlueprintDirectory => Path.Combine(ModsDirectory, "Blueprints");
+    public static string LibsDirectory => Path.Combine(HomeDirectory, "Libs");
     public static string UserDataDirectory { get; private set; }
 
     /// <summary>
@@ -54,7 +54,18 @@ public static class LoaderEnvironment
     /// </summary>
     public static string LoaderFolderName => Path.GetFileName(LoaderDirectory);
     
-    public static string ScriptDirectory => Path.Combine(GameRootDirectory, "Scripts");
+    public static string ScriptDirectory => Path.Combine(HomeDirectory, "Scripts");
+
+    // RedLoader's folders sit beside Modstoke's: in the game folder for an installed copy, in the Modstoke home when
+    // Modstoke's runner started the game (the Bootstrap sets MODSTOKE_HOME).
+    private static string HomeDirectory
+    {
+        get
+        {
+            var home = Environment.GetEnvironmentVariable("MODSTOKE_HOME");
+            return !string.IsNullOrWhiteSpace(home) && Directory.Exists(home) ? home : GameRootDirectory;
+        }
+    }
     
     /// <summary>
     ///    Redloader version.
@@ -94,9 +105,9 @@ public static class LoaderEnvironment
 
         UnityGameDataDirectory = Path.Combine(GameRootDirectory, $"{GameExecutableName}_Data");
         
-        LoaderDirectory = Path.Combine(GameRootDirectory, "_Redloader");
-        UserDataDirectory = Path.Combine(GameRootDirectory, "UserData");
-        ModsDirectory = Path.Combine(GameRootDirectory, "Mods");
+        LoaderDirectory = Path.Combine(HomeDirectory, "_Redloader");
+        UserDataDirectory = Path.Combine(HomeDirectory, "UserData");
+        ModsDirectory = Path.Combine(HomeDirectory, "Mods");
         PatcherPluginPath = Path.Combine(LoaderDirectory, "Patchers");
         LoaderAssemblyDirectory = Path.Combine(LoaderDirectory, "net6");
         LoaderAssemblyPath = Path.Combine(LoaderAssemblyDirectory,

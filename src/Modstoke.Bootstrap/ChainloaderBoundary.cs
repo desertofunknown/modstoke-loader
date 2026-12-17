@@ -46,7 +46,7 @@ namespace Modstoke.Bootstrap
                     ? Path.Combine(runtimeDirectory, "Compatibility")
                     : compatibilityDirectory;
                 bepInExCoreDirectory = string.IsNullOrWhiteSpace(bepInExCoreDirectory)
-                    ? Path.Combine(gameRoot, "BepInEx", "core")
+                    ? Path.Combine(RootLayout.Home(gameRoot), "BepInEx", "core")
                     : bepInExCoreDirectory;
                 compatibilityBridgeAssembly = string.IsNullOrWhiteSpace(compatibilityBridgeAssembly)
                     ? Path.Combine(bepInExCoreDirectory, "BepInEx.Unity.IL2CPP.dll")

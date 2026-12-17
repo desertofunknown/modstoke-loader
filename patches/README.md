@@ -36,6 +36,19 @@ Patch sets:
 - `il2cppinterop/0001-Modstoke-IL2CPP-runtime-changes.patch` applies on top of
   `BepInEx/Il2CppInterop` commit `61f44a5801c28add90c541b162bdf7c9951f0026` and
   holds every change in the Il2CppInterop assemblies the loader ships (LGPL-3.0).
+- `il2cppinterop/0002-Share-bridge-delegate-types-by-signature.patch` follows
+  0001. The Harmony bridge asks for its managed and native delegate types by
+  signature, so methods with the same signature share one type instead of
+  Harmony building and loading a new assembly for each hook.
+- `il2cppinterop/0003-Read-the-game-images-once-per-run.patch` follows 0002.
+  The native bindings' GameAssembly and UnityPlayer checks share one SHA-256 of
+  each image per run, started on a worker when the runtime starts, instead of
+  reading the whole file again at every check. A failed read is not kept.
+- `il2cppinterop/0004-Report-failing-patches-and-log-them-less.patch` follows
+  0003. A call into a patched IL2CPP method that fails is counted per method
+  and reported to `PatchFailures.Failed`, where the loader takes a patch that
+  keeps throwing off its method. Each method's first five failures are logged,
+  then the tenth, hundredth and so on, instead of one error on every call.
 - `unitydoorstop/` applies on top of `NeighTools/UnityDoorstop`.
 - `redloader/0001-Use-current-MonoMod-fast-invokers.patch` records the SonsSdk
   fast-invoker ABI repair and local reference-resolution build adjustment.

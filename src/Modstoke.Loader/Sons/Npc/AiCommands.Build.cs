@@ -50,7 +50,7 @@ internal static partial class AiCommands
         ServerHosting.RegisterCommand("ai.build", "ai.build list | info <ref|last> | effigy <id> [here|x y z] [yaw] | palisade [here] | post <ref|last> [here] | "
             + "sharpen <ref|last> | fire | shelter | spikes [here|x y z] [yaw] | ladder <ref|last> [here|x y z] | bridge <ref> <ref> | destroy <ref|last> | ring <radius> [gap] [logs] [sharp] | "
             + "plant <npc|nearest> <id> [x y z] | cancel <token> | recipes [filter] | blueprint <recipe id> [here|x y z] [yaw] [empty] | "
-            + "stock <item id> [count] [here|x y z] | holds [here|x y z] | warm [recipe id ...] | near [radius] [x y z] | graphs [ref] | "
+            + "stock <item id> [count] [here|x y z] | take <item id> [count] [here|x y z] | holds [here|x y z] | built <recipe id> [metres] [here|x y z] | warm [recipe id ...] | near [radius] [x y z] | graphs [ref] | "
             + "import <name> [here|x y z] [yaw] | export <name> [radius] | gate <ref|last> [end] [x y z] | refresh [radius] [load] | clear [radius] | "
             + "ground [here|x y z] [clear] [away]: "
             + "the game's NPC builds; info reads one structure; ground says what TryPlace finds there (clear 0 and away 6 unless given); "
@@ -161,6 +161,25 @@ internal static partial class AiCommands
                     if (!Where(args, ref at, out place, out _)) return ServerHostReply.Fail("unavailable", "no place given and no local player");
                     result = NpcBuild.Stock(place, item, asked);
                     break;
+                case "take":
+                    if (args.Length < 2 || !int.TryParse(args[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var taking))
+                        return ServerHostReply.Fail("invalid-arguments", "take <item id> [count] [here|x y z]");
+                    var wanted = 1;
+                    at = 2;
+                    if (args.Length != 5 && args.Length > 2 && int.TryParse(args[2], NumberStyles.Integer, CultureInfo.InvariantCulture, out var many)) (wanted, at) = (many, 3);
+                    if (!Where(args, ref at, out place, out _)) return ServerHostReply.Fail("unavailable", "no place given and no local player");
+                    result = NpcBuild.Take(place, taking, wanted);
+                    break;
+                case "built":
+                    if (args.Length < 2 || !int.TryParse(args[1], NumberStyles.Integer, CultureInfo.InvariantCulture, out var builtRecipe))
+                        return ServerHostReply.Fail("invalid-arguments", "built <recipe id> [metres] [here|x y z]");
+                    var builtWithin = 4f;
+                    at = 2;
+                    if (args.Length != 5 && args.Length > 2 && TryNumber(args[2], out var builtMetres)) (builtWithin, at) = (builtMetres, 3);
+                    if (!Where(args, ref at, out place, out _)) return ServerHostReply.Fail("unavailable", "no place given and no local player");
+                    var standing = NpcBuild.TryFindBuilt(place, builtRecipe, builtWithin, out var builtAt, out var builtMet);
+                    return ServerHostReply.Ok(null, "blueprint " + builtRecipe + (standing ? " built at " + At(builtAt) : " not built") + " within "
+                        + builtWithin.ToString("0.#", CultureInfo.InvariantCulture) + " m of " + At(place) + " (" + builtMet + ")");
                 case "holds":
                     if (!Where(args, ref at, out place, out _)) return ServerHostReply.Fail("unavailable", "no place given and no local player");
                     var stocked = new NpcStock[32];

@@ -2602,6 +2602,15 @@ This delivers server state. It does not project native lungs, authorize breathab
 air, apply drowning damage or enable strict combat. The shipping Client does not
 advertise this capability.
 
+The Gameplay SDK's `Breathing` model (drain multipliers, the `water.breathing`
+struggle rule) is separate from this protocol. Under the struggle rule a server runs
+its own breathing clock for each joined Modstoke player: head-under from its own
+view, lungs, tank and struggle, receipts answered with corrections, drowning
+verdicts and rules, and a rescue request (see the Gameplay SDK's Water section).
+While strict combat owns a player's lungs, its barrier runs first and that player's
+game does not follow the water clock. The water clock does not use this receipt
+format, and Modstoke.Admin's strict combat clock has no struggle.
+
 ### Managed rebreather wear decisions
 
 `StrictCombatRebreatherWearProtocol` adds an optional server-owned wear decision.
@@ -2774,7 +2783,9 @@ in the world it loads into, and drops it with a log line otherwise.
   family's way to them), `fire` (a member set alight by a fire that player started: a molotov they threw, a torch held
   to them, their lighter, or flames spread from one of those, as `NpcFire` reads it; a fire nobody can be named for
   teaches nothing), `path` (the player came the same way again; places within 25 m count as one), `nightlight` (hit at
-  night by a player holding a light).
+  night by a player holding a light), `flank` (a fight that broke them, would have broken them on Native, or cost them
+  two, with at least half of four or more of their attacks made from in front of him: its witnesses are the members
+  with him on their minds), `spreadout` (a member hit from range with another of the family within 4 m).
 - Each has a weight and a stage. A witness home adds 0.5 on Wary, 1 on Cunning, 2 on Relentless; a family is **wary**
   at 1 and has an **answer** at 3. A lesson not repeated for a game day loses 1, 0.5 or 0.25 a day by the same
   settings, and a stage is lost only well under the weight that earned it.
@@ -2799,6 +2810,11 @@ in the world it loads into, and drops it with a log line otherwise.
   - `path`: answered, two members wait where that player usually comes in.
   - `fire`: answered, members within 12 m of a burning one step back. `nightlight`: answered, a hunter who sees the
     light comes roused.
+  - `flank` (on `wilds.tactics together`): wary, the leader opens a fight with three or more of them in it by sending
+    the nearest man round the player at once; answered, two, and each later order of the surround sends two more
+    instead of one.
+  - `spreadout` (on Together): the flank points are 8 m out when wary and 10 m answered instead of 6, and a waiting man
+    standing within 3 m (wary) or 5 m (answered) of a kinsman is sent round as if crowded.
 - It spreads: when members of two families stand within 12 m with no player on their minds, what one family saw for
   itself and acts on passes to the other at half its weight, once a game day for each pair. Hearsay is not passed on.
 - It dies with the family: the world's NPC list is walked a page a step, and a family none of whose members is alive
@@ -2983,6 +2999,73 @@ truce is the game's own fight. `wilds.cover` on the console shows who went and h
 sends one to cover from this machine's player, for tests, and `wilds.cover <npc> <steam id>` from the player named (on a dedicated server,
 which has none of its own).
 
+**Pack fights.** A second world rule, `wilds.tactics` (Native, Together; the Vanilla preset and older worlds stay
+Native, the other presets start on Together), shapes what cannibals do while they wait their turn in a fight with a
+player. The game mostly has two attack at a time, from different sides, and the rest stand and watch ("Idle watch",
+about a third of their time in a crowd of a dozen). On Together a cannibal about to stand and watch a player circles
+him when it is within 3.8 m, runs round to his flank when others already stand on its side, or taunts him (at most once
+in 12 s), each at most every 4.5 to 7 s and one watch in three left as the game has it. An angry cannibal never flanks
+from under 8 m by the game's own conditions, so there the flank is started past them. When three or more stand within
+reach of the player, all but the two that attacked last run out to his flank, and one about to start a third attack
+while two others attack within reach is turned away, unless he has just struck it. The attacks the game starts stay its
+own, and fights with Kelvin, Virginia or mutants are left alone. In a crowd test (eleven to twelve enraged cannibals,
+60 s, the player held in place) the waiting ones stood watching about 26% of the time instead of 37%, flanked 27% of
+it instead of 14%, never more than three stood in reach (four to seven on Native), and the attacks came about as often.
+`wilds.tactics` on the console counts both settings: attacking at once, in reach, pairs from different sides, what the
+waiting cannibals do and how fast they move, and the moves asked and started.
+
+**A family's heart.** The same rule gives each family a heart for its fight with a player. The fight opens when one of
+its members attacks him or is struck by him, and takes in every member that comes within 40 m. The heart starts at 100
+and falls with the share of those members dead or dying (90 for all of them), with its leader dead or dying (35; the
+leader is the one the game itself counts, by its Leadership trait, or the gold mask and Frank), with each member on fire
+(15, at most 30) and with the player standing over one of its dead for 3 s (20). Below 50 the family breaks: more than
+half of it down does that alone, as does its leader with two of six. On Together a broken family falls back: the leader,
+or the first man, calls the others off with the game's distant yell; the nearest man within 12 m of each one dying drags
+him clear (the game's own rescue drag); the rest run from the player, and a few seconds later all of them head home, the
+wounded at once (a family with no home, one spawned for a test, runs again instead). For 75 s none of them comes back to
+the fight with that player unless he strikes one, a member that arrives late falls back with them, and those called off
+are not drawn to mourn at the body while he stands there. From Cunning up the family comes for the player that night.
+On Native the heart is counted the same way and only reported. In tests (a family of six led by a gold mask, or the
+village family; the leader killed and two left dying with `ai.rig kill` and `ai.rig hurt`), a broken family started no
+attack on the player afterwards, where on Native the same family started 17 to 24 attacks in the next 35 s from 5 to
+14 m. A spawned family was 35 to 57 m away within 15 s; the village family, fighting among its own huts, went home to
+them, 8 to 25 m off. `wilds.tactics` lists each fight's heart, what lowered it, and how it fell
+back.
+
+**Roles and flank points.** On Together a family's men also take parts in the fight. In its first 10 s the leader, or
+else the first man, gives the game's distant yell, and members of the family within 80 m that are not in it yet come to
+look for the player where he was. A man sent round the player goes to a flank point 6 m out: on the side most clear of
+those attacking him and of the points other men took, behind him where it can, at most a quarter turn round at a time,
+and behind a tree from his eyes where one stands on the arc. He runs the game's own surround (`CombatSurroundTarget` at
+a `SurroundTargetStimuli`), which the game carries but never runs. When men set off round the player the leader yells
+the order and a second man goes round as well, at most every 20 s. The nearest man to a member left dying drags him
+clear while the rest fight on. Spears the game already throws on its own, so that is left to it. In tests (a family of
+six led by a gold mask round a player who does not turn), the waiting men were out of his sight 75 to 83% of the time
+in four 60 s fights, against 50 and 67% in two on Native, mostly by standing beyond his view (few flank points find a
+tree 6 m out, 4 to 6 of 21); each of the leader's orders sent its second man. Of about 200 attacks a side, fewer came from in front of him (36% against 48%) and more from his
+side (38% against 28%), with no more from behind (26% against 24%). Called in from 35 m, the whole family came (5 of 5
+within 40 m at 25 s); on Native one of four did and the rest wandered off. `wilds.tactics` lists the flank points and
+how many were behind cover, where the attacks came from against where he faced, how often the waiting ones were out of
+his sight, and each fight's call, orders and rescues.
+
+**What a family learned of the player.** Two lessons of the ledger (above) shape a family's fights on Together. `flank`
+is learned from a fight that broke the family or cost it two while most of its attacks came at the player's face; a
+family that has it lets one man at a time come at him from in front (another is turned away and sent round), and opens
+the fight by sending a man round him, and each later order of the surround a second; two each once answered. `spreadout`
+is learned from a member hit from range beside a kinsman; it takes the family's flank points 8 or 10 m out and sends
+round a waiting man who stands near a kinsman. Two attacking within 8 m of the player make a third wait, so no more than
+two are in melee with him. Where the family last saw him is known to all of it: the game already passes a sighting on to
+those near the one who saw him, and Wilds sends any member of the fight it left unaware of him to search that place. In
+tests against a player who neither turns, blocks nor strikes (a family of six for 60 s, three fights taught and six
+untaught), a family taught both stood within 3 m of a kinsman 22% of its waiting time against 38%, a third of its hits
+came from behind against 27%, and it landed about 15% fewer (67 against 79 a fight): going round costs swings that only
+tell against a player who fights back. Against a player who turns to face whoever is nearest (the test rig's `ai.rig
+defend`), the taught family took 42% of its hits from his side or behind against 32%, the same number in all (71 against
+70 a fight, four fights and three), and a family that lost two with most of its attacks at his face learned `flank` from
+its witnesses. Never more than two were in melee once a third waited for two attacking within 8 m (ten fights against
+the turning player; at 4 m a third still got in once). Three families of six fighting at once cost 0.014 ms a frame in
+Wilds and 0.01 ms in the Loader's NPC work, with no frame of Wilds over 1.2 ms.
+
 **Answers to the mutants.** What a family learned from its fights with the mutants (the ledger's Mutants block, from
 fights a member got home from) shapes the next ones; a family that has learned nothing fights as the game has it.
 
@@ -3045,6 +3128,22 @@ saves and regrows like any other. A Modstoke player sees the swing and the famil
 tools below); a vanilla player sees him knock at the trunk with one arm, his bone club in the other
 hand. `wilds.work` shows each family's woodcutter, hauler and forager, the deadfall and
 the stumps counted; `fell`, `haul`, `forage` and `count <family>` are for tests.
+
+**Camps that grow.** From Wary up, a family's camp grows with the wood its people bring home: a log dragged home, an
+armful of deadfall in three, a tree felled far from every player in four. Its first two logs put up the game's large
+log holder by its fire, and from then on what stands on the holder is what the family has to build with, so a player
+who takes its logs or burns it sets the camp back. Each step is paid from the holder. The family lays a watch fire at
+its village's edge on the side its nearest player is on (2 logs) and puts up the game's hunting shelter beside it, a
+lean-to for the watch (3 logs). Once it has understood walls (two sightings of a player raising his, see know-how
+above) it fences that side: four short palisades of five posts across the bearing, two either side of a gate, a log a
+post, at the village's edge or as far in as it finds ground; then the gate (one more log), and once it has the stone
+axe it sharpens the posts. Nothing is built on ground the sea washes over. Near a player (within 150 m) a man of the
+family walks to each post and it rises as he gets there, and a step may start every game hour of the working day; away
+from every player a step goes up whole, at most one a game day. Nothing is built while the family mourns, keeps its
+evening or fights. A piece that is burned or broken is built again from the holder. Every piece is the game's own
+structure, saved with the world and seen by every client. `wilds.camp` shows each family's camp, its
+logs (on the holder, loose and owed) and its pieces; `wood <family> <logs>`, `grow <family>` and `clear <family>` are
+for tests (clear takes down the fire and the fence; the holder and the lean-to stay).
 
 **War clubs.** From Wary up, a family that has understood the war club (two sightings of a player fighting with a
 club, see know-how above) makes its own. A man of the family near a player becomes its maker; a club takes him six
@@ -3350,6 +3449,11 @@ The current public surface already has useful building blocks:
 - `Inventory`: Sons LocalPlayer/inventory readiness plus
   OpenACAI-owned inventory action planning under service key
   `openacai.sons.inventory`.
+- `PlayerWater`, `Breathing`, `PlayerSwim` and `WaterActions`: the water around
+  a player, the breathing model behind the `water.breathing` rule and the server's
+  breathing clock for joined players, swim tuning with the server's swim envelope
+  (host service `modstoke.water.swim-limit.v1`) and what may be used in water
+  ([Gameplay SDK](gameplay-sdk.md#water)).
 - `Networking`: Sons multiplayer/session readiness plus
   OpenACAI-owned network channel/message planning under service key
   `openacai.sons.networking`.
@@ -4263,9 +4367,10 @@ from a mod's model rather than from game data:
   player, through the native drop or, when that refuses, a removal and spawn,
   since the game only drops held items. `Attach` attaches one to a carried
   weapon through `WeaponAttachments`. `Equip` (the default for items with a held
-  model) equips it with the inventory open, as the game's own mat does. Combine
-  is hidden until modeled items can take part in recipes. Host and singleplayer
-  only.
+  model) equips it with the inventory open, as the game's own mat does. `Use`
+  calls `ItemModel.Use(itemId)` with the inventory open and shows the line it
+  returns as a toast. Combine is hidden until modeled items can take part in
+  recipes. Host and singleplayer only.
 
 #### Held items
 
@@ -4627,11 +4732,190 @@ wherever its held prefab names the donor's round, so the reload takes the new
 item from the inventory and the weapon's saved module names it. The donor
 weapon has to load exactly one kind of round (`weapon-ammunition-unavailable`
 otherwise), and the ammunition is registered first. The game counts the boxes
-it shows on the mat by a rule written for its own calibres; a new one shows a
-row per round carried, up to the rows its donor's group has. Where the donor's
-rounds land as the donor's pickup (the bow's arrows), the new ammunition gets
-round data of its own as a thrown weapon does, so its rounds land and are
-picked up as the new item; they are not kept in saves, as the game's are not.
+it shows on the mat by a rule written for its own calibres: a box for every 20
+pistol rounds, shells or stun cartridges, by those items' own ids, and a row per
+round for the rest. The SDK counts ammunition made from one of those three into
+boxes the same way; a new one from any other shows a row per round carried, up
+to the rows its donor's group has. Where the donor's rounds land as the donor's
+pickup (the bow's arrows), the new ammunition gets round data of its own as a
+thrown weapon does, so its rounds land and are picked up as the new item; they
+are not kept in saves, as the game's are not. Other ammunition gets a copy of
+the donor's round data, so `AmmunitionRound` and `BallisticTuning` change the
+new rounds and leave the donor's.
+
+`AmmunitionItem.ReplacesDonor` puts the rounds in the donor's place, by the
+weapon rules above and these:
+
+- Every gun names the rounds it loads twice: on its item's list of compatible
+  ammunition, which the game's switch walks (reload while looking down), and in
+  each copy's magazine (`Ammo._type`, saved in the gun's module as `AmmoType`).
+  The SDK puts the replacement in the donor's entry on every item's list, the
+  game's guns and weapon items alike (a list that names both keeps one), and
+  each time the game refreshes a gun loaded with the donor, from a save, a
+  prefab or a switch, it loads the replacement with the same count. Saves write
+  the donor's id into the magazine. In a network session both go back to the
+  donor.
+- `PlayerInventory.RemoveItem` is redirected beside `AddItem`, `Owns`,
+  `AmountOf` and `TryEquip`, so a reload takes the replacement.
+- Loot tables give the replacement where they named the donor, just before each
+  roll, with its own pickup where the entry spawns one (a loot pouch's entries
+  spawn none); in a network session the donor again.
+
+`WeaponRounds.TryAdd(modId, weaponItemId, roundItemId, out problem)` adds a
+round to a gun's list after the rounds it takes, and `TryRemove` takes one off
+(a gun keeps one). The gun must already load rounds, and the round must be
+ammunition, not a box. Lists are the item data's, so a change holds for every
+copy of the gun from then on, in every session; a weapon item's list is copied
+from its donor's when it registers. The switch skips rounds the player doesn't
+carry, so a list longer than what is carried costs nothing.
+
+`WeaponMagazines.TryAdd(modId, gunItemId, magazineItemId, rounds, out problem)`
+gives a gun spare magazines: carried items of the magazine's id, each holding up
+to that many of one round the gun loads. Register the magazine as an item first
+(an `ItemModel` with `MatAction = Use` and `Use = WeaponMagazines.FillFromPockets`
+fills them from the mat). The overload with a `MagazineKind` gives a revolver
+speedloaders instead (`MagazineKind.Speedloader`): a reload with a filled one
+empties the cylinder's rounds into the pockets, puts the loader's rounds in at
+once and leaves the loader empty, with no round in a chamber over them.
+`WeaponMagazines.WillSwap(gunItemId)` says whether a reload of the gun in hand begun now
+would seat one, by the same choice (false for another gun, one given none, or a client of
+someone else's server): a hand track's `"when": "loader"` entries ask it as the reload's
+states begin, so the hands bring the loader instead of a round at a time.
+An entry's `held` keys can also move the gun for a moment (the right hand bringing it in to
+the loader), only on the local player's screen; see the hand track's put-back rule in `sdk.md`.
+
+- The gun then holds its magazine and one round in the chamber (`WeaponCapacity`).
+  An empty gun reloaded from loose rounds fills only the magazine; the chamber
+  takes its round at the next reload.
+- A reload of a gun in hand, with a filled magazine of the round it is set to
+  carried, seats the fullest one: the chambered round stays, the rest go back
+  into the pockets as the magazine taken out, and the game's own reload adds
+  nothing (a prefix on `RangedWeaponController.ReloadAmmo` that sets the room to
+  none for that call). With none filled that would leave the gun fuller than it
+  is, or with a longer magazine fitted than the carried ones (an attachment), the
+  gun tops up from the loose rounds outside the magazines, as the game does.
+- A switch to another round (`RangedWeaponController.CycleAmmoType`, the game's
+  own or `WeaponHandling.TryLoadRound`) empties the gun into the pockets; the
+  magazine that comes out keeps those rounds, less the chambered one, which
+  goes loose. With no filled magazine of the new round carried, an empty one
+  goes in to be topped up and the old one comes out holding them.
+- The rounds in magazines stay counted in the inventory: a magazine only says
+  which of them it holds. Fills are kept per player in the world save
+  (`GameplayStore`, mod id `modstoke.loader`, document `magazines`). A carried
+  magazine the record doesn't know (found, given) is empty; rounds spent some
+  other way come out of the emptiest first.
+- A dropped magazine takes its rounds with it. A magazine is a counted item and
+  the game's drop doesn't say which one went, so the emptiest goes: its rounds
+  leave the pockets, and the world save keeps them under the name its pickup is
+  saved by (document `magazines-dropped`; see mod items lying in the world).
+  Taking the pickup gives them back, fullest first, and rounds the pockets have
+  no room for fall loose at the player's feet. Of a pile only partly taken the
+  rest stay with the pickup the game drops again. One that leaves the pockets
+  any other way (used up, a pickup the save doesn't keep) takes the emptiest
+  along, its rounds loose. A save opened without the mod loses the rounds of
+  magazines lying in the world. This is single player only: in a multiplayer
+  game a client could take the pickup, so a host's drop leaves its rounds in
+  the pockets as before.
+- `FillFromPockets(magazineItemId)` tops up each partly filled magazine with the
+  round it holds, then fills the empty ones with the round carried most of, and
+  returns the line for the player. `Fill(magazineItemId, roundItemId, most)`
+  presses a number of one round, `Fills(magazineItemId)` lists what each holds.
+- Single player and the host only; a client of someone else's server reloads as
+  the game's. `weapon.magazines [fill <magazine id> <round id> [count] | use <magazine id> | drop <magazine id> [count] | take]`
+  shows what each gun takes, the carried magazines, those lying in the world and
+  the last drop and reload. For tests, `drop` drops carried magazines at the
+  player's feet (one through the inventory's own drop, more as one pile through
+  the SDK's) and `take` takes the nearest one lying within 10 m.
+
+Both compare rounds by their id in the session (`WeaponItems.SessionIdOf`):
+replacing rounds are put on the lists only once a player's inventory is rekeyed,
+so a list read earlier still names the donor, and in a network session the
+lists name the donor again. Removing the game's 9 mm from the revolvers therefore
+takes off whichever of the 9 mm and its replacement the list holds. Once a gun
+has lost a round, each refresh of a copy loaded with a round it no longer takes
+(a save from before the change, a prefab) loads the first round on its list with
+the same count, through the same hook as the replacement swap.
+
+`WeaponBrass.TryAdd(modId, roundItemId, brassItemId, out problem)` gives a round
+spent brass: the case a gun throws when it fires that round (the game's own,
+from `RangedWeaponController.SpawnCasing`, for the local player's, other
+players' and armed NPCs' guns alike) lies for four minutes instead of the game's
+seconds, at most `WeaponBrass.MostKept` (64) at once, the oldest going first.
+A player who crouches still for a moment over resting cases picks up a handful
+(12) of the nearest into the pockets as their brass items, as many as fit, with a
+line on the HUD (`hud.brass.*`); only how long a case stays is changed (its
+`DestroyAfter` timer) and a picked-up case goes as the game removes one. Picking
+up is single player and on a host. `BrassOf(roundItemId)` reads the mapping;
+`weapon.brass [gather]` lists it, the cases lying and in reach, and picks up as
+crouching does.
+
+The game's revolvers throw no case. The cases the local player's revolver fired
+since its last reload fall out of its chambers, all at once, as its reload intro
+passes the ejector's stroke (`WeaponBrass.EjectAt`, 0.36 of `RevolverReloadIntro`,
+or `EjectAtWithLoader`, 0.449, when the reload will seat a speedloader), as the
+round in it leaves brass; `WeaponBrass.Eject()` drops them at once, for an
+animation of its own that knows its ejector's stroke. The game's pump gun and rifle throw
+none either: each fired case of the local player's flies out of the port to the
+right as the hand runs the pump or bolt back (half way through the rack after a
+shot, 0.44 of the rifle's bolt), or 2.5 s after the shot where no rack plays.
+`TrySetCases(modId, brassItemId, source, out problem)` gives a brass item its own
+case models: each mesh under the renderers of what `source` returns is one fired
+case, and the cases thrown of that brass take them in turn, the game's own case
+dressed in the mesh (its collider fitted) and the others built from it with a
+light body. Every case kept is swept continuously: the game's pistol case, swept
+as the game sweeps it, can fall through the ground. A case of the mod's own goes
+after the same minutes as the game's.
+
+The game's cases land silently. A kept case is heard where it strikes the ground
+in its first 3 s, from a jolt of 0.45 m/s beyond gravity's (full level from
+3 m/s), up to four times: `TrySetSounds(modId, brassItemId, landing, bounce, out
+problem)` names the game sound events for the first strike and the lighter ones
+after it (null for none). The ground is read as the player's footsteps read it
+(`FootstepManager.TraceUnderfootSurface`, then the terrain's layers): on sand,
+earth, grass, leaves, mud, snow or carpet only the first strike sounds, at 0.3;
+wood dulls it to 0.7; into water a case splashes. Brass without sounds lands as
+the game's 9 mm rounds do (the game sounds a dropped item's landing with its
+mouse-over event), with a coin's click for each bounce. The Armory's pistol and
+revolver brass land so, its rifle brass with the rifle rounds' sound, and its
+hulls with the buckshot's and no click. `weapon.brass` names the last case heard.
+
+`AmmunitionItem.Round` is read through the round the held gun is loaded with:
+
+- Damage, pellets and cone, projectile kind, dismember chance, ricochet and the
+  status effect are written into the round's own data when it registers, so the
+  game's own hit code uses them on every peer that has the mod. The cone is the
+  whole angle: `RangedWeapon.ShootInternal` halves `ScatterShotConeAngleDegrees`
+  and throws each pellet a random angle up to that half, up and sideways apart,
+  so the pattern is a square. A status effect from a projectile reaches an
+  armoured cannibal: `VailActor.ApplyStatusEffects` lets armour stop only a
+  melee hit's burning; a creature that blocks the hit stops electrocution,
+  burning and poison.
+- `Penetration` scales the depth `BallisticTuning` gives a round in a surface.
+- `Kick` reaches a mod through `WeaponRounds.RoundOf(WeaponHandling.Held.AmmoItemId)`;
+  Modstoke Combat scales the kick it puts into the view by it.
+- `Loudness` scales the gunshot noise as an attachment's does. `SuppressedLoudness`
+  gives the compact pistol, the one gun the game lets take a suppressor, a
+  gunshot noise of its own when suppressed (the game makes none): the radius of
+  an open shot times that share, times the attachments' loudness. A supersonic
+  round still cracks, so its share is far above a subsonic one's. Single player
+  and the host only, as for attachments; the first such shot of each round is
+  logged with its radius.
+- `Wear` and `Faults` are for the mods that keep a gun's condition. The
+  `WeaponFired` gameplay event carries the loaded round's id as its `Key`, so a
+  server reads the round from its own registry rather than a client's figures.
+- `Flash`, `Tracer` and `Reach` are data for the mods that draw a shot: the
+  muzzle flash's scale, a burning trace, and the wire a tethered probe pays out.
+  The SDK draws none of them; the game's flash, trace and probes are unchanged.
+
+`ItemRegistration.ExecuteAmmunitionBoxRegistration(definition, new AmmunitionBox
+{ DonorItemId = 370, RoundItemId = ..., MinRounds = 3, MaxRounds = 5 })` makes a
+box: a copy of the donor box's pickup that gives the round, and an item with no
+mat place. The game's box pickups give the round by id with a range, and halve
+the range when they wake under reduced container ammunition; the copy keeps
+that. The registration log names what the donor box gave and what the new one
+gives. With `ReplacesDonor` the loot tables' entries for the donor box give the
+new one; the boxes placed in the game's scenes stay the game's and give the
+game's round, which a replacing round stands in for when taken.
 
 Where new weapons come from:
 
@@ -4673,7 +4957,8 @@ pages:
 
 Creative mode is a game setting that can change during play, for example when
 an admin switches it, so the third page comes and goes with it; the game reads
-it each time the inventory opens. The inventory opens on the first page, or on
+it each time the inventory opens. The inventory opens on the page it was closed
+on, or the nearest page before it the player still carries something of, or on
 the building page if the player closed it there and creative mode is still on.
 The game itself remembers that page whatever the setting and only lets a player
 leave it while creative mode is on, so the loader forgets the page when the
@@ -4706,12 +4991,13 @@ page.
 The pages step on the game's inventory mode action and show the game's prompt
 for it, and items take hover, clicks and the crafting mat through the game's
 inventory actions, so a controller and a player's rebinds work as they do for
-the game's items. With more than two pages to step through, the prompt also
-says which is open ("Toggle Mode   2 / 4", counting the pages the key stops
-at). Two keybinds of the Loader's own, rebindable in the Mods menu, turn the
-pages both ways and pass the building page by: Previous inventory page (Page
-Up, left bumper) and Next inventory page (Page Down, right bumper); the
-bumpers are free in the game's inventory and turn pages in its menus. A controller's cursor is
+the game's items. With more than one page to step through, a strip at the top
+of the screen names each page the key stops at (Items, Gear, Weapons, Building),
+the open one lit and underlined. Two keybinds of the Loader's own, rebindable in
+the Mods menu, turn the pages both ways and pass the building page by, and the
+strip shows their keys either side: Previous inventory page (Q, left bumper) and
+Next inventory page (E, right bumper). They answer only in the open inventory
+(`InputContexts.Inventory`), where the game uses neither. A controller's cursor is
 drawn to a snap anchor on the item under it; the SDK puts one at the middle of
 each gear place. The cursor takes it while it is over the part of the item that
 covers that middle, which for an item built from several colliders is not all
@@ -4862,6 +5148,32 @@ item that fits several weapons takes a spec for each, each with its own key:
   that carries the slot's part, so a held weapon's loaded rig takes it along.
   The mod that draws the weapon registers it; attachment specs then use the
   slot as usual.
+- `Handling` (`WeaponAttachmentHandling`) is what the attachment does to the
+  gun carrying it: `Rounds` its magazine holds beyond the gun's own, `Kick` and
+  `Side` the shares of the kick left (up and back, and to the side), `Weight`
+  in kg added, and `Loudness`, how much further the shot is heard. Shares
+  multiply between the attachments on one gun and the rest add up.
+  `WeaponAttachments.HeldHandling` is the sum for the gun in the local player's
+  hands, worked out once a frame, for a mod that shapes recoil or sway (Modstoke
+  Combat scales its kick by the shares and by the gun's weight against the
+  weight added).
+  - The SDK applies `Rounds` itself. The game keeps a magazine's size on each
+    copy of the gun and never saves it, so the SDK writes it every time the game
+    refreshes a weapon, on every peer: the gun's own number
+    (`WeaponItem.Rounds`, or its model's) plus its attachments', at most 255,
+    since the game sends the count in a byte. A size is never set below what the
+    gun holds at that moment, so a save never loses rounds; the gun in the local
+    player's hand then settles to the new size and hands the rounds over it back
+    to the inventory loose. Under strict inventory, or when the inventory takes
+    fewer, it keeps the rest until they are fired.
+  - The SDK applies `Loudness` above 1 itself where the game makes its noise,
+    in single player and on the host: the shot's gunshot noise goes out a second
+    time with its radius scaled, through the game's own gunshot prefab, so what
+    hears it hears a gunshot. A client's shot reaches the host as a place and a
+    kind and is heard at the game's radius. A suppressed pistol's shot makes no
+    noise unless its round says how far a suppressed shot carries
+    (`AmmunitionRound.SuppressedLoudness`, under Weapon items). The game's radius and the
+    scaled one are logged once.
 - `TryAttach(itemId)` moves one item from the inventory onto the held, or else
   first carried, weapon it fits and returns any attachment it replaces.
   `TryDetach` returns it from the weapon carrying it. Both refuse under strict
@@ -4954,7 +5266,10 @@ how a dedicated server's database is filled.
   with its weighted items and the containers that use it, every printer
   blueprint, and every equippable item as a held-model pose donor
   (`heldDonors`: hand, animator variables, held controller, render layer and
-  the local hand locator).
+  the local hand locator). Food and drink come too: `edibles` (each item's
+  own stat effects and its spoiling `states`), `statRecipes`,
+  `cookingRecipes` with their `ingredients`, the dirty and clean
+  `waterRecipes`, and the `drinkNodes` loaded in the world with their recipe.
 
 ## Current Sons Inventory SDK Slice
 

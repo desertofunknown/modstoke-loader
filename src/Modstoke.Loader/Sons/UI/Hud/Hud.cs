@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Alex Cooper
 
 using System;
+using Modstoke.Localization;
 using TMPro;
 using UnityEngine;
 using UnityEngine.UI;
@@ -48,8 +49,17 @@ namespace Modstoke.Loader
         BottomCenter,
         /// <summary>The toasts' corner; a widget here stands above them.</summary>
         BottomLeft,
-        /// <summary>A row at the lower right, above the game's vitals.</summary>
-        StatusRow
+        /// <summary>
+        /// A row at the lower right above the game's vitals dial, clear of its icons wherever the game draws it. States go on
+        /// the dial itself as badges, through <see cref="HudStatus"/>.
+        /// </summary>
+        StatusRow,
+        /// <summary>
+        /// The lower right, left of the vitals dial or of whatever draws the vitals in its place, for what is in the player's
+        /// hands, as a gun's rounds. Its right edge keeps clear of the dial, and its foot is level with the toasts' in the
+        /// opposite corner.
+        /// </summary>
+        Weapon
     }
 
     /// <summary>How much the HUD shows, the player's choice.</summary>
@@ -133,6 +143,66 @@ namespace Modstoke.Loader
         /// <summary>A line of text in the front end's font, <paramref name="size"/> in design units.</summary>
         public TextMeshProUGUI Text(Transform parent, string name, float size, bool bold = false)
             => MenuKit.Text(parent, name, "", size * Unit, bold, MenuKit.Ink);
+
+        /// <summary>
+        /// A dark soft shadow under a box, spilling <paramref name="spill"/> design units past it on every side, so light
+        /// marks read against snow and sunlit sand. Deeper in high contrast.
+        /// </summary>
+        public Image Shade(RectTransform rect, float spill, float alpha = 0.6f) => MenuKit.GlowBehind(rect, spill * Unit, alpha);
+
+        /// <summary>
+        /// The key a game action is bound to, as the player has it: a keycap, or the controller's button while a pad is in
+        /// use. <paramref name="action"/> is the game's binding name, as "Reload"; <paramref name="height"/> is in design units.
+        /// </summary>
+        public HudKey GameKey(Transform parent, string name, string action, float height) => new(parent, name, action, height * Unit);
+    }
+
+    /// <summary>A game action's key on the HUD; see <see cref="HudCanvas.GameKey"/>.</summary>
+    /// <remarks>Game thread only. Its box sits where the widget puts <see cref="Rect"/>; its size follows the key.</remarks>
+    public sealed class HudKey
+    {
+        private const float ReadSeconds = 0.5f;
+        private readonly KeyTag _tag;
+        private readonly string _action;
+        private ControlKey _shown;
+        private bool _pad, _read;
+        private float _readAt = float.NegativeInfinity;
+
+        internal HudKey(Transform parent, string name, string action, float height)
+        {
+            _action = action ?? "";
+            _tag = new KeyTag(parent, name, height);
+            _tag.Set(null, false);
+        }
+
+        public RectTransform Rect => _tag.Rect;
+
+        public Vector2 Size => _tag.Size;
+
+        /// <summary>Whether the action has a key on the device in use; the box is hidden while it has none.</summary>
+        public bool Bound => _shown.Bound;
+
+        /// <summary>
+        /// Reads the binding again: at once when the player switches between keys and a pad, else twice a second for a
+        /// rebind. Returns whether the key or its size changed.
+        /// </summary>
+        public bool Refresh()
+        {
+            var pad = FrontInput.PadActive;
+            var now = Time.unscaledTime;
+            if (_read && pad == _pad && now - _readAt < ReadSeconds) return false;
+            (_pad, _readAt, _read) = (pad, now, true);
+            if (!GameBindings.Ready && !GameBindings.Load()) return false;
+            var key = ControlGlyphs.Game(_action, pad ? BindingDevice.Pad : BindingDevice.Keyboard);
+            if (key == _shown) return false;
+            _shown = key;
+            if (key.Bound) ControlGlyphs.Show(_tag, key, Languages.CultureOf(Languages.Current));
+            else _tag.Set(null, false);
+            return true;
+        }
+
+        /// <summary>Colors the keycap and its letters, and a controller icon.</summary>
+        public void Tint(Color cap, Color label, Color icon) => _tag.Tint(cap, label, icon);
     }
 
     /// <summary>The HUD as mods reach it: toasts, and widgets laid out by region and hidden where the HUD should be.</summary>

@@ -93,7 +93,7 @@ namespace Modstoke.Loader
         {
             try
             {
-                var bootFile = Path.Combine(LoaderEnvironment.GameRootDirectory, "boot.txt");
+                var bootFile = Path.Combine(global::Modstoke.Loader.LoaderPaths.HomeDirectory, "boot.txt");
                 if (!File.Exists(bootFile))
                     return;
 

@@ -4,6 +4,8 @@
 // Loader runtime layout under the Modstoke folder. Installs from before the
 // rename keep working from OpenACAI until Bootstrap has moved their data. The
 // BepInEx plugin folder keeps compatibility mirrors of the state and manifest files.
+// The Modstoke folder sits in the Modstoke home: the game folder for an installed
+// copy, or the folder Modstoke's runner started the game from.
 
 using System;
 using System.Globalization;
@@ -33,13 +35,18 @@ namespace Modstoke.Loader
         internal const string HostEventsPreviousFileName = "events.previous.ndjson";
         internal const string GeneratedRequirementsFileName = "server-requirements.json";
 
+        internal const string HomeEnvironmentVariable = "MODSTOKE_HOME";
+
+        private static string _homeDirectory;
         private static string _runtimeDirectory;
         private static string _modsDirectory;
         private static string _userDataDirectory;
         private static string _validationProbesDirectory;
 
-        internal static string RootDirectory => Path.Combine(Paths.GameRootPath, RootDirectoryName);
-        internal static string LegacyRootDirectory => Path.Combine(Paths.GameRootPath, LegacyRootDirectoryName);
+        // Bootstrap sets the variable from where the runtime is; without it this is the game folder.
+        internal static string HomeDirectory => _homeDirectory ??= ResolveHome();
+        internal static string RootDirectory => Path.Combine(HomeDirectory, RootDirectoryName);
+        internal static string LegacyRootDirectory => Path.Combine(HomeDirectory, LegacyRootDirectoryName);
         internal static string RuntimeDirectory => _runtimeDirectory ??= Resolve(RuntimeDirectoryName);
         internal static string RuntimeCompatibilityDirectory => Path.Combine(RuntimeDirectory, CompatibilityDirectoryName);
         internal static string LoadingArtDirectory => Path.Combine(RuntimeDirectory, "Art", "Loading");
@@ -63,6 +70,14 @@ namespace Modstoke.Loader
 
         internal static string CrashReportPath(DateTimeOffset utc) => Path.Combine(RuntimeDirectory,
             "crash-" + utc.UtcDateTime.ToString("yyyyMMdd'T'HHmmss'Z'", CultureInfo.InvariantCulture) + ".json");
+
+        private static string ResolveHome()
+        {
+            var home = Environment.GetEnvironmentVariable(HomeEnvironmentVariable);
+            return !string.IsNullOrWhiteSpace(home) && Directory.Exists(home)
+                ? Path.GetFullPath(home)
+                : Path.GetFullPath(Paths.GameRootPath);
+        }
 
         // Resolved once per process so that later folder creation cannot flip the choice.
         private static string Resolve(string name)

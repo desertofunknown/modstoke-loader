@@ -43,8 +43,10 @@ internal static class UnityPreloaderRunner
                                                 new AssemblyName(error.FileName).Name == OwnerAssemblyName)
         {
             // Doorstop may enter this facade before any managed resolver has been installed.
+            // The runtime sits in the Modstoke home when Modstoke's runner started the game, else beside the game.
             var processPath = Environment.GetEnvironmentVariable("DOORSTOP_PROCESS_PATH") ?? Environment.ProcessPath;
-            var root = Path.GetDirectoryName(processPath);
+            var home = Environment.GetEnvironmentVariable("MODSTOKE_HOME");
+            var root = !string.IsNullOrWhiteSpace(home) && Directory.Exists(home) ? home : Path.GetDirectoryName(processPath);
             var runtime = Path.Combine(root, "Modstoke", "Runtime");
             if (!Directory.Exists(runtime))
                 runtime = Path.Combine(root, "OpenACAI", "Runtime");

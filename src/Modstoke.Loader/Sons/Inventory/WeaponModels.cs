@@ -70,11 +70,14 @@ namespace Modstoke.Sons
     {
         private static readonly HashSet<int> Raised = new();
         private static readonly HashSet<int> Failed = new();
+        // Mat rows whose models were handed to Ready, by the row's instance id, with the outliners AfterOutline lit for
+        // the hover in progress (null when the row is not hovered).
+        private static readonly Dictionary<int, List<MeshOutliner>> MatRows = new();
         private static readonly object Gate = new();
         // The id a model is announced under, by the item it was loaded for: a weapon item's own, its replacement's for
         // a donor, a watched game item's own. Swapped whole on a change, so the hook reads it unlocked.
         private static volatile Dictionary<int, int> _announced = new();
-        private static bool _hookAttempted;
+        private static bool _hookAttempted, _outlineFailed;
 
         /// <summary>
         /// Raised on the Unity thread once per loaded model instance of a registered weapon item, of a donor it
@@ -116,19 +119,34 @@ namespace Modstoke.Sons
             _hookAttempted = true;
             // Nothing is drawn on a dedicated server.
             if (GameBuild.IsDedicatedServer) return;
+            var harmony = new HarmonyLib.Harmony(RuntimeEntryPoint.PluginGuid + ".sons-weapon-models");
             try
             {
-                var harmony = new HarmonyLib.Harmony(RuntimeEntryPoint.PluginGuid + ".sons-weapon-models");
                 harmony.Patch(AccessTools.Method(typeof(ItemRenderable), nameof(ItemRenderable.OnLoadDone),
                         new[] { typeof(AsyncOperationHandle<GameObject>) }),
                     postfix: new HarmonyMethod(typeof(WeaponModels), nameof(AfterLoadDone)));
-                // Instance ids are never reused, so the set only has to forget what an unloaded world held.
-                GameRuntime.WorldChanged += _ => Raised.Clear();
+                // Instance ids are never reused, so the sets only have to forget what an unloaded world held.
+                GameRuntime.WorldChanged += _ =>
+                {
+                    Raised.Clear();
+                    MatRows.Clear();
+                };
             }
             catch (Exception error)
             {
                 RuntimeEntryPoint.LogSource?.LogWarning("Item models are not announced, so weapon items keep their donors' "
                     + "models: " + error.Message);
+                return;
+            }
+            try
+            {
+                harmony.Patch(AccessTools.Method(typeof(LayoutItem), nameof(LayoutItem.OutlineMesh), new[] { typeof(bool) }),
+                    postfix: new HarmonyMethod(typeof(WeaponModels), nameof(AfterOutline)));
+            }
+            catch (Exception error)
+            {
+                RuntimeEntryPoint.LogSource?.LogWarning("Parts added to weapon models on the mat are not outlined on hover: "
+                    + error.Message);
             }
         }
 
@@ -146,7 +164,12 @@ namespace Modstoke.Sons
                 if (root == null || !root || !Raised.Add(root.GetInstanceID())) return;
                 var use = UseOf(__instance.transform, out var owner, out var local);
                 // A weapon item's own row on the mod gear page is seated by the first model it loads.
-                if (use == WeaponModelUse.Mat) WeaponItems.MatModelLoaded(itemId, root, owner);
+                if (use == WeaponModelUse.Mat)
+                {
+                    WeaponItems.MatModelLoaded(itemId, root, owner);
+                    MatRows.TryAdd(owner.gameObject.GetInstanceID(), null);
+                }
+                else if (use == WeaponModelUse.Held) WeaponItems.HeldModelLoaded(itemId, owner.gameObject);
                 var handlers = Ready;
                 if (handlers == null) return;
                 var model = new WeaponModel(itemId, root, owner != null ? owner.gameObject : root, use, local);
@@ -159,6 +182,53 @@ namespace Modstoke.Sons
             catch (Exception error)
             {
                 Report(itemId, "The model of item " + itemId + " could not be announced: " + error.Message);
+            }
+        }
+
+        // The game outlines a hovered row's renderers as it listed them when the row was set up, before a Ready handler
+        // dressed the model, so a part the handler added since (a magazine, a brake, a part drawn apart) stays dark. Each
+        // hover lights those too, in the row's own outline colour, and its end puts them out with the rest. The game asks
+        // for the outline again every frame of a hover (OnMouseOver), so only a change of state does anything.
+        private static void AfterOutline(LayoutItem __instance, bool __0)
+        {
+            var row = __instance != null ? __instance.gameObject.GetInstanceID() : 0;
+            if (row == 0 || !MatRows.TryGetValue(row, out var lit) || __0 == (lit != null)) return;
+            try
+            {
+                if (!__0)
+                {
+                    MatRows[row] = null;
+                    foreach (var outliner in lit)
+                        if (outliner != null && outliner) outliner.enabled = false;
+                    return;
+                }
+                MatRows[row] = lit = new List<MeshOutliner>();
+                var listed = new HashSet<IntPtr>();
+                var known = __instance._renderers;
+                for (var index = 0; known != null && index < known.Count; index++)
+                    if (known[index] != null) listed.Add(known[index].Pointer);
+                var own = __instance._meshOutliners;
+                var colour = own != null && own.Count > 0 && own[0] != null && own[0] ? own[0]._color : LayoutItem.DefaultMeshOutlineColor;
+                foreach (var renderer in __instance.GetComponentsInChildren<Renderer>())
+                {
+                    // A row laid inside this one outlines itself.
+                    if (listed.Contains(renderer.Pointer)
+                        || renderer.GetComponentInParent<LayoutItem>() is { } holder && holder.Pointer != __instance.Pointer)
+                        continue;
+                    // An outliner lights while enabled (its OnEnable), as the game turns its own on and off. One
+                    // out since the last hover still holds the materials it saw then, which the handler may have changed.
+                    var outliner = renderer.GetComponent<MeshOutliner>() ?? renderer.gameObject.AddComponent<MeshOutliner>();
+                    if (outliner._isInitialised && !outliner._isEnabled) outliner.RefreshMaterials();
+                    outliner.SetColor(colour);
+                    outliner.enabled = true;
+                    lit.Add(outliner);
+                }
+            }
+            catch (Exception error)
+            {
+                if (_outlineFailed) return;
+                _outlineFailed = true;
+                RuntimeEntryPoint.LogSource?.LogWarning("Parts added to weapon models on the mat are not outlined on hover: " + error);
             }
         }
 

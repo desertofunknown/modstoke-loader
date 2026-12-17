@@ -8,8 +8,10 @@ using System.IO;
 using System.Linq;
 using System.Reflection;
 using System.Runtime.InteropServices;
+using System.Text;
 using System.Text.Json;
 using System.Text.Json.Serialization;
+using System.Text.RegularExpressions;
 using System.Threading;
 using Modstoke.Diagnostics;
 using Modstoke.Sons;
@@ -18,8 +20,9 @@ using UnityEngine;
 namespace Modstoke.Loader
 {
     /// <summary>
-    /// Writes Runtime/crash-&lt;utc&gt;.json when an unhandled managed exception reaches the AppDomain.
-    /// Unity exceptions and asserts are kept only as context for that report.
+    /// Writes Runtime/crash-&lt;utc&gt;.json when an unhandled managed exception reaches the AppDomain, on game clients
+    /// as well as servers, and marks the run's record with it. Unity exceptions and asserts are kept only as context
+    /// for that report.
     /// </summary>
     internal static class HostCrash
     {
@@ -70,7 +73,7 @@ namespace Modstoke.Loader
 
         private static void OnUnhandled(object sender, UnhandledExceptionEventArgs e)
         {
-            if (!Host.Enabled || Interlocked.Exchange(ref _handled, 1) != 0)
+            if (Interlocked.Exchange(ref _handled, 1) != 0)
                 return;
             try
             {
@@ -100,12 +103,12 @@ namespace Modstoke.Loader
                         unityErrors = UnityErrorSnapshot(),
                         log = RecentLog()
                     };
-                    HostOutput.WriteFileAtomic(path, JsonSerializer.SerializeToUtf8Bytes(report,
+                    HostOutput.WriteFileAtomic(path, Encoding.UTF8.GetBytes(ShareSafe(JsonSerializer.Serialize(report,
                         new JsonSerializerOptions(HostOutput.Json)
                         {
                             WriteIndented = true,
                             DefaultIgnoreCondition = JsonIgnoreCondition.Never
-                        }));
+                        }))));
                     Prune();
                     Log("Unhandled exception. Crash report: " + path);
                 }
@@ -114,6 +117,7 @@ namespace Modstoke.Loader
                     path = null;
                     Log("Crash report could not be written: " + error.Message);
                 }
+                HostRun.Crashed(path, mod?.Id);
 
                 HostEvents.Emit("crash", new
                 {
@@ -258,6 +262,20 @@ namespace Modstoke.Loader
                 // Old reports are removed on the next crash.
             }
         }
+
+        // A crash report is the file people post when asking for help, so the Steam IDs its log lines name keep only
+        // their last four digits, and the Windows account's folder (which holds its name) reads %USERPROFILE%.
+        private static string ShareSafe(string json)
+        {
+            json = SteamIds.Replace(json, match => "..." + match.Value[^4..]);
+            var profile = Environment.GetFolderPath(Environment.SpecialFolder.UserProfile);
+            if (profile.Length < 4) return json;
+            foreach (var form in new[] { profile.Replace("\\", "\\\\"), profile.Replace('\\', '/'), profile })
+                json = json.Replace(form, "%USERPROFILE%", StringComparison.OrdinalIgnoreCase);
+            return json;
+        }
+
+        private static readonly Regex SteamIds = new(@"\b7656119\d{10}\b", RegexOptions.CultureInvariant);
 
         private static string FirstLines(string text, int count)
         {

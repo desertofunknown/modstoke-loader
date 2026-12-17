@@ -86,6 +86,10 @@
     "refusedToast": "无法加载这个世界的存档。退出至标题画面即可恢复历史存档。",
     "clientDamagedToast": "你在此服务器上的存档似乎已损坏。之前的副本都还在。",
     "clientRefusedToast": "无法加载你在此服务器上的存档。之前的副本都还在。",
+    "notSavedToast": "这个世界没有存档：无法读取它的 Modstoke 数据，覆盖存档可能会丢失这些数据。Modstoke 会在下次存档时重试。",
+    "playerNotSavedToast": "你的角色没有存档：Modstoke 无法安全保存物品数据。详情见日志。",
+    "savingPausedToast": "存档已暂停：加载时无法读取这个世界的 Modstoke 数据。Modstoke 会在每次存档时重试。",
+    "savingResumedToast": "已读取这个世界的 Modstoke 数据，存档恢复正常。",
     "checking": "正在检查此存档……",
     "noOther": "没有与此存档不同的历史存档。如要按原样尝试，请再次选择“继续”。"
   },
@@ -210,6 +214,7 @@
       "narrationSpeed": { "name": "朗读速度", "about": "语音朗读的快慢。" },
       "narrationDetails": { "name": "朗读说明", "about": "在设置的名称和值之后，语音会朗读该设置的作用及其默认值。" },
       "narrationMessages": { "name": "朗读游戏消息", "about": "游戏中，语音会在游戏消息和横幅出现时朗读：拾取的物品、提示、目标和警告，并读出消息提到的按键。" },
+      "narrationLook": { "name": "朗读你看着的东西", "about": "游戏中,当视线停在某样东西上时,语音会说出交互键会做什么:能捡起的东西说出名称,例如绳子或树枝;其他的说出动作,例如打开或睡觉。" },
       "highContrast": { "name": "高对比度", "about": "Modstoke 的菜单使用更暗的背景、更亮的次要文字以及更清晰的线条和方框，游戏中的消息、横幅和状态牌也衬在更暗的底板上，在游戏世界上更加醒目。" },
       "reduceMotion": { "name": "减少菜单动效", "about": "在 Modstoke 的菜单中，选中标记直接跳转而不滑动，文字不再抖动或闪烁，界面淡入时不再上移，加载图片保持静止。" },
       "loadingScreen": { "name": "加载画面", "about": "使用带有岛屿风景和你自己照片的 Modstoke 加载画面，或游戏原版的加载画面。" },
@@ -1115,6 +1120,14 @@
     "later": "稍后",
     "hungTitle": "DirectX 12 停止响应",
     "hungBody": "上次显卡在 DirectX 12 下停止响应，游戏已关闭。从下次启动起，游戏将重新使用其默认的 DirectX 11。",
+    "crashTitle": "游戏因错误关闭",
+    "crashBody": "上次 {mod} 出错导致游戏停止。如果再次发生，请在“模组”中关闭 {mod}。",
+    "openMods": "打开模组",
+    "safeTitle": "已在缺少部分模组的情况下启动",
+    "safeBody": "最近两次游戏在你能开始游玩前就关闭了，所以这次启动没有加载 {mods}。可以关闭它们，或保留它们，下次启动时会再次加载。",
+    "safeAll": "所有模组",
+    "safeMore": { "other": "另外 {count} 个" },
+    "turnOff": "关闭",
     "quit": "退出"
   },
 
@@ -1200,6 +1213,7 @@
       "players": "玩家",
       "ping": "延迟",
       "pingValue": "{ping} ms",
+      "rules": "规则：{preset}",
       "modstoke": "Modstoke",
       "full": "已满"
     },
@@ -1241,7 +1255,8 @@
     "noModContent": "无模组内容",
     "title": {
       "modsDontMatch": "模组不一致",
-      "couldNotJoin": "无法加入"
+      "couldNotJoin": "无法加入",
+      "networkBan": "网络封禁"
     },
     "modsDiffer": "你的模组与此服务器的不一致。",
     "install": "请安装 {mods}。",
@@ -1271,6 +1286,20 @@
     "checkNeedsMore": "此服务器的 Modstoke 加入检查需要你的 Modstoke 不提供的功能。",
     "checkMismatch": "此服务器的 Modstoke 加入检查与你的不一致。",
     "checkBrokeOff": "与此服务器的 Modstoke 加入检查中断了。"
+  },
+
+  "bans": {
+    "refused": "你的账号在本服务器采用的 Modstoke 封禁名单上：{category}，{ends}。申诉：",
+    "until": "至 {date:g} UTC",
+    "permanent": "永久",
+    "category": {
+      "movement": "移动作弊",
+      "damage": "伤害作弊",
+      "items": "物品作弊",
+      "building": "建造作弊",
+      "evasion": "规避封禁",
+      "other": "其他原因"
+    }
   },
 
   "content": {
@@ -1322,12 +1351,97 @@
       "all": "全部"
     }
   },
+  "water": {
+    "rule": {
+      "section": "水",
+      "name": "潜水",
+      "about": "你的身体在水下能撑多久。原版就是游戏本身：空气耗尽时立即死亡。挣扎给你几秒钟拼命找空气的时间，会消耗生命值，让你游回水面。剧情、生存和真实让你拥有潜水员的身体：空气环显示你想呼吸的冲动，而其后的氧气能撑得更久；冷水会让你受到冲击、四肢麻木；下潜时需要给耳朵平衡压力。剧情较宽容，会替你平衡耳压；真实采用真实的屏气时间，上升时可能让你昏厥。",
+      "vanilla": "原版",
+      "struggle": "挣扎",
+      "story": "剧情",
+      "survival": "生存",
+      "real": "真实"
+    },
+    "rescue": {
+      "prompt": "把{name}拉上来",
+      "someone": "某人"
+    },
+    "diver": {
+      "ears": "耳朵",
+      "burst": "鼓膜破裂",
+      "cold": "冷水",
+      "numb": "四肢麻木",
+      "equalizeHint": "耳朵疼：平衡耳压",
+      "locked": "太深无法平衡：稍微上浮",
+      "tooFast": "下潜太快，无法平衡",
+      "noseKey": "耳压平衡、排面镜水",
+      "noseAbout": "按下可在下潜时平衡耳压，就像潜水员捏住鼻子吹气：每隔几米一次，在疼痛之前。面镜进水时长按，会从鼻子呼气把面镜里的水排出，会消耗一些气。",
+      "flooded": "面镜进水了：长按排水"
+    }
+  },
   "hud": {
     "section": "HUD",
     "breakFree": "按住以挣脱",
+    "pickupFull": "已满",
+    "pages": {
+      "items": "物品",
+      "gear": "装备",
+      "weapons": "武器",
+      "weaponsNumbered": "武器 {page}",
+      "building": "建造"
+    },
+    "prompt": {
+      "open": "打开",
+      "unlock": "解锁",
+      "climb": "攀爬",
+      "row": "划桨",
+      "refill": "补充",
+      "fill": "装水",
+      "drink": "饮用",
+      "sleep": "睡觉",
+      "noSleep": "现在无法睡觉",
+      "save": "存档",
+      "store": "存放",
+      "feed": "喂食",
+      "reload": "重新装填",
+      "trigger": "触发",
+      "take": "拿取",
+      "push": "推动",
+      "ride": "滑行",
+      "drive": "驾驶",
+      "getIn": "上车",
+      "grab": "抓住",
+      "carry": "搬运",
+      "kick": "踢开",
+      "revive": "救助",
+      "helpUp": "扶起",
+      "tapShoulder": "拍肩",
+      "giveItem": "给予物品",
+      "orders": "命令",
+      "light": "生火",
+      "cook": "烹饪",
+      "reset": "重置",
+      "breakFree": "挣脱"
+    },
     "waitForSave": "请稍候：丢下这件物品的玩家仍在存档。",
     "readKey": "{message}。按键：{key}",
     "readButton": "{message}。按钮：{key}",
+    "magazines": {
+      "filled": "压入 {rounds} 发：{carried} 个弹匣中有 {full} 个已满。",
+      "full": "你的弹匣已经满了。",
+      "none": "你没有合适的散装子弹。",
+      "remote": "目前只能在你自己的世界里装填弹匣。"
+    },
+    "speedloaders": {
+      "filled": "装入 {rounds} 发：{carried} 个快速装弹器中有 {full} 个已满。",
+      "full": "你的快速装弹器已经满了。",
+      "none": "你没有合适的散装子弹。",
+      "remote": "目前只能在你自己的世界里装填快速装弹器。"
+    },
+    "brass": {
+      "gathered": "捡起了 {count} 枚空弹壳。",
+      "full": "你的口袋装不下更多弹壳了。"
+    },
     "profile": {
       "name": "HUD",
       "about": "屏幕显示的多少。沉浸只在屏幕上保留消息，其余显示在手表上；野外只在需要时显示重要信息；完整始终显示全部。",
@@ -1342,5 +1456,32 @@
     "about": "手中金属与光亮表面映出的景象。周围：映出照到你的那部分天空，树下较弱，洞穴和庇护所中则变暗。原版：处处沿用游戏唯一的森林反射。此时 Modstoke Armory 部分武器的深色金属看起来几乎是黑色。",
     "surroundings": "周围",
     "original": "原版"
+  },
+  "controller": {
+    "section": "手柄手感",
+    "triggers": { "name": "自适应扳机", "about": "DualSense 扳机的阻力强度：每把枪的击发点、弓弦的重量、空枪时扣空的扳机。设为 0% 时扳机没有阻力。" },
+    "triggerRumble": { "name": "扳机振动", "about": "开火时扳机本身的振动强度：Xbox 手柄的扳机马达，或 DualSense 扳机里的震颤。设为 0% 时只有手柄机身振动。" },
+    "textures": { "name": "HD 触觉反馈", "about": "通过 USB 线连接的 DualSense 在握把中传达周遭动静的力度：枪机的动作、踩在碎石上的脚步、雨、链锯的引擎。设为 0% 时只保留震动。" },
+    "world": { "name": "握把中的世界", "about": "开启 HD 触觉反馈后，可以按脚下地面（草地、碎石、木头、金属、雪地、水）感受每一步、落地的分量，以及落在身上的雨。" },
+    "speaker": { "name": "手柄扬声器", "about": "通过 USB 连接的 DualSense 扬声器发出声音：对讲机里的朋友、你的无线电咔哒声、空枪的咔哒声、瞄准镜转轮的咔哒声。插在手柄耳机孔的耳机会代替扬声器播放。0 为关闭。" },
+    "light": { "name": "手柄灯光", "about": "DualSense 的灯光以绿到红显示你的生命值，濒死时会像脉搏一样闪动。" },
+    "gyro": {
+      "section": "陀螺仪瞄准",
+      "mode": { "name": "陀螺仪瞄准", "about": "转动 DualSense 来转动视角，在摇杆之外进行精细瞄准。“瞄准时”仅在举起武器时生效，“始终”在你能环顾四周时都生效。", "off": "关", "aiming": "瞄准时", "always": "始终" },
+      "speed": { "name": "陀螺仪速度", "about": "手柄每转动一度视角转动的幅度：1× 时视角与手柄转动相同。使用瞄准镜时会像摇杆一样减慢。" },
+      "invert": { "name": "反转陀螺仪上下", "about": "将手柄前端向上倾斜会让视角向下。" },
+      "touch": { "name": "触摸板保持瞄准", "about": "手指放在触摸板上时陀螺仪暂停，你可以把手柄移回舒适的位置而不移动视角。" }
+    },
+    "touchpad": {
+      "section": "触摸板手势",
+      "enabled": { "name": "触摸板手势", "about": "在 DualSense 的触摸板上向上、向下、向左或向右滑动，或用两指轻点，执行下方的操作。按下触摸板的功能保持不变。" },
+      "up": "向上滑动",
+      "down": "向下滑动",
+      "left": "向左滑动",
+      "right": "向右滑动",
+      "tap": "双指轻点",
+      "gesture": "此手势在世界中执行的操作。打开物品栏或书时，用它们各自的手势关闭。",
+      "action": { "nothing": "无", "inventory": "物品栏", "gps": "GPS", "book": "生存手册", "light": "打火机或手电筒", "photo": "拍照模式" }
+    }
   }
 }

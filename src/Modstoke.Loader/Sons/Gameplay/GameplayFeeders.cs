@@ -2,19 +2,22 @@
 // Copyright (C) 2026 Alex Cooper
 
 using System;
+using System.Globalization;
 using HarmonyLib;
 using Modstoke.Loader;
 using global::Sons.Gameplay.TreeCutting;
 using global::Sons.Inventory;
+using global::Sons.Items.Core;
 using global::Sons.Weapon;
 using TheForest.Items.Inventory;
 using TheForest.Items.Special;
 using TheForest.Utils;
+using SleepingManager = global::Sons.Gameplay.SleepingManager;
 using Vector3 = System.Numerics.Vector3;
 
 namespace Modstoke.Sons.Gameplay;
 
-/// <summary>The local player's actions the game raises no event for: swings, shots, lifts, drops, felled trees, strength, sleep, movement.</summary>
+/// <summary>The local player's actions the game raises no event for: swings, shots, lifts, drops, drinks, felled trees, strength, sleep, movement.</summary>
 /// <remarks>
 /// Observation only: every patch is a postfix (or a prefix that only reads), and none changes an argument or result.
 /// The strength mirror reads the stat around the game's own GainStrength and never calls it.
@@ -33,7 +36,11 @@ internal static class GameplayFeeders
     [ThreadStatic] private static float _strengthBefore, _requiredBefore;
     [ThreadStatic] private static int _levelBefore;
     private static double _sleptAt = double.NaN;
+    private static float _sleptReal = float.PositiveInfinity;
     private static UnityEngine.Vector3 _lastPosition;
+    private static (int Item, string State, int Frame) _consumed = (0, null, int.MinValue / 2);
+    // PerishableItemData.State by value: None, Raw, Stale, Rotten, Dried, Cooked, Burnt.
+    private static readonly string[] FoodStates = { null, "raw", "stale", "rotten", "dried", "cooked", "burnt" };
     private static bool _hasPosition;
     private static float _nextMove;
 
@@ -74,6 +81,10 @@ internal static class GameplayFeeders
             postfix: nameof(AfterWentToSleep));
         Patch(harmony, warning, AccessTools.Method(typeof(PlayerStats), nameof(PlayerStats.OnWokeUp), Type.EmptyTypes),
             postfix: nameof(AfterWokeUp));
+        // Enemies finding a path to the sleeper, or a search party, cut a sleep short: the game jumps only the hours slept so
+        // far. It runs where the world is kept (single player, a host, a server), ahead of the jump and the waking.
+        Patch(harmony, warning, AccessTools.Method(typeof(SleepingManager), nameof(SleepingManager.InterruptSleep),
+            new[] { typeof(int), typeof(string) }), nameof(BeforeInterruptSleep));
         // Bows, crossbows and the guns all fire through the base method.
         Patch(harmony, warning, AccessTools.Method(typeof(RangedWeaponController), nameof(RangedWeaponController.FireWeapon), Type.EmptyTypes),
             postfix: nameof(AfterFire));
@@ -83,6 +94,12 @@ internal static class GameplayFeeders
             { typeof(int), typeof(UnityEngine.GameObject).MakeByRefType() }), postfix: nameof(AfterDropFromInventory));
         Patch(harmony, warning, AccessTools.Method(typeof(PlayerInventory), nameof(PlayerInventory.DropItemInternal), new[]
             { typeof(int), typeof(ItemInstance), typeof(bool), typeof(UnityEngine.GameObject).MakeByRefType(), typeof(int) }), postfix: nameof(AfterDrop));
+        // Drinking from a lake, a river or a cooking pot runs the drink node's recipe; a flask in the inventory is drunk
+        // through the consume action, with its contents' recipe.
+        Patch(harmony, warning, AccessTools.Method(typeof(global::InteractableWaterNode), nameof(global::InteractableWaterNode.TriggerStatEffects),
+            Type.EmptyTypes), nameof(BeforeDrinkNode));
+        Patch(harmony, warning, AccessTools.Method(typeof(TheForest.Player.Actions.PlayerConsumeItemAction), "ApplyStats",
+            new[] { typeof(ItemInstance) }), nameof(BeforeConsumeStats));
     }
 
     private static void Patch(HarmonyLib.Harmony harmony, Action<string> warning, System.Reflection.MethodInfo target,
@@ -139,7 +156,13 @@ internal static class GameplayFeeders
         var frame = UnityEngine.Time.frameCount;
         if (frame == _lastShotFrame) return;
         _lastShotFrame = frame;
-        Record(new GameplayEvent { Kind = GameplayEventKind.WeaponFired, ItemId = HeldItem() });
+        // The round goes as its id, which the server reads from its own item registry rather than taking a client's word
+        // for what a round does.
+        var ammo = Live(__instance._rangedWeapon) && __instance._rangedWeapon._ammo != null ? __instance._rangedWeapon._ammo._type : 0;
+        Record(new GameplayEvent
+        {
+            Kind = GameplayEventKind.WeaponFired, ItemId = HeldItem(), Key = ammo > 0 ? ammo.ToString(CultureInfo.InvariantCulture) : ""
+        });
     }
 
     // A drop the game only pretends (an item shown falling when the pack is full) puts nothing on the ground to find.
@@ -155,6 +178,48 @@ internal static class GameplayFeeders
     }
 
     private static void AfterDropFromInventory(int __0, UnityEngine.GameObject __1, bool __runOriginal) => AfterDrop(__0, false, __1, 1, __runOriginal);
+
+    // The node's recipe decides what a drink does, so it names the drink.
+    private static void BeforeDrinkNode(global::InteractableWaterNode __instance)
+    {
+        if (!Live(__instance) || Restoring) return;
+        var recipe = __instance._statRecipe;
+        if (Live(recipe)) Drank(0, recipe);
+    }
+
+    // A flask carried in the inventory holds its contents' recipe. A spoiling food's state is noted for the consume event,
+    // which the game raises around this call.
+    private static void BeforeConsumeStats(ItemInstance __0)
+    {
+        if (__0 is null || __0.WasCollected || Restoring) return;
+        if (__0.TryGetModule<VolumeContainerItemInstanceModule>(out var volume) && volume is { WasCollected: false } && Live(volume._statRecipe))
+            Drank(__0._itemID, volume._statRecipe);
+        _consumed = (__0._itemID, FoodState(__0), UnityEngine.Time.frameCount);
+    }
+
+    private static void Drank(int item, StatRecipe recipe)
+    {
+        CookingRecipes.Remember(recipe);
+        var effects = recipe._statEffects;
+        var hydration = 0f;
+        for (var i = 0; effects != null && i < effects.Count; i++)
+            if (effects[i] is { WasCollected: false } effect && effect._type == StatEffect.Types.Hydration) hydration += effect._amount;
+        Record(new GameplayEvent { Kind = GameplayEventKind.Drank, ItemId = item, Key = recipe.name, Amount = hydration });
+    }
+
+    /// <summary>A spoiling food's state as <see cref="GameplayEventKind.ItemConsumed"/>'s key, or null for food that doesn't spoil.</summary>
+    internal static string FoodState(ItemInstance item)
+    {
+        if (item is null || item.WasCollected) return null;
+        if (item.TryGetModule<PerishableItemInstanceModule>(out var perishable) && perishable is { WasCollected: false })
+        {
+            var state = (int)perishable._currentState;
+            return (uint)state < (uint)FoodStates.Length ? FoodStates[state] : null;
+        }
+        // The item may have given up its modules by the time the game raises its event: the state as the stats applied.
+        var (id, noted, frame) = _consumed;
+        return id == item._itemID && UnityEngine.Time.frameCount - frame <= 2 ? noted : null;
+    }
 
     private static void EnterChop() => _swingKind = SwingTree;
 
@@ -267,6 +332,7 @@ internal static class GameplayFeeders
     private static void AfterWentToSleep(PlayerStats __instance)
     {
         _sleptAt = IsLocal(__instance) && GameClock.TryRead(out var hours) ? hours : double.NaN;
+        _sleptReal = UnityEngine.Time.unscaledTime;
     }
 
     private static void AfterWokeUp(PlayerStats __instance)
@@ -274,8 +340,18 @@ internal static class GameplayFeeders
         if (!IsLocal(__instance) || double.IsNaN(_sleptAt) || !GameClock.TryRead(out var hours)) return;
         var slept = Math.Max(0, hours - _sleptAt);
         _sleptAt = double.NaN;
-        Record(new GameplayEvent { Kind = GameplayEventKind.Slept, Amount = (float)slept });
+        Record(new GameplayEvent { Kind = GameplayEventKind.Slept, Amount = (float)slept, Key = InterruptedSince(_sleptReal) ? Interrupted : null });
     }
+
+    internal const string Interrupted = "interrupted";
+
+    /// <summary>When the game last cut a sleep short, in unscaled seconds.</summary>
+    private static float _interruptedAt = float.NegativeInfinity;
+
+    /// <summary>Whether the game cut a sleep short at or after this moment (unscaled seconds).</summary>
+    internal static bool InterruptedSince(float since) => _interruptedAt >= since;
+
+    private static void BeforeInterruptSleep() => _interruptedAt = UnityEngine.Time.unscaledTime;
 
     /// <summary>One Moved event a second while the local player moves: on foot, swimming, climbing, or Ride when carried.</summary>
     internal static void SampleMovement(float now)

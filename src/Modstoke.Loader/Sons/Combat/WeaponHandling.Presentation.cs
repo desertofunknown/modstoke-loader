@@ -40,7 +40,11 @@ namespace Modstoke.Sons.Combat
         private static bool _punched, _punchFailed, _putBackFailed, _presenting;
         private static float _savedFov;
         private static int _sightFrame = int.MinValue, _lineFrame = int.MinValue;
-        private static float _sightMagnification;
+        private static float _sightMagnification, _sightLookScale = 1;
+        private static int _glassFrame = int.MinValue;
+        private static Vector2 _glassCentre;
+        private static float _glassRadius;
+        private static bool _lookHooked;
         private static readonly System.Collections.Generic.Dictionary<IntPtr, (Vector3 Rear, Vector3 Front, Transform Frame, Vector2 Eye)> Sights = new();
         // An optic's line over a weapon's own sights, by held object: the part it is given in and its points there.
         private static readonly System.Collections.Generic.Dictionary<IntPtr, (Transform Space, Vector3 Rear, Vector3 Front, Vector2 Eye)> OpticSights = new();
@@ -57,20 +61,87 @@ namespace Modstoke.Sons.Combat
         /// <summary>The magnification of the sight the player is looking through, or 0 while there is none.</summary>
         public static float SightMagnification => Time.frameCount - _sightFrame <= 1 ? _sightMagnification : 0;
 
-        /// <summary>Call each frame the player looks through a sight; it holds the FOV punch off and lets handling scale sway.</summary>
-        public static void ReportSight(float magnification)
+        /// <summary>
+        /// Call each frame a sight is in use, from the raise on; it holds the FOV punch off, lets handling scale sway and, for a
+        /// weapon with sights, holds them on the view.
+        /// </summary>
+        public static void ReportSight(float magnification) => ReportSight(magnification, 1);
+
+        /// <summary>
+        /// As <see cref="ReportSight(float)"/>, with the share of the player's look speed to keep while the sight is in use:
+        /// one over the power turns the magnified picture under the mouse or stick as fast as the open view turns.
+        /// </summary>
+        public static void ReportSight(float magnification, float lookScale)
         {
             _sightFrame = Time.frameCount;
             _sightMagnification = float.IsFinite(magnification) ? Math.Max(1, magnification) : 1;
+            _sightLookScale = float.IsFinite(lookScale) ? Math.Clamp(lookScale, .05f, 1) : 1;
+            if (_sightLookScale < 1) HookLook();
+        }
+
+        /// <summary>
+        /// Call each frame a magnified picture is drawn into a sight's glass: its centre on screen in viewport units (0 to 1
+        /// from the lower left) and its radius as a share of the screen's height, so the HUD can keep clear of it.
+        /// </summary>
+        public static void ReportSightGlass(Vector2 centre, float radius)
+        {
+            if (!float.IsFinite(centre.x) || !float.IsFinite(centre.y) || !float.IsFinite(radius) || radius <= 0) return;
+            _glassFrame = Time.frameCount;
+            _glassCentre = centre;
+            _glassRadius = radius;
+        }
+
+        /// <summary>Where a sight's glass is on screen, as <see cref="ReportSightGlass"/> gave it this frame or the last.</summary>
+        /// <remarks>A sight drawn while the camera renders reports after the frame's updates, so a HUD reads the last frame's.</remarks>
+        public static bool TryGetSightGlass(out Vector2 centre, out float radius)
+        {
+            (centre, radius) = (_glassCentre, _glassRadius);
+            return Time.frameCount - _glassFrame <= 1;
+        }
+
+        private static void HookLook()
+        {
+            if (_lookHooked) return;
+            _lookHooked = true;
+            try
+            {
+                // The look rotators read the player's speed from these every frame, the aiming speed while a ranged weapon is up.
+                var harmony = new HarmonyLib.Harmony(RuntimeEntryPoint.PluginGuid + ".sons-sight-look");
+                var scale = new HarmonyMethod(typeof(WeaponHandling), nameof(ScaleLook));
+                harmony.Patch(AccessTools.Method(typeof(global::Sons.Input.InputManager), nameof(global::Sons.Input.InputManager.GetLookSensitivityX)),
+                    postfix: scale);
+                harmony.Patch(AccessTools.Method(typeof(global::Sons.Input.InputManager), nameof(global::Sons.Input.InputManager.GetLookSensitivityY)),
+                    postfix: scale);
+            }
+            catch (Exception error)
+            {
+                RuntimeEntryPoint.LogSource?.LogWarning("A sight leaves the look at the player's own speed: " + error.Message);
+            }
+        }
+
+        // Brought down as the aim comes up with the sight; back at once when the sight is left.
+        private static void ScaleLook(ref float __result) => __result *= LookScale;
+
+        /// <summary>The share of the player's own look speed a sight in use leaves them, 1 without one: for any other way of
+        /// turning the view (a gyro) to slow with the stick and the mouse.</summary>
+        internal static float LookScale
+        {
+            get
+            {
+                if (_sightLookScale >= 1 || SightMagnification <= 0) return 1;
+                var share = _aimWeight > 0 ? Math.Min(_sightHold, _aimWeight) : _sightHold;
+                return 1 + (_sightLookScale - 1) * share;
+            }
         }
 
         /// <summary>
         /// Gives a held weapon iron sights: the rear and front sight as points in the held object's own space (the right-hand
         /// item's ItemObject). While the player aims, the arms and weapon are carried by one fixed offset that lays both
         /// sights on the eye's line at the game's own aim pose, baked once for the weapon (a <c>weapon.aim</c> definition) and
-        /// blended by the game's own aim alone: an optic in use (<see cref="ReportSight"/>) takes the eye from where the aim
-        /// holds the weapon and leaves the offset as it is. The game's sway and the owner's pose still move the weapon on
-        /// top, so a kick throws the gun off the line. <see cref="CameraMotion"/> doesn't scale it: it lines the sights up
+        /// blended by the game's own aim alone. The game's sway and the owner's pose still move the weapon on top, so a kick
+        /// throws the gun off the line. While a sight is in use (<see cref="ReportSight"/>) the sights are laid on the view
+        /// as the weapon is drawn each frame instead and the owner's pose gives way, so a magnified view holds still against
+        /// the view around it. <see cref="CameraMotion"/> doesn't scale it: it lines the sights up
         /// rather than moving the view. The game's own aim pose leaves its sights some way below the eye.
         /// </summary>
         public static void SetSights(GameObject held, Vector3 rear, Vector3 front) => SetSights(held, null, rear, front);
@@ -152,7 +223,7 @@ namespace Modstoke.Sons.Combat
             public void Dispose()
             {
                 AddedPoses.Remove(this);
-                if (AddedPoses.Count == 0 && _claim == null && Sights.Count == 0) StopPresentation();
+                if (AddedPoses.Count == 0 && _claim == null && Sights.Count == 0 && !_pullBack) StopPresentation();
             }
         }
 
@@ -243,8 +314,9 @@ namespace Modstoke.Sons.Combat
         }
 
         /// <summary>
-        /// Where the held weapon's next shot leaves from and goes, as the game aimed it before this frame's weapon pose.
-        /// A sight's reticle drawn on this line stays on the shot while the weapon kicks and sways in the hands.
+        /// Where the held weapon's next shot leaves from and goes, as the game aimed it before this frame's weapon pose
+        /// (while a sight is in use, along the view as it is drawn). A sight's reticle drawn on this line stays on the shot
+        /// while the weapon kicks and sways in the hands.
         /// </summary>
         /// <remarks>False when no pose step ran this frame or the last; the weapon's own projectile transform is honest then.</remarks>
         public static bool TryGetShotLine(out Vector3 origin, out Vector3 direction)
@@ -256,7 +328,7 @@ namespace Modstoke.Sons.Combat
 
         /// <summary>
         /// How far the held weapon's shot has fallen below the line it left on by a range in metres, as the game flies it:
-        /// at the speed its aim gives (a crossbow's bolt, a rifle's real shot), otherwise as its own bullet flies.
+        /// as the round loaded now flies (with any <see cref="BallisticTuning"/>), else at the speed its aim gives.
         /// </summary>
         /// <remarks>False while the held weapon has no aim of its own; a sight then has to assume a speed.</remarks>
         public static bool TryGetShotDrop(float range, out float drop)
@@ -268,11 +340,26 @@ namespace Modstoke.Sons.Combat
             return true;
         }
 
+        /// <summary>Seconds the held weapon's round takes to fly a range in metres, slowed by drag as the game flies it.</summary>
+        /// <remarks>False when neither the loaded round nor the weapon's aim gives a speed.</remarks>
+        public static bool TryGetShotTime(float range, out float seconds)
+        {
+            seconds = 0;
+            if (!BallisticTuning.TryGetFlight(Held.AmmoItemId, out var speed, out var k))
+            {
+                if (_aim is not { Speed: > 0 } aim || _aimFor != _heldPointer) return false;
+                (speed, k) = (aim.Speed, 0);
+            }
+            seconds = k > 0 ? (MathF.Exp(k * range) - 1) / (k * speed) : range / speed;
+            return true;
+        }
+
         private static void StartPresentation()
         {
             if (_presenting) return;
             _presenting = true;
             RegisterAimCommand();
+            RegisterWallCommand();
             if (!AfterAnimation.TryAddLayer("modstoke.weapon-pose", AfterAnimation.WeaponPoseOrder, ApplyPose, out _poseLayer, out var status))
                 RuntimeEntryPoint.LogSource?.LogWarning("The weapon pose is off; aim kick and sway still work: " + status);
             _punchFailed = false;
@@ -301,6 +388,7 @@ namespace Modstoke.Sons.Combat
             }
             Pose = default;
             FovPunch = 0;
+            _wallBlocked = 0;
         }
 
         // The arms are the native limbs the game's own arm IK solves. Their roots are the shoulders when each arm has
@@ -308,7 +396,7 @@ namespace Modstoke.Sons.Combat
         private static void ResolveRig(GameObject held)
         {
             PutBack();
-            _wrist = _shotTransform = _shotOrigin = _heldTransform = _view = _constraintTransform = null;
+            _wrist = _shotTransform = _shotOrigin = _heldTransform = _view = _constraintTransform = _leftUpperArm = _rightUpperArm = null;
             _constraint = null;
             _heldPointer = _aimFor = IntPtr.Zero;
             _aim = null;
@@ -347,6 +435,8 @@ namespace Modstoke.Sons.Combat
             _leftArm = new PosedPart(ownShoulders ? leftShoulder : left);
             _rightArm = new PosedPart(ownShoulders ? rightShoulder : upper);
             _wrist = wrist;
+            _leftUpperArm = left;
+            _rightUpperArm = upper;
             var weapon = held.transform;
             _heldTransform = weapon;
             _heldPointer = held.Pointer;
@@ -373,11 +463,21 @@ namespace Modstoke.Sons.Combat
             _lineOrigin = Position(Alive(_shotOrigin) ? _shotOrigin : _shotTransform);
             _lineFrame = FrameCount();
             _shots?.Track();
+            BallisticTuning.Track(_weapon);
             var pose = Pose;
-            var scale = _cameraMotion;
+            var holding = SightMagnification > 0 ? 1f : 0f;
+            _sightHold += (holding - _sightHold) * (1 - MathF.Exp(-Math.Clamp(Time.deltaTime, 0, .1f) / SightHoldSeconds));
+            if (Math.Abs(holding - _sightHold) < 1e-3f) _sightHold = holding;
+            // An optic at the eye holds the weapon to the face: the owner's kick and inertia go to the view alone.
+            var scale = _cameraMotion * (1 - _sightHold);
             if (!GameRuntime.IsInWorld || _leftArm == null || !Alive(_wrist) || !Alive(_view)) return;
             var view = Rotation(_view);
             var pivot = Position(_wrist);
+            if (_sightHold > 0 && _aim is { ShotAlongSights: true } && _aimWeight > 0)
+            {
+                var onView = Vec.Normalize(SightShot(Position(_view), Forward(view), _lineOrigin));
+                _lineDirection = Vec.Normalize(Vec.Lerp(_lineDirection, onView, Math.Min(_sightHold, _aimWeight)));
+            }
             // Photo mode shows the game's own pose with only what mods add to it (a weapon kept off the face).
             var photo = PhotoMode.Active;
             var (turn, shift, aligned) = photo ? (Quat.Identity, Vec.Zero, false) : AimOffset(view, pivot);
@@ -390,8 +490,10 @@ namespace Modstoke.Sons.Combat
                 turn = poseTurn * turn;
             }
             var added = AddedPoses.Count > 0 && ApplyAddedPoses(view, ref turn, ref shift);
+            // Last, so it reads the gun where every other pose holds it.
+            var tucked = !photo && TuckAtWalls(view, pivot, ref turn, ref shift);
             _recording?.Before(Unity(view));
-            if (aligned || posed || added)
+            if (aligned || posed || added || tucked)
             {
                 _leftArm.Move(turn, pivot, shift);
                 _rightArm.Move(turn, pivot, shift);
@@ -425,7 +527,10 @@ namespace Modstoke.Sons.Combat
                 if (!Alive(Part)) return;
                 _basePosition = LocalPosition(Part);
                 _baseRotation = LocalRotation(Part);
-                SetPositionAndRotation(Part, pivot + Vec.Transform(Position(Part) - pivot, turn) + shift, turn * Rotation(Part));
+                // Moved by the change through its local place: a world place written back far out on the map is rounded.
+                var arm = Position(Part) - pivot;
+                SetRotation(Part, turn * Rotation(Part));
+                LocalOffsets.Move(Part, Unity(Vec.Transform(arm, turn) - arm + shift));
                 _writtenPosition = LocalPosition(Part);
                 _writtenRotation = LocalRotation(Part);
                 _written = true;
@@ -574,7 +679,10 @@ namespace Modstoke.Sons.Combat
         private static ProjectileTransformConstraint _constraint;
         private static Vec _aimRear, _aimFront;
         private static int _aimLayer = -1, _aimState, _aimGroup, _shotFrame = int.MinValue;
-        private static float _aimWeight, _aimEye, _zeroDrop;
+        private static float _aimWeight, _aimEye, _aimBehind, _zeroDrop;
+        // How far a magnifying sight at the eye holds the weapon on the view, eased in and out over SightHoldSeconds.
+        private static float _sightHold;
+        private const float SightHoldSeconds = .12f;
         private static Vec2 _aimAt;
         // The held weapon's aim per pose, worked out once for its sights: the turn about the sights frame that lays the sight
         // line along the view and the shift that puts the rear sight where its eye point has it, in the camera's frame.
@@ -589,6 +697,11 @@ namespace Modstoke.Sons.Combat
         // the frame it sent the shot their way.
         private static Vec _gameShot, _sightFrom, _sightAlong;
         private static int _sentFrame = int.MinValue;
+        // The owner's hip cone in degrees, and where in a unit disc the next shot goes inside it, rolled after each shot so
+        // the gun points one way until it fires.
+        private static float _hipCone;
+        private static Vec2 _hipRoll;
+        private static readonly System.Random HipRandom = new();
         private static AimRecording _recording;
         private static ShotRecording _shots;
         private static string _lastRecording = "nothing baked or traced in this session";
@@ -909,7 +1022,7 @@ namespace Modstoke.Sons.Combat
             for (var i = 0; i < aim.Anchors.Length; i++)
                 _anchorLayers[i] = TryFindLayer(aim.Anchors[i].Layer ?? aim.Layer, out var layer) ? layer : -1;
             _aimFrame = sights.Frame is not null && Alive(sights.Frame) ? sights.Frame : _heldTransform;
-            (_aimRear, _aimFront, _aimEye) = (Numerics(sights.Rear), Numerics(sights.Front), sights.Eye.x);
+            (_aimRear, _aimFront, _aimEye, _aimBehind) = (Numerics(sights.Rear), Numerics(sights.Front), sights.Eye.x, sights.Eye.y);
             _zeroDrop = aim.Zero > 0 ? Drop(aim, aim.Zero) : 0;
             _aimGroup = 0;
             _aim = aim;
@@ -918,14 +1031,14 @@ namespace Modstoke.Sons.Combat
 
         // How far the held weapon's shot falls below its line by a range, as the game flies it: leaving at its speed, slowed
         // by drag (BulletHandler.updateVelocity takes drag x air density x speed squared off it, so over x metres its speed
-        // falls by e^-kx) and falling with the game's gravity. At the aim's speed where it gives one, otherwise as the
-        // weapon's own bullet flies under the game's ballistic settings.
+        // falls by e^-kx) and falling with the game's gravity. As the round loaded now flies, which follows any
+        // BallisticTuning; the aim's own speed only where the game has no flight for it, else the weapon's own bullet.
         private static float Drop(AimRest aim, float range)
         {
             var handler = BulletHandler._instance;
             var settings = handler != null ? handler.ballisticSettings : null;
             if (settings != null && !settings.BulletDrop) return 0;
-            float speed = aim.Speed, k = 0;
+            if (!BallisticTuning.TryGetFlight(Held.AmmoItemId, out var speed, out var k)) (speed, k) = (aim.Speed, 0);
             if (speed <= 0)
             {
                 var info = _weapon.bulletInfo;
@@ -1062,10 +1175,35 @@ namespace Modstoke.Sons.Combat
             if (_aim.Anchors.Length > 0) aimShift += Anchors();
             _shotTurn = Quat.Slerp(Quat.Identity, aimTurn, _aimWeight);
             _shotShift = aimShift * _aimWeight;
+            HoldOnView(view);
             _shotFrame = FrameCount();
             var turn = view * _shotTurn * Quat.Inverse(view);
             var arm = Position(_aimFrame) - pivot;
             return (turn, Vec.Transform(_shotShift, view) + arm - Vec.Transform(arm, turn), true);
+        }
+
+        // While a magnifying sight is at the eye the sights are laid on the view as the weapon is drawn this frame, not as the
+        // bake holds the aim pose: the aim's idle, a raise that settles a little differently each time and the hands' layers
+        // all turn the weapon by fractions of a degree, which the optic magnifies into a picture that shakes against the view
+        // around it.
+        private static void HoldOnView(Quat view)
+        {
+            var hold = Math.Min(_sightHold, _aimWeight);
+            if (hold <= 0) return;
+            var inverse = Quat.Inverse(view);
+            // From the eye through the rig, not as world places: far out on the map those are rounded to a tenth of a
+            // millimetre, which turned the sights a few hundredths of a degree from frame to frame.
+            var frame = LocalToWorld(_aimFrame);
+            var origin = Numerics(LocalOffsets.Between(_view, _aimFrame));
+            var at = Vec.Transform(origin, inverse);
+            var rear = Vec.Transform(origin + Axes(frame, _aimRear), inverse);
+            var line = Vec.Transform(Axes(frame, _aimFront - _aimRear), inverse);
+            if (line.LengthSquared() < 1e-10f) return;
+            var turn = FromTo(line, Vec.UnitZ);
+            var placed = at + Vec.Transform(rear - at, turn);
+            var shift = new Vec(-placed.X, -placed.Y - _aimEye, _aimBehind > 0 ? _aimBehind - placed.Z : 0);
+            _shotTurn = Quat.Slerp(_shotTurn, turn, hold);
+            _shotShift = Vec.Lerp(_shotShift, shift, hold);
         }
 
         // The anchors' shift now: each at its state's time into its loop on its own layer, fading out and in with its state
@@ -1164,21 +1302,70 @@ namespace Modstoke.Sons.Combat
             if (__instance is null || _constraint is null || __instance.Pointer != _constraint.Pointer || !Alive(_constraintTransform)) return;
             var shot = Rotation(_constraintTransform);
             _gameShot = Forward(shot);
-            if (_aim is not { ShotAlongSights: true } || _aimWeight <= 0 || FrameCount() - _shotFrame > 1 || !Alive(_aimFrame) || !Alive(_view)) return;
+            var hip = HipTurn();
+            if (_aim is not { ShotAlongSights: true } || _aimWeight <= 0 || FrameCount() - _shotFrame > 1 || !Alive(_aimFrame) || !Alive(_view))
+            {
+                if (hip != Quat.Identity) SetRotation(_constraintTransform, hip * shot);
+                return;
+            }
             var view = Rotation(_view);
             var turn = view * _shotTurn * Quat.Inverse(view);
             var frame = LocalToWorld(_aimFrame);
             var at = new Vec(frame.m03, frame.m13, frame.m23);
             var rear = Point(frame, _aimRear);
-            var along = Vec.Normalize(Vec.Transform(Point(frame, _aimFront) - rear, turn));
+            var along = Vec.Normalize(Vec.Transform(Axes(frame, _aimFront - _aimRear), turn));
             _sightFrom = at + Vec.Transform(rear - at, turn) + Vec.Transform(_shotShift + new Vec(0, _aimEye, 0), view);
+            var hold = Math.Min(_sightHold, _aimWeight);
+            if (hold > 0)
+            {
+                _sightFrom = Vec.Lerp(_sightFrom, Position(_view), hold);
+                along = Vec.Normalize(Vec.Lerp(along, Forward(view), hold));
+            }
             _sightAlong = along;
             _sentFrame = FrameCount();
+            if (_aim.Zero > 0) _zeroDrop = Drop(_aim, _aim.Zero);
+            var sent = SightShot(_sightFrom, along, Position(Alive(_shotOrigin) ? _shotOrigin : _constraintTransform));
+            SetRotation(_constraintTransform, hip * Quat.Slerp(Quat.Identity, FromTo(_gameShot, sent), _aimWeight) * shot);
+        }
+
+        // From the origin to where a line of sight is at the aim's zero, raised by what the bullet falls on the way; along
+        // the line where the aim has no zero.
+        private static Vec SightShot(Vec from, Vec along, Vec origin)
+        {
             var zero = _aim.Zero;
-            var sent = zero > 0
-                ? _sightFrom + along * (zero - Vec.Dot(_sightFrom - Position(_view), along)) + new Vec(0, _zeroDrop, 0) - Position(Alive(_shotOrigin) ? _shotOrigin : _constraintTransform)
-                : along;
-            SetRotation(_constraintTransform, Quat.Slerp(Quat.Identity, FromTo(_gameShot, sent), _aimWeight) * shot);
+            return zero > 0 ? from + along * (zero - Vec.Dot(from - Position(_view), along)) + new Vec(0, _zeroDrop, 0) - origin : along;
+        }
+
+        internal static float HipCone => _hipCone;
+
+        internal static void SetHipCone(float degrees)
+        {
+            _hipCone = float.IsFinite(degrees) ? Math.Clamp(degrees, 0, 15) : 0;
+            if (_hipCone <= 0) return;
+            // The first shot gets a roll too, whoever hooked the shot first (the sights' aims may have).
+            if (_hipRoll == default) RollHip();
+            if (!_shotHooked && !GameBuild.IsDedicatedServer) HookShot();
+        }
+
+        // Uniform over the disc, so a cone's edge is as likely as its middle for the same area.
+        private static void RollHip()
+        {
+            var radius = MathF.Sqrt((float)HipRandom.NextDouble());
+            var angle = (float)HipRandom.NextDouble() * 2 * MathF.PI;
+            _hipRoll = new Vec2(radius * MathF.Cos(angle), radius * MathF.Sin(angle));
+        }
+
+        // The turn this shot takes inside the hip cone, about the view's own up and right, by how far the aim is down: its
+        // weight where the gun has an aim, else the game's aim flag.
+        private static Quat HipTurn()
+        {
+            if (_hipCone <= 0 || !Alive(_view)) return Quat.Identity;
+            var down = 1 - (_aim != null ? Math.Clamp(_aimWeight, 0, 1) : Held.Aiming ? 1 : 0);
+            var cone = _hipCone * down * MathF.PI / 180;
+            if (cone <= 0) return Quat.Identity;
+            var view = Rotation(_view);
+            return Quat.CreateFromAxisAngle(Vec.Transform(Vec.UnitY, view), _hipRoll.X * cone)
+                * Quat.CreateFromAxisAngle(Vec.Transform(Vec.UnitX, view), -_hipRoll.Y * cone);
         }
 
         private static bool IsAimState(int state)

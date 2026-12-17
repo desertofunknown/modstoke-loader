@@ -55,6 +55,30 @@ namespace Modstoke.Loader
             }
         }
 
+        /// <summary>
+        /// True when a game method's code is an empty body, a bare return. IL2CPP folds identical bodies into one, so an
+        /// empty method shares its code with thousands of others (8156 for an empty virtual on the game's melee
+        /// controller): a hook on it runs for every one of them, on whatever each is called with, and crashes the game.
+        /// Hook the overrides that have a body instead. False for a managed method or when the code can't be read.
+        /// </summary>
+        public static bool IsEmptyGameMethod(MethodBase method)
+        {
+            try
+            {
+                var field = method == null ? null : Il2CppInterop.Common.Il2CppInteropUtils.GetIl2CppMethodInfoPointerFieldForGeneratedMethod(method);
+                if (field?.GetValue(null) is not IntPtr info || info == IntPtr.Zero) return false;
+                // The method info starts with the code pointer.
+                var code = System.Runtime.InteropServices.Marshal.ReadIntPtr(info);
+                if (code == IntPtr.Zero) return false;
+                var first = System.Runtime.InteropServices.Marshal.ReadByte(code);
+                return first == 0xC3 || first == 0xC2 && System.Runtime.InteropServices.Marshal.ReadInt16(code, 1) == 0;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
         private static HarmonySupportSnapshot Probe(
             string bepinexCorePath,
             IL2CPPHookStateSnapshot hookState,

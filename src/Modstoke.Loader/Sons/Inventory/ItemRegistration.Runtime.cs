@@ -144,7 +144,8 @@ namespace Modstoke.Sons
                 else
                     registration.Item = nativeItem;
 
-                if (!ValidateNativeItem(definition, registration.Item, out detail))
+                // A box's pickup gives its round, not itself.
+                if (!ValidateNativeItem(definition, registration.Item, weapon?.Box?.RoundItemId ?? definition.ItemId, out detail))
                 {
                     ReleaseUnregistered(registration);
                     return Result(false, false, false, "invalid-native-item", detail);
@@ -316,7 +317,7 @@ namespace Modstoke.Sons
             return true;
         }
 
-        private static bool ValidateNativeItem(NormalizedDefinition definition, ItemData item, out string detail)
+        private static bool ValidateNativeItem(NormalizedDefinition definition, ItemData item, int pickedUp, out string detail)
         {
             detail = "Native ItemData must be alive and match the declaration id, UI id, display title, type and capability flags.";
             if (!Live(item) || item._id != definition.ItemId || item._uiData == null || item._uiData._itemId != definition.ItemId
@@ -338,8 +339,9 @@ namespace Modstoke.Sons
             if (Live(item._pickupPrefab))
             {
                 var pickup = item._pickupPrefab.GetComponent<PickUp>();
-                if (!Live(pickup) || pickup._itemId != definition.ItemId
-                    || (Live(pickup._itemDataCached) && !Same(pickup._itemDataCached, item))
+                var cached = pickup != null ? pickup._itemDataCached : null;
+                if (!Live(pickup) || pickup._itemId != pickedUp
+                    || (Live(cached) && !Same(cached, item) && (pickedUp == definition.ItemId || cached._id != pickedUp))
                     || pickup.ItemInstance != null || item._pickupPrefab.GetComponentsInChildren<PickUp>(true).Length != 1)
                 {
                     detail = "The pickup root must have a matching PickUp id, no foreign cached ItemData, and no live ItemInstance.";

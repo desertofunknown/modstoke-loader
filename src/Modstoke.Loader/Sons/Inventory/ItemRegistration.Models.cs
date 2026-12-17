@@ -218,8 +218,10 @@ namespace Modstoke.Sons
 
             var ui = item._uiData = CloneUiData(sources.Data._uiData, definition);
             ui._collectionItems = new();
+            // The description shows under the game's item panel, whose own box holds two short lines.
             ui._description = model.Description ?? "";
-            ui._hasDescription = ui._description.Length != 0;
+            ui._hasDescription = false;
+            Gameplay.ConditionPlate.Describe(definition.ItemId, model.Description);
             if (Live(model.Icon)) ui._icon = ui._outlineIcon = model.Icon;
             // Left click is the SDK's drop, attach or equip when the model asks for one; an item that combines
             // takes the game's own right click onto the crafting mat instead, where Crafting gives it a place and

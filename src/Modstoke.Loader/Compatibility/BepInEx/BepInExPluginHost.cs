@@ -117,6 +117,12 @@ namespace Modstoke.Loader
             {
                 var candidate = selected.Candidate;
                 var metadata = selected.Info.Metadata;
+                if (HostRun.Holds(metadata.GUID))
+                {
+                    reports.Add(CreateReport(candidate, "skipped", HostRun.HeldDetail, ""));
+                    RecordHostLoad(selected, "skipped", 0, HostRun.HeldDetail);
+                    continue;
+                }
                 // Nested loads can activate a later member of this already-selected batch.
                 if (IsRegisteredOrAttempted(metadata.GUID))
                 {
@@ -399,8 +405,8 @@ namespace Modstoke.Loader
             return IsInside(path, LoaderPaths.RootDirectory)
                 || IsInside(path, LoaderPaths.LegacyRootDirectory)
                 || IsInside(path, LoaderPaths.BootstrapMirrorDirectory)
-                || IsInside(path, Path.Combine(Paths.GameRootPath, "Mods"))
-                || IsInside(path, Path.Combine(Paths.GameRootPath, "Libs"));
+                || IsInside(path, Path.Combine(LoaderPaths.HomeDirectory, "Mods"))
+                || IsInside(path, Path.Combine(LoaderPaths.HomeDirectory, "Libs"));
         }
 
         private static bool IsInside(string path, string directory)

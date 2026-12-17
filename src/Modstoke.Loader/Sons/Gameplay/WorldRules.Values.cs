@@ -189,7 +189,7 @@ internal static class RuleValues
         _announced = 0;
         if (!_store.TryRead(out var record) || record == null)
         {
-            var fromSave = GameSetupManager.GameLoadedFromSave();
+            var fromSave = WorldRecords.LoadedFromSave;
             record = GameplayAuthority.IsDedicated || fromSave ? new RulesRecord { Base = Preset.Vanilla }
                 : _startingCustom ? Pending
                 : new RulesRecord { Base = WorldRules.FromNativeMode(NativeMode()) };
@@ -220,7 +220,7 @@ internal static class RuleValues
             }
             else RuntimeEntryPoint.LogSource?.LogWarning("Rules: rules.preset = " + name + " is not one of Vanilla, Story, Standard, Hard, Hardcore.");
         }
-        var created = !GameSetupManager.GameLoadedFromSave();
+        var created = !WorldRecords.LoadedFromSave;
         foreach (var (key, value) in settings)
         {
             if (key.Equals("rules.preset", StringComparison.OrdinalIgnoreCase)) continue;

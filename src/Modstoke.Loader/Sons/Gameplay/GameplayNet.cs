@@ -38,6 +38,8 @@ internal static class GameplayNet
     private static readonly Dictionary<(IntPtr, uint), Peer> Peers = new();
     private static readonly Dictionary<string, Parts> Incoming = new(StringComparer.Ordinal);
     private static readonly HashSet<string> Ignored = new(StringComparer.Ordinal);
+    // The other side names what goes in these, so each stops growing, and its log lines stop, at a bound.
+    private const int IgnoredBound = 256, RefusalsLoggedBound = 32;
     private static Channel _channel;
     private static Guid _epoch, _nonce, _serverEpoch;
     private static IntPtr _server;
@@ -300,7 +302,8 @@ internal static class GameplayNet
             peer.HelloAt = now;
             peer.Modules.Clear();
             foreach (var refusal in refusals)
-                if (peer.RefusalsLogged.Add(refusal.ModId + " " + refusal.ServerVersion + " " + refusal.ClientVersion))
+                if (FirstOf(peer.RefusalsLogged, refusal.ModId + " " + refusal.ServerVersion + " " + refusal.ClientVersion,
+                    RefusalsLoggedBound, "Gameplay: player " + key + "'s mod version differences"))
                     RuntimeEntryPoint.LogSource?.LogWarning("Gameplay: player " + key + ": " + DefinitionAdmission.Describe(refusal)
                         + " That mod's state and requests are withheld from them; they stay in the world.");
             peer.Withheld.Clear();
@@ -380,7 +383,7 @@ internal static class GameplayNet
             var key = NetState.Find(id);
             if (key == null)
             {
-                if (Ignored.Add(id)) RuntimeEntryPoint.LogSource?.LogInfo("NetState: the server sends " + id + ", which this side doesn't know.");
+                if (FirstOf(Ignored, id, IgnoredBound, "NetState: values from the server")) RuntimeEntryPoint.LogSource?.LogInfo("NetState: the server sends " + id + ", which this side doesn't know.");
                 Acknowledge(id, version);
                 return;
             }
@@ -402,7 +405,7 @@ internal static class GameplayNet
             try { key.Receive(version, assembly.Chunks.SelectMany(p => p).ToArray()); }
             catch (Exception error)
             {
-                if (Ignored.Add(id)) RuntimeEntryPoint.LogSource?.LogWarning("NetState: " + id + " v" + version + " could not be read ("
+                if (FirstOf(Ignored, id, IgnoredBound, "NetState: values from the server")) RuntimeEntryPoint.LogSource?.LogWarning("NetState: " + id + " v" + version + " could not be read ("
                     + error.GetType().Name + "); it is skipped.");
             }
             Acknowledge(id, version);
@@ -417,6 +420,14 @@ internal static class GameplayNet
             NetIntents.Answer(new IntentAnswer(slash > 0 ? name[..slash] : name, slash > 0 ? name[(slash + 1)..] : "", id,
                 accepted, reason.Length == 0 ? null : reason));
         }
+    }
+
+    private static bool FirstOf(HashSet<string> seen, string key, int bound, string what)
+    {
+        if (seen.Count >= bound || !seen.Add(key)) return false;
+        if (seen.Count == bound)
+            RuntimeEntryPoint.LogSource?.LogInfo(what + ": " + bound + " different ones logged; any more are not.");
+        return true;
     }
 
     private static void Acknowledge(string id, uint version) => Send(null, writer =>

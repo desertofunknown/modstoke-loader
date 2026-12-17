@@ -92,8 +92,8 @@ namespace Modstoke.Preloader
             var pluginPath = Paths.PluginPath;
             if (string.IsNullOrWhiteSpace(pluginPath) && !string.IsNullOrWhiteSpace(Paths.BepInExRootPath))
                 pluginPath = Path.Combine(Paths.BepInExRootPath, "plugins");
-            if (string.IsNullOrWhiteSpace(pluginPath) && !string.IsNullOrWhiteSpace(Paths.GameRootPath))
-                pluginPath = Path.Combine(Paths.GameRootPath, "BepInEx", "plugins");
+            if (string.IsNullOrWhiteSpace(pluginPath) && !string.IsNullOrWhiteSpace(ModstokeHome.Directory))
+                pluginPath = Path.Combine(ModstokeHome.Directory, "BepInEx", "plugins");
 
             return string.IsNullOrWhiteSpace(pluginPath) ? null : Path.Combine(pluginPath,
                 HookStatus.StateDirectoryName, HookStatus.StateFileName);

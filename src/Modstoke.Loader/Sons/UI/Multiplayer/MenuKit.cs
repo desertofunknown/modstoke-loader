@@ -82,8 +82,42 @@ namespace Modstoke.Loader
         private static float _nextFontSearch;
 
         internal static Sprite Brush => Live(ref _brush, "Brush Wide");
-        /// <summary>The game's soft round brush: a dark one behind a word keeps it readable over the bright world.</summary>
-        internal static Sprite Glow => Live(ref _glow, "Brush Radial");
+        /// <summary>
+        /// A soft shadow, full in the middle and easing to nothing at its edge: a dark one behind a word keeps it readable
+        /// over the bright world. Drawn here, as the game's radial brush has a painted, torn edge that shows as a smudge
+        /// once the world behind is bright.
+        /// </summary>
+        internal static Sprite Glow
+        {
+            get
+            {
+                if (_glow != null && _glow) return _glow;
+                const int side = 128;
+                var colors = new Color32[side * side];
+                for (var y = 0; y < side; y++)
+                for (var x = 0; x < side; x++)
+                {
+                    // A rounded square, so a wide plate keeps its shadow along its length, eased with a smooth step.
+                    var u = MathF.Abs((x + 0.5f) / side * 2f - 1f);
+                    var v = MathF.Abs((y + 0.5f) / side * 2f - 1f);
+                    var reach = MathF.Pow(u * u * u * u + v * v * v * v, 0.25f);
+                    var t = Math.Clamp((reach - 0.42f) / 0.58f, 0f, 1f);
+                    var alpha = 1f - t * t * (3f - 2f * t);
+                    colors[y * side + x] = new Color32(255, 255, 255, (byte)MathF.Round(alpha * alpha * 255f));
+                }
+                var texture = new Texture2D(side, side, TextureFormat.RGBA32, true)
+                {
+                    wrapMode = TextureWrapMode.Clamp,
+                    filterMode = FilterMode.Trilinear,
+                    hideFlags = HideFlags.HideAndDontSave
+                };
+                texture.SetPixels32(colors);
+                texture.Apply(true, true);
+                _glow = Sprite.Create(texture, new Rect(0, 0, side, side), new Vector2(0.5f, 0.5f), 100f, 0, SpriteMeshType.FullRect);
+                _glow.hideFlags = HideFlags.HideAndDontSave;
+                return _glow;
+            }
+        }
 
         internal static TMP_FontAsset Bold
         {
@@ -241,7 +275,7 @@ namespace Modstoke.Loader
 
         /// <summary>
         /// A dark soft glow behind a box, spilling past it by <paramref name="spill"/> on every side, deeper in high
-        /// contrast. Without the game's soft brush there is no glow at all, since a plain dark box would look broken.
+        /// contrast.
         /// </summary>
         internal static Image GlowBehind(RectTransform rect, float spill, float alpha = 0.6f)
         {
@@ -385,14 +419,12 @@ namespace Modstoke.Loader
             return rect;
         }
 
-        /// <summary>Finds the game's brush and glow while a world comes up, so that no panel built in play has to look.</summary>
+        /// <summary>Finds the game's brush, and draws the glow, while a world comes up, so that no panel built in play has to.</summary>
         internal static void WarmSprites()
         {
-            var brush = Brush != null;
-            var glow = Glow != null;
-            if (brush && glow) return;
-            var missing = brush ? "soft brush isn't" : glow ? "brush stroke isn't" : "brush stroke and soft brush aren't";
-            RuntimeEntryPoint.LogSource?.LogInfo("Menus: the game's " + missing + " loaded in this world; panels built in it go without.");
+            _ = Glow;
+            if (Brush != null) return;
+            RuntimeEntryPoint.LogSource?.LogInfo("Menus: the game's brush stroke isn't loaded in this world; panels built in it go without.");
         }
 
         // A sprite the game's list lacks, or one that went with the title scene, is looked for among everything loaded:

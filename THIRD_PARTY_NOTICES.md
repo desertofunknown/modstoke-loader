@@ -16,6 +16,9 @@ This project is built around public mod-loader components and preserves their li
 - **SemanticVersioning** by Adam Reeve: MIT. Source: `https://github.com/adamreeve/semver.net`
 - **RedLoader/SonsSdk compatibility helpers** (`Alt.Json.dll`, `GLTF.dll`) remain pinned library inputs from the local RedLoader compatibility cache. They are not rebuilt by the owned compatibility projects. RedLoader credits the GLTF helper as a modified UnityGLTF-derived component.
 - **RedManager** by Toni Macaroni: Apache-2.0. Source: `https://github.com/ToniMacaroni/RedManager`
+- **DualSense trigger effects**: the controller service in `src/Modstoke.Controllers` encodes adaptive trigger effects the way Nielk1's TriggerEffectGenerator worked them out: MIT.
+- **libopus** 1.6.1 by Xiph.Org, Skype Limited, Octasic, Jean-Marc Valin, Timothy B. Terriberry, CSIRO, Gregory Maxwell, Mark Borgerding, Erik de Castro Lopo, Mozilla and Amazon: BSD-3-Clause (`LICENSES/BSD-3-Clause.txt`). The controller service builds it from the unmodified release files in `src/Modstoke.Controllers/vendor/opus` to play sound on a DualSense's speaker over Bluetooth. Source: `https://opus-codec.org`
+- **DualSense Bluetooth audio**: the controller service's Bluetooth haptics and speaker reports follow the layouts SAxense, DS5Dongle and DualSense Zen documented.
 
 OpenACAI-authored bridge and packaging source is licensed as `GPL-3.0-or-later`.
 

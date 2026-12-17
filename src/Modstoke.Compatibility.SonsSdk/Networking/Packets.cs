@@ -40,6 +40,14 @@ public static class Packets
         ?.GetProperty("EnforcesClientRelayPolicy", BindingFlags.Public | BindingFlags.Static)
         ?.GetValue(null) is true);
 
+    /// <summary>
+    /// While a NetEvent's Read runs on a client: the Steam ID of the player whose packet the host relayed, or 0 for one
+    /// the host sent itself. A relayed packet arrives from the host's connection, so check this before trusting one as
+    /// the host's. A Modstoke host names the sender to Modstoke clients it admitted; any other host relays without
+    /// saying, so there 0 proves nothing. Always 0 on the host, where fromConnection is the sender.
+    /// </summary>
+    public static ulong RelayedFrom { get; internal set; }
+
     internal static readonly Dictionary<int, NetRegistration> RegisteredEvents = new();
 
     private static readonly Lazy<ISdkPacketFallbackDriver> FallbackDriver = new(() =>

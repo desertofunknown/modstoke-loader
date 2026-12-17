@@ -48,6 +48,13 @@ namespace Modstoke.Loader
             return BindingNames.Name(path);
         }
 
+        /// <summary>The button's name among the front end's icons ("LB", "A"), as <see cref="KeyTag"/> takes it.</summary>
+        internal static string IconName(GamepadButton button)
+        {
+            var index = Array.IndexOf(PadBinding.Buttons, button);
+            return index < 0 ? "" : Icons[index];
+        }
+
         /// <summary>The button's Input System path, as the game's bindings hold it.</summary>
         internal static string PathOf(GamepadButton button)
         {

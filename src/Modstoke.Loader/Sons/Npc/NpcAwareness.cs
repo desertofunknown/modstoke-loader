@@ -83,6 +83,17 @@ public static partial class NpcAwareness
     public static AwarenessLevel Level(int npcId, PlayerKey player)
         => Pairs.TryGetValue((npcId, player), out var pair) ? pair.Shown : AwarenessLevel.Unaware;
 
+    /// <summary>How long before the last awareness pass (five a second) one NPC last had one player in sight, from the
+    /// game's own list of what the actor saw lately (authority).</summary>
+    /// <returns>False when the NPC is not within 60 m of the player or has no sight of them in that list.</returns>
+    public static bool TryReadSeen(int npcId, PlayerKey player, out float seconds)
+    {
+        seconds = float.PositiveInfinity;
+        if (!Pairs.TryGetValue((npcId, player), out var pair) || !pair.InRange || float.IsPositiveInfinity(pair.SeenAge)) return false;
+        seconds = pair.SeenAge;
+        return true;
+    }
+
     internal static void ClearLocal()
     {
         if (_local.Length == 0) return;

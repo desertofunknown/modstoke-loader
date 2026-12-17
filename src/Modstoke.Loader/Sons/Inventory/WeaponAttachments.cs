@@ -82,6 +82,9 @@ namespace Modstoke.Sons
 
         /// <summary>Runs when it comes off, and when the weapon object carrying it is destroyed (unequip, drop, unload).</summary>
         public Action<WeaponAttachmentContext> OnDetached { get; init; }
+
+        /// <summary>What it does to the gun carrying it (kick, weight, magazine, loudness); null for nothing.</summary>
+        public WeaponAttachmentHandling Handling { get; init; }
     }
 
     public sealed class WeaponAttachmentContext
@@ -211,6 +214,8 @@ namespace Modstoke.Sons
                         return false;
                     }
                 EnsureHooks();
+                if (spec.Handling is { Rounds: not 0 }) WeaponCapacity.Watch();
+                if (spec.Handling is { Loudness: > 1 }) WeaponNoise.Watch();
                 if (!Alive(_templates))
                 {
                     _templates = new GameObject("Modstoke weapon attachments");

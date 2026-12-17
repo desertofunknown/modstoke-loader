@@ -98,7 +98,8 @@ public static partial class WorldRecords
         if (CheckThread() != WorldRecordStatus.Success) return null;
         Reset(null);
         if (type == SaveGameType.MultiplayerClient) return null;
-        var frame = new WorldRecordLoad();
+        _fromSave = true;
+        var frame = new WorldRecordLoad { Directory = directory };
         _load = frame;
         try
         {
@@ -135,15 +136,24 @@ public static partial class WorldRecords
                 return;
             }
             _manager = frame.Manager;
+            _loadedDirectory = frame.Directory;
             if (!frame.Seen && !frame.AbsenceProven)
             {
                 _faulted = true;
-                _lastProblem = "The game skipped a possibly existing Modstoke world record. Recover or reload the world before saving.";
+                _lastProblem = "The game skipped a possibly existing Modstoke world record; saves wait until it can be read from the save again.";
+                _recoverable = true;
+                if (!TryRecover()) RefusedSaves.Paused();
                 return;
             }
             _faulted = frame.Faulted;
             _preservedData = frame.Faulted ? frame.RawData : null;
-            if (frame.Faulted) return;
+            if (frame.Faulted)
+            {
+                // Two inputs can't be told apart from the files either; anything else may read from the save now.
+                _recoverable = _preservedData == null && !frame.Duplicate;
+                if (_preservedData == null && !TryRecover()) RefusedSaves.Paused();
+                return;
+            }
             // A missing serializer entry is an older world with no records, not the previous world's data.
             _records = frame.Records ?? new Dictionary<string, string>(StringComparer.Ordinal);
             _revision = frame.Revision;
@@ -161,7 +171,7 @@ public static partial class WorldRecords
             if (CheckThread() != WorldRecordStatus.Success)
                 throw new InvalidOperationException("World record save hooks are unavailable on this thread.");
             if (_load != null || _save != null) throw new InvalidOperationException("A world save or load is already active.");
-            if (_faulted && _preservedData == null)
+            if (_faulted && _preservedData == null && !TryRecover())
                 throw new InvalidOperationException("Unreadable world records must be recovered before saving.");
             EnsureRegistered();
             if (!SaveGameManager.TryGetInstance(out var manager) || manager == null || manager.WasCollected || !manager)
@@ -217,7 +227,8 @@ public static partial class WorldRecords
             frame.Faulted = true;
             // One retained payload cannot preserve multiple conflicting inputs.
             frame.RawData = null;
-            _lastProblem = "Duplicate world record serializer input. Reload or recover the world before saving.";
+            frame.Duplicate = true;
+            _lastProblem = "Duplicate world record serializer input. Reload the world before saving.";
             return;
         }
         frame.Seen = true;
@@ -233,6 +244,100 @@ public static partial class WorldRecords
             frame.Faulted = true;
             ReportProblem("Saved Modstoke world records could not be read", error);
         }
+    }
+
+    /// <summary>
+    /// Reads the world's records straight from the save it loaded from, when the native load didn't hand them over: a
+    /// sync tool or antivirus holding the file during the check, or an entry the game skipped. Records that decode come
+    /// back; bytes that don't are kept and saved back untouched; a save proven to hold none starts empty. Mods waiting
+    /// on <see cref="TryGetCurrent"/> then get the world. Tried after the load and again before each save.
+    /// </summary>
+    private static bool TryRecover()
+    {
+        if (!_recoverable || !_faulted || _preservedData != null || string.IsNullOrWhiteSpace(_loadedDirectory)) return false;
+        try
+        {
+            var payload = ReadSavedPayload(_loadedDirectory);
+            if (payload == null)
+            {
+                if (!RecordsProvenAbsent(_loadedDirectory)) return false;
+                _records = new Dictionary<string, string>(StringComparer.Ordinal);
+                _revision = 0;
+                _current = new WorldRecordContext(Guid.NewGuid(), _generation);
+            }
+            else
+            {
+                var data = SaveGameManager.Deserialize<ModSaveData>(payload);
+                var raw = data?.ModData.Get() ?? throw new InvalidOperationException("Missing native world record carrier.");
+                try
+                {
+                    Decode(raw, out var worldId, out var revision, out var records);
+                    _records = records;
+                    _revision = revision;
+                    _current = new WorldRecordContext(worldId, _generation);
+                }
+                catch (Exception error)
+                {
+                    // Kept as it is: saves go on and write these bytes back untouched, as for a load that couldn't read them.
+                    _preservedData = raw;
+                    _recoverable = false;
+                    ReportProblem("World records read again from the save are unreadable and are kept as they are", error);
+                    RefusedSaves.Recovered();
+                    return true;
+                }
+            }
+            _faulted = false;
+            _recoverable = false;
+            _lastProblem = null;
+            Modstoke.Loader.RuntimeEntryPoint.LogSource?.LogInfo("Modstoke world records were read again from the save, so saving works.");
+            RefusedSaves.Recovered();
+            return true;
+        }
+        catch (Exception error)
+        {
+            ReportProblem("World records could not be read again from the save", error);
+            return false;
+        }
+    }
+
+    // The serializer's JSON as the game hands it over, from the places the game reads it: its own file in the archive,
+    // the archive's main file, then the loose files the game falls back to. Null when none holds it.
+    private static string ReadSavedPayload(string directory)
+    {
+        var uniqueName = SerializedName + "SaveData.json";
+        var archivePath = Path.Combine(directory, "SaveData.zip");
+        if (ExistsForInspection(archivePath))
+        {
+            using var archive = ZipFile.OpenRead(archivePath);
+            foreach (var name in new[] { uniqueName, "SaveData.json" })
+            {
+                var entry = archive.GetEntry(name);
+                if (entry == null) continue;
+                using var stream = entry.Open();
+                var payload = PayloadIn(stream, entry.Length);
+                if (payload != null) return payload;
+            }
+        }
+        foreach (var name in new[] { uniqueName, "SaveData.json" })
+        {
+            var path = Path.Combine(directory, name);
+            if (!ExistsForInspection(path)) continue;
+            using var stream = File.OpenRead(path);
+            var payload = PayloadIn(stream, stream.Length);
+            if (payload != null) return payload;
+        }
+        return null;
+    }
+
+    private static string PayloadIn(Stream stream, long length)
+    {
+        if (length <= 0 || length > 67108864) return null;
+        using var document = JsonDocument.Parse(stream, new JsonDocumentOptions { MaxDepth = 64 });
+        return document.RootElement.ValueKind == JsonValueKind.Object
+            && document.RootElement.TryGetProperty("Data", out var data) && data.ValueKind == JsonValueKind.Object
+            && data.TryGetProperty(SerializedName, out var payload) && payload.ValueKind == JsonValueKind.String
+            ? payload.GetString()
+            : null;
     }
 
     private static bool RecordsProvenAbsent(string directory)
@@ -302,6 +407,8 @@ public static partial class WorldRecords
 
 internal sealed class WorldRecordLoad
 {
+    internal string Directory;
+    internal bool Duplicate;
     internal IntPtr Manager;
     internal bool Completed;
     internal bool Seen;

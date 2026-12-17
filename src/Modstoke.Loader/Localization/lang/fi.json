@@ -86,6 +86,10 @@
     "refusedToast": "Tämän maailman tallennusta ei voitu ladata. Poistu niminäyttöön palauttaaksesi aiemman tallennuksen.",
     "clientDamagedToast": "Tallennuksesi tällä palvelimella näyttää vioittuneelta. Sen aiemmat kopiot ovat tallessa.",
     "clientRefusedToast": "Tallennustasi tällä palvelimella ei voitu ladata. Sen aiemmat kopiot ovat tallessa.",
+    "notSavedToast": "Tätä maailmaa ei tallennettu: sen Modstoke-tietoja ei voitu lukea, ja tallennus niiden päälle voisi hävittää ne. Modstoke yrittää uudelleen seuraavalla tallennuksella.",
+    "playerNotSavedToast": "Hahmoasi ei tallennettu: Modstoke ei voinut tallentaa sen esinetietoja turvallisesti. Tiedot ovat lokissa.",
+    "savingPausedToast": "Tallennus on keskeytetty: tämän maailman Modstoke-tietoja ei voitu lukea latauksessa. Modstoke yrittää uudelleen jokaisella tallennuksella.",
+    "savingResumedToast": "Tämän maailman Modstoke-tiedot saatiin sittenkin luettua, joten tallennus toimii taas.",
     "checking": "Tarkistetaan tallennusta…",
     "noOther": "Mikään aiempi kopio ei poikkea tästä tallennuksesta. Valitse Jatka uudelleen, jos haluat kokeilla sitä sellaisenaan."
   },
@@ -210,6 +214,7 @@
       "narrationSpeed": { "name": "Lukunopeus", "about": "Kuinka nopeasti ääni lukee." },
       "narrationDetails": { "name": "Lue kuvaukset", "about": "Asetuksen nimen ja arvon jälkeen ääni lukee, mitä asetus tekee ja mikä sen oletus on." },
       "narrationMessages": { "name": "Lue pelin viestit", "about": "Pelatessa ääni lukee pelin viestit ja ilmoitukset niiden ilmestyessä: poimitut esineet, vihjeet, tavoitteet ja varoitukset sekä viestin mainitseman näppäimen." },
+      "narrationLook": { "name": "Lue, mitä katsot", "about": "Pelatessa, kun katse pysähtyy johonkin, ääni kertoo, mitä toimintonäppäin tekisi: sen esineen nimen, jonka se poimisi, kuten köyden tai kepin, tai mitä se tekisi, kuten avaisi tai nukkuisi." },
       "highContrast": { "name": "Suuri kontrasti", "about": "Modstoken valikot saavat tummemman taustan, kirkkaamman toissijaisen tekstin sekä selvemmät viivat ja laatikot, ja pelin viestit, bannerit ja tilakyltit ovat tummemmilla pohjilla, jotta ne erottuvat maailmasta paremmin." },
       "reduceMotion": { "name": "Vähennä valikoiden liikettä", "about": "Modstoken valikoissa valinta hyppää liukumisen sijaan, teksti ei enää nytkähdä eikä välky, näkymät tulevat esiin nousematta ja latauskuvat pysyvät paikallaan." },
       "loadingScreen": { "name": "Latausnäyttö", "about": "Modstoken latausnäyttö, jossa on kuvia saaresta ja omia kuviasi, tai pelin oma latausnäyttö." },
@@ -1115,6 +1120,14 @@
     "later": "Myöhemmin",
     "hungTitle": "DirectX 12 lakkasi vastaamasta",
     "hungBody": "Näytönohjain lakkasi vastaamasta DirectX 12:lla viime kerralla, ja peli sulkeutui. Seuraavasta käynnistyksestä alkaen peli käyttää taas DirectX 11:tä, kuten se on julkaistu.",
+    "crashTitle": "Peli sulkeutui virheeseen",
+    "crashBody": "Viime kerralla {mod} pysäytti pelin virheeseen. Jos niin käy uudelleen, poista {mod} käytöstä Modit-valikossa.",
+    "openMods": "Avaa Modit",
+    "safeTitle": "Käynnistetty ilman joitakin modeja",
+    "safeBody": "Peli sulkeutui kahdesti peräkkäin ennen kuin pääsit pelaamaan, joten tämä käynnistys jättää pois: {mods}. Poista ne käytöstä, tai pidä ne, niin ne ladataan taas seuraavalla käynnistyksellä.",
+    "safeAll": "kaikki modit",
+    "safeMore": { "one": "{count} muu", "other": "{count} muuta" },
+    "turnOff": "Poista käytöstä",
     "quit": "Lopeta"
   },
 
@@ -1200,6 +1213,7 @@
       "players": "Pelaajat",
       "ping": "Ping",
       "pingValue": "{ping} ms",
+      "rules": "Säännöt: {preset}",
       "modstoke": "Modstoke",
       "full": "Täynnä"
     },
@@ -1241,7 +1255,8 @@
     "noModContent": "ei modisisältöä",
     "title": {
       "modsDontMatch": "Modit eivät täsmää",
-      "couldNotJoin": "Liittyminen ei onnistunut"
+      "couldNotJoin": "Liittyminen ei onnistunut",
+      "networkBan": "Verkkoporttikielto"
     },
     "modsDiffer": "Modisi eivät täsmää tämän palvelimen modien kanssa.",
     "install": "Asenna {mods}.",
@@ -1271,6 +1286,20 @@
     "checkNeedsMore": "Tämän palvelimen Modstoke-liittymistarkistus vaatii jotain, mitä Modstokesi ei tarjoa.",
     "checkMismatch": "Tämän palvelimen Modstoke-liittymistarkistus ei vastaa sinun tarkistustasi.",
     "checkBrokeOff": "Modstoken liittymistarkistus tämän palvelimen kanssa katkesi."
+  },
+
+  "bans": {
+    "refused": "Tilisi on Modstoken porttikieltolistalla, jota tämä palvelin noudattaa: {category}, {ends}. Valita osoitteessa",
+    "until": "{date:g} UTC asti",
+    "permanent": "pysyvästi",
+    "category": {
+      "movement": "liikehuijaus",
+      "damage": "vahinkohuijaus",
+      "items": "esinehuijaus",
+      "building": "rakennushuijaus",
+      "evasion": "porttikiellon kiertäminen",
+      "other": "muu syy"
+    }
   },
 
   "content": {
@@ -1322,12 +1351,97 @@
       "all": "Kaikki"
     }
   },
+  "water": {
+    "rule": {
+      "section": "Vesi",
+      "name": "Sukellus",
+      "about": "Miten kehosi kestää veden alla. Vanilla on peli sellaisenaan: kun ilma loppuu, kuolet heti. Kamppailu antaa muutaman sekunnin taistelun ilmasta, joka maksaa terveyttä, kunnes pääset pintaan. Tarina, Selviytyminen ja Todellinen antavat sinulle sukeltajan kehon: ilmarengas näyttää hengityksen tarpeen, kun sen takana oleva happi riittää pidempään, kylmä vesi aiheuttaa sokin ja turruttaa raajat, ja korvat on tasattava matkalla alas. Tarina on armollinen ja tasaa korvat puolestasi; Todellinen käyttää todellisia hengityksenpidätyksiä ja voi viedä tajunnan nousussa.",
+      "vanilla": "Vanilla",
+      "struggle": "Kamppailu",
+      "story": "Tarina",
+      "survival": "Selviytyminen",
+      "real": "Todellinen"
+    },
+    "rescue": {
+      "prompt": "Vedä {name} pintaan",
+      "someone": "joku"
+    },
+    "diver": {
+      "ears": "Korvat",
+      "burst": "Puhjennut tärykalvo",
+      "cold": "Kylmä vesi",
+      "numb": "Turtuneet raajat",
+      "equalizeHint": "Korviin sattuu: tasaa paine",
+      "locked": "Liian syvällä tasaamiseen: nouse vähän",
+      "tooFast": "Laskeudut liian nopeasti tasataksesi",
+      "noseKey": "Tasaa korvat, tyhjennä maski",
+      "noseAbout": "Painallus tasaa korvat laskeutuessa, kuten sukeltaja puristaa nenää ja puhaltaa: parin metrin välein, ennen kuin sattuu. Pidettynä tulvineen maskin kanssa se puhaltaa veden maskista nenän kautta, mikä vie osan hengityksestä.",
+      "flooded": "Maski on täynnä vettä: pidä pohjassa tyhjentääksesi"
+    }
+  },
   "hud": {
     "section": "HUD",
     "breakFree": "Pidä pohjassa vapautuaksesi",
+    "pickupFull": "Täynnä",
+    "pages": {
+      "items": "Esineet",
+      "gear": "Varusteet",
+      "weapons": "Aseet",
+      "weaponsNumbered": "Aseet {page}",
+      "building": "Rakentaminen"
+    },
+    "prompt": {
+      "open": "Avaa",
+      "unlock": "Avaa lukko",
+      "climb": "Kiipeä",
+      "row": "Souda",
+      "refill": "Täydennä",
+      "fill": "Täytä",
+      "drink": "Juo",
+      "sleep": "Nuku",
+      "noSleep": "Et voi nukkua nyt",
+      "save": "Tallenna",
+      "store": "Varastoi",
+      "feed": "Ruoki",
+      "reload": "Lataa",
+      "trigger": "Laukaise",
+      "take": "Ota",
+      "push": "Työnnä",
+      "ride": "Liu'u",
+      "drive": "Aja",
+      "getIn": "Nouse kyytiin",
+      "grab": "Tartu",
+      "carry": "Kanna",
+      "kick": "Potkaise",
+      "revive": "Elvytä",
+      "helpUp": "Auta ylös",
+      "tapShoulder": "Napauta olkaa",
+      "giveItem": "Anna esine",
+      "orders": "Käskyt",
+      "light": "Sytytä tuli",
+      "cook": "Kokkaa",
+      "reset": "Viritä uudelleen",
+      "breakFree": "Vapaudu"
+    },
     "waitForSave": "Hetki: tämän pudottanut pelaaja tallentaa vielä.",
     "readKey": "{message}. Näppäin: {key}",
     "readButton": "{message}. Painike: {key}",
+    "magazines": {
+      "filled": "Painettu sisään {rounds} patruunaa: {full}/{carried} lipasta täynnä.",
+      "full": "Lippaasi ovat jo täynnä.",
+      "none": "Sinulla ei ole sopivia irtopatruunoita.",
+      "remote": "Lippaita voi toistaiseksi täyttää vain omassa maailmassasi."
+    },
+    "speedloaders": {
+      "filled": "Ladattu {rounds} patruunaa: {full}/{carried} pikalataajaa täynnä.",
+      "full": "Pikalataajasi ovat jo täynnä.",
+      "none": "Sinulla ei ole sopivia irtopatruunoita.",
+      "remote": "Pikalataajia voi toistaiseksi täyttää vain omassa maailmassasi."
+    },
+    "brass": {
+      "gathered": "Poimit {count} tyhjää hylsyä.",
+      "full": "Taskuihisi ei mahdu enempää hylsyjä."
+    },
     "profile": {
       "name": "HUD",
       "about": "Kuinka paljon näyttö näyttää. Immersiivinen jättää näytölle vain viestit ja siirtää muun kelloon; Kenttä näyttää tärkeän niin kauan kuin se on tärkeää; Täysi näyttää aina kaiken.",
@@ -1342,5 +1456,32 @@
     "about": "Mitä käsissäsi olevat metalli- ja kiiltävät pinnat heijastavat. Ympäristö näyttää taivasta niin paljon kuin sitä näkyy, puiden alla himmeämmin ja luolissa ja suojissa tummana. Alkuperäinen pitää kaikkialla pelin ainoan metsäheijastuksen. Silloin joidenkin Modstoke Armoryn aseiden tumma metalli näyttää lähes mustalta.",
     "surroundings": "Ympäristö",
     "original": "Alkuperäinen"
+  },
+  "controller": {
+    "section": "Ohjaimen tuntuma",
+    "triggers": { "name": "Mukautuvat liipaisimet", "about": "Kuinka tiukasti DualSensen liipaisimet vastustavat: jokaisen aseen liipaisimen laukeamiskohta, jousen jänteen paino, kuollut liipaisin tyhjällä aseella. 0 %:ssa liipaisimet pysyvät vapaina." },
+    "triggerRumble": { "name": "Liipaisimien värinä", "about": "Kuinka voimakkaasti liipaisimet itse potkaisevat ampuessa: Xbox-ohjaimen liipaisinmoottorit, surina DualSensen liipaisimessa. 0 %:ssa vain ohjaimen runko värisee." },
+    "textures": { "name": "HD-haptiikka", "about": "Kuinka voimakkaasti USB-kaapelilla liitetty DualSense välittää kahvoihinsa tuntuman tapahtumista: aseen lukon, askeleet soralla, sateen, moottorisahan moottorin. 0 %:lla jää vain tärinä." },
+    "world": { "name": "Maailma kahvoissa", "about": "HD-haptiikalla tunnet jokaisen askeleen alustan mukaan (ruoho, sora, puu, metalli, lumi, vesi), alastulon painon ja päällesi sataneen sateen." },
+    "speaker": { "name": "Ohjaimen kaiutin", "about": "Ääniä DualSensen kaiuttimesta USB:n kautta: ystävät radiopuhelimessa, oman radiosi naksahdus, tyhjän aseen naksahdus, kiikaritähtäimen tornin naksut. Ohjaimen liitäntään kytketyt kuulokkeet ottavat ne sen sijaan. 0 sammuttaa sen." },
+    "light": { "name": "Ohjaimen valo", "about": "DualSensen valo näyttää terveytesi vihreästä punaiseen ja sykkii, kun olet lähellä kuolemaa." },
+    "gyro": {
+      "section": "Gyrotähtäys",
+      "mode": { "name": "Gyrotähtäys", "about": "Käännä näkymää kääntämällä DualSensea, tarkkaan tähtäykseen tikun lisäksi. Tähdätessä toimii vain ase nostettuna, Aina aina kun voit katsella ympärillesi.", "off": "Pois", "aiming": "Tähdätessä", "always": "Aina" },
+      "speed": { "name": "Gyron nopeus", "about": "Kuinka paljon näkymä kääntyy jokaista ohjaimen kääntöastetta kohden: 1×:llä näkymä kääntyy yhtä paljon kuin ohjain. Kiikaritähtäimet hidastavat sitä kuten tikkua." },
+      "invert": { "name": "Käännä gyron pystysuunta", "about": "Ohjaimen etuosan kallistaminen ylös kääntää näkymää alas." },
+      "touch": { "name": "Kosketuslevy pitää tähtäyksen", "about": "Kun sormi on kosketuslevyllä, gyro pysähtyy, joten voit siirtää ohjaimen mukavaan asentoon liikuttamatta näkymää." }
+    },
+    "touchpad": {
+      "section": "Kosketuslevyn eleet",
+      "enabled": { "name": "Kosketuslevyn eleet", "about": "Pyyhkäise DualSensen kosketuslevyä ylös, alas, vasemmalle tai oikealle tai napauta sitä kahdella sormella alla oleville toiminnoille. Kosketuslevyn painallus tekee yhä sen, mitä se on aina tehnyt." },
+      "up": "Pyyhkäisy ylös",
+      "down": "Pyyhkäisy alas",
+      "left": "Pyyhkäisy vasemmalle",
+      "right": "Pyyhkäisy oikealle",
+      "tap": "Kahden sormen napautus",
+      "gesture": "Mitä tämä ele tekee maailmassa. Kun inventaario tai kirja on auki, niiden oma ele sulkee ne.",
+      "action": { "nothing": "Ei mitään", "inventory": "Inventaario", "gps": "GPS", "book": "Selviytymiskirja", "light": "Sytytin tai taskulamppu", "photo": "Valokuvatila" }
+    }
   }
 }

@@ -136,13 +136,19 @@ the installed runtime and release package; ownership is not runtime acceptance.
 - RedLoader's chainloader contracts forward initialization and the native scene
   hook to Modstoke Preloader, and mod execution and post-Unity startup to Core.
   Virtual callbacks, shared processor state, completion events and the original
-  native-call order remain intact. Unlike upstream, the scene hook is not removed
-  after it fires: Unity, interop calls and mod threads all enter
-  `il2cpp_runtime_invoke`, so no unhook point is provably free of callers. It is
-  applied as a process-lifetime gateway, an activation error retains it rather
-  than releasing reachable storage, and after the one-time start it only
-  forwards to the original. Core binding is deferred until
-  execution; arming the hook does not load game-facing Core types. This does not
+  native-call order remain intact. Unity, interop calls and mod threads all enter
+  `il2cpp_runtime_invoke`, so no unhook point is provably free of callers, and
+  upstream's unhook right after the trigger lands while Unity's loading thread
+  is busy. The hook is applied as a process-lifetime gateway, an activation error
+  retains it rather than releasing reachable storage, and after the one-time
+  start it only forwards to the original. Every call through it costs about
+  12 ns, which a world's 0.5-2 million calls a second turn into about 0.07 ms a
+  frame, so Core gives the function its code back once the title has been up and
+  still for 3 seconds: a count of the callers per thread found none but the main
+  thread there. The trampoline and callback stay rooted for calls already inside,
+  and a failure keeps the hook. A dedicated server keeps it. Core binding is
+  deferred until execution; arming the hook does not load game-facing Core
+  types. This does not
   activate the standalone Red chainloader in either suite startup mode. The
   explicit Red compatibility switch still selects the SDK processor, not that
   chainloader. The matching owned modules are required.
@@ -1228,6 +1234,46 @@ product names and technical identifiers are retained verbatim.
   OpenACAI managed bootstrap through hostfxr. Its proxy export stubs are
   generated from `native_host_exports.def` by `build.rs`, which also owns the
   cdylib-only DEF linker arguments.
+  It reads `doorstop_config.ini` from its own folder and resolves relative paths
+  there. Installed, that is the game folder. Loaded from another folder (a
+  starter that sets that folder as the DLL directory before it starts the game),
+  it leaves the game folder alone. Unity then reads a copy of `boot.config`
+  beside the host (or at `boot_config_override`): made from the game's at every
+  start, keeping keys the Loader added to it, with legacy graphics jobs on a
+  DirectX 12 start. UnityPlayer's `CreateFileW` import is pointed at the copy, as
+  UnityDoorstop's `boot_config_override` does, and `MODSTOKE_BOOT_CONFIG` tells
+  the Loader where it is. The Preloader finds the host by its
+  `OpenACAI_IsIl2CppBootstrapWindow` export, wherever it was loaded from.
+- The Modstoke home is the folder that holds Modstoke's own `Modstoke\`,
+  `BepInEx\` and `dotnet\` folders. It is found from where the runtime is (the
+  folder above `Modstoke\Runtime`), so an installed copy's home is the game
+  folder and nothing changes for it. Started from another folder, every part
+  follows: the native host's log, state and settings, the Bootstrap
+  (`MODSTOKE_HOME`, set for the process), BepInEx's root (config, plugins,
+  patchers, interop cache, logs), Modstoke's Mods and UserData, RedLoader's
+  Mods, Libs and UserData, the console endpoint and the mods' settings files.
+  The game folder is then only read: the executable, `_Data`, `GameAssembly.dll`
+  and the metadata.
+- `modstoke-run.exe` (`src/Modstoke.Runner`, Rust, no dependencies) is that
+  starter. Run from a home with no arguments, it starts the game the home was
+  moved from; as a Steam launch option (`"<home>\modstoke-run.exe" %command%`)
+  it starts the exe Steam names; `--vanilla` starts it without Modstoke. It
+  refuses while the game folder has a `winhttp.dll` of its own, which Windows
+  would load first. `modstoke-run move-in <game folder>` moves an installed copy
+  into a home (`%LOCALAPPDATA%\Modstoke\<game>` unless `--home` names one):
+  `Modstoke\`, `BepInEx\`, `dotnet\`, the native host and its config into
+  `boot\` (relative paths pointed one level up), RedLoader's `Mods\`, `Libs\`,
+  `UserData\` and `_Redloader\`, the package's own files where their SHA-256
+  still matches `openacai-loader-files.json`, and Modstoke's old logs. The
+  game's files, other tools' files and anything the player changed stay. Every
+  item is listed in `modstoke-home.txt` before anything moves, so
+  `modstoke-run move-out` puts back a whole or a part-done move, the game's own
+  `doorstop_config.ini` byte for byte if the home's copy is unchanged. Moves are
+  renames on one drive and copy, check, delete across drives. It refuses another
+  loader's `winhttp.dll`, a running game or server, and anything Vortex's
+  `vortex.deployment.json` still lists (purge in Vortex first). A folder whose
+  host is gone gets the one in `boot\` beside the runner and a new config.
+  `modstoke-run status` shows where each item is.
 - `Modstoke.Bootstrap` owns the managed bootstrap boundary and
   default preloader orchestration. The Rust host enters
   `Doorstop.Entrypoint.Start()` in the OpenACAI bootstrap assembly, which writes
@@ -1294,6 +1340,23 @@ product names and technical identifiers are retained verbatim.
   Modstoke-native packages and legacy compatibility roots. It publishes resolver
   state with native package and legacy root metadata instead of leaving resolver
   policy embedded inside the bootstrap plugin.
+  Mods share the default load context, so the first copy of a library any mod
+  loads is the one every mod gets. When a mod asks for a newer version than one
+  another mod's folder already loaded, and its own folder holds that version, it
+  gets its own copy in a load context of its own and the log says so (`X uses
+  its own Lib 2.0.0.0: another mod loaded 1.0.0.0 first ...`). Equal or newer
+  loaded versions, and platform assemblies, stay shared as before.
+- The native host's log (`Modstoke/Runtime/openacai-native-host.log`) starts
+  again once it passes 1 MB, keeping the last one as
+  `openacai-native-host.previous.log`. The DirectX 12 graphics jobs switch
+  writes `boot.config` beside itself and moves it into place.
+- The Preloader removes leftover `interop.openacai-backup-*` and staging folders
+  (and the same beside the Unity base libraries) when no replacement is pending:
+  under the generation lock it renames them aside, then deletes them on a
+  background thread, so a start isn't held up by gigabytes of old copies.
+- A crash report (`Modstoke/Runtime/crash-<utc>.json`) keeps only the last four
+  digits of Steam IDs and writes the Windows account's folder as
+  `%USERPROFILE%`, since it is the file people post when asking for help.
 - `Compatibility/RedLoader/EntrypointlessModPorts.cs` now owns known legacy mod compatibility
   ports that do not flow through the normal RedLoader host path. The FasterLogs
   IL2CPP registration/patch port is no longer embedded in the bootstrap

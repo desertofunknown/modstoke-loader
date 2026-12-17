@@ -46,11 +46,13 @@ namespace Modstoke.Loader
             _initialized = true;
             _mainThread = Environment.CurrentManagedThreadId;
             _initializedUtc = DateTimeOffset.UtcNow;
+            // Game clients keep crash reports and the last run's record too.
+            Run("HostCrash", HostCrash.Initialize);
+            Run("HostRun", HostRun.Initialize);
             if (!Enabled)
                 return;
             Run("HostOutput", HostOutput.Initialize);
             Run("HostEvents", HostEvents.Initialize);
-            Run("HostCrash", HostCrash.Initialize);
             Run("HostStatus", HostStatus.Initialize);
             Run("HostSave", HostSave.Initialize);
             Run("HostConfig", HostConfig.Initialize);
@@ -79,6 +81,7 @@ namespace Modstoke.Loader
                     Warn(action.Method.Name, "Host work " + action.Method.Name + " failed: " + error.Message);
                 }
             }
+            Run("HostRun.Tick", HostRun.Tick);
             if (!Enabled)
                 return;
             Run("HostPerf.Frame", HostPerf.Frame);
@@ -90,7 +93,10 @@ namespace Modstoke.Loader
 
         internal static void Shutdown()
         {
-            if (!_initialized || !Enabled)
+            if (!_initialized)
+                return;
+            Run("HostRun.Quit", HostRun.Quit);
+            if (!Enabled)
                 return;
             Run("HostSave.OnQuit", HostSave.OnQuit);
             Run("HostStatus.Shutdown", HostStatus.Shutdown);

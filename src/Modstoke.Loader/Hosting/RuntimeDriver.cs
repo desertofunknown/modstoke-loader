@@ -58,6 +58,7 @@ namespace Modstoke.Loader
             UnityLifecycle.InvokeLifecycle("Update.NativeMods", () => ModRuntime.Dispatch(ModRuntime.Hook.Update));
             UnityLifecycle.InvokeLifecycle("Update.Gui", UnityLifecycle.SyncGui);
             UnityLifecycle.InvokeLifecycle("LoaderStateRefresh", () => RuntimeEntryPoint.PumpLoaderStateRefresh());
+            UnityLifecycle.InvokeLifecycle("Update.StartHook", StartHook.Tick);
         }
 
         private void FixedUpdate()
@@ -93,6 +94,8 @@ namespace Modstoke.Loader
             UnityLifecycle.InvokeLifecycle("Quit.PreviewStage", PreviewStage.Shutdown);
             UnityLifecycle.InvokeLifecycle("Quit.PhotoMode", () => PhotoSession.EndCurrent("the game is quitting"));
             UnityLifecycle.InvokeLifecycle("Quit.ConsoleOverlay", ConsoleOverlay.Shutdown);
+            // The pad keeps a trigger's resistance and its light after the game is gone unless told otherwise.
+            UnityLifecycle.InvokeLifecycle("Quit.Controllers", global::Modstoke.Sons.Haptics.Shutdown);
             UnityLifecycle.InvokeLifecycle("Quit.Host", Host.Shutdown);
             UnityLifecycle.InvokeLifecycle("Quit.Console", RuntimeConsole.Shutdown);
             UnityLifecycle.InvokeLifecycle("Quit.Capture", () => PerformanceCapture.Stop("application-quit"));

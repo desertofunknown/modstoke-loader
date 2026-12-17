@@ -157,7 +157,8 @@ public static class ServerPlayerEnvironment
             if (GameplayAuthority.TryGetKey(joined.Session, out var key) && !into.Contains(key)) into.Add(key);
     }
 
-    /// <summary>Copies the clothing and armour item ids the player wears, one armour id per worn piece. Authority only.</summary>
+    /// <summary>Copies the clothing and armour item ids the player wears, one armour id per worn piece, with the dive gear
+    /// (<see cref="Diving.WornGear"/>) among the clothing. Authority only.</summary>
     /// <remarks>A joined player's are what their game shows everyone else, as the server keeps them.</remarks>
     public static bool TryCopyWorn(PlayerKey player, List<int> clothing, List<int> armour)
     {
@@ -170,6 +171,7 @@ public static class ServerPlayerEnvironment
         if (sample is not { Valid: true }) return false;
         clothing.AddRange(sample.Clothing);
         armour.AddRange(sample.Armour);
+        Diving.AddWorn(player, clothing);
         return true;
     }
 

@@ -72,7 +72,7 @@ internal static class StoreDocuments
         _index = null;
         OverBudgetLogged.Clear();
         var hasIndex = WorldRecords.ReadJson(context, IndexOwner, IndexName, out _) == WorldRecordStatus.Success;
-        if (!hasIndex && global::Sons.Gameplay.GameSetup.GameSetupManager.GameLoadedFromSave())
+        if (!hasIndex && WorldRecords.LoadedFromSave)
             RuntimeEntryPoint.LogSource?.LogInfo("Gameplay records: this save has none yet (made before them or without them), so every mod starts empty.");
         foreach (var document in All) Load(document, context);
         Raise(Loaded);

@@ -20,6 +20,13 @@ namespace Modstoke.Loader
         internal static readonly global::Modstoke.Loader.Packets Instance = new();
         public static bool EnforcesClientRelayPolicy => true;
         private const ushort PacketMarker = 6969;
+        /// <summary>
+        /// Enrollment capability bit: this client reads a relayed packet's sender. The host puts it, as
+        /// <see cref="RelayMark"/> and the sender's Steam ID, ahead of the target byte, and only for clients that offer
+        /// this bit, so RedLoader clients and older Loaders get the packet as SonsSdk always sent it.
+        /// </summary>
+        internal const ulong RelaySenderCapability = 1UL << 17;
+        private const byte RelayMark = 0xFE;
         // A gated client's SDK packets would only be counted and dropped by a server still holding it, so they wait
         // here, bounded, until it is admitted. The host keeps the same number for a client that hasn't shown a loader.
         private const int MaxHeldPackets = 32;
@@ -108,7 +115,9 @@ namespace Modstoke.Loader
 
         public void HandlePacket(UdpPacket packet, BoltConnection fromConnection)
         {
-            if (!TryReadHeader(packet, out var target, out var targetConnection, out var id))
+            ulong relayedFrom = 0;
+            if (!BoltNetwork.isServer && !TryReadRelayMark(packet, out relayedFrom)
+                || !TryReadHeader(packet, out var target, out var targetConnection, out var id))
                 return;
             if (BoltNetwork.isServer && !WithinBudget(fromConnection))
                 return;
@@ -145,7 +154,26 @@ namespace Modstoke.Loader
                 return;
             }
 
-            registration.ReadFunc(packet, fromConnection);
+            SdkPackets.RelayedFrom = relayedFrom;
+            try { registration.ReadFunc(packet, fromConnection); }
+            finally { SdkPackets.RelayedFrom = 0; }
+        }
+
+        // A relayed packet arrives from the host's connection like the host's own, so the host names its sender ahead of
+        // the header. Only the host relays, so a client reads the mark and the host never does.
+        private static bool TryReadRelayMark(UdpPacket packet, out ulong sender)
+        {
+            sender = 0;
+            if (!HasReadableBytes(packet, 1)) return false;
+            var position = packet.Ptr;
+            if (packet.ReadByte() != RelayMark)
+            {
+                packet.Ptr = position;
+                return true;
+            }
+            if (!HasReadableBytes(packet, 8)) return false;
+            sender = packet.ReadUInt() | (ulong)packet.ReadUInt() << 32;
+            return true;
         }
 
         internal static bool TryReadHeader(UdpPacket packet, out GlobalTargets target,
@@ -244,11 +272,13 @@ namespace Modstoke.Loader
 
             var broadcast = packet.Targets is GlobalTargets.Everyone or GlobalTargets.Others or GlobalTargets.AllClients;
             if (!broadcast && packet.Targets != GlobalTargets.OnlySelf) return;
+            UdpPacket marked = null;
             if (relayedFor != null)
             {
                 var recipients = CountRecipients(packet, skipConnection, broadcast);
                 if (recipients > 0 && !WithinBudget(relayedFor, recipients))
                     return;
+                marked = MarkRelay(packet.Packet, relayedFor);
             }
             var clients = BoltNetwork.clients.GetEnumerator();
             try
@@ -264,10 +294,32 @@ namespace Modstoke.Loader
                         continue;
                     }
                     if (Awaiting.Count > 0) SendAwaiting(connection);
-                    SendToConnection(connection, packet.Packet);
+                    SendToConnection(connection, marked != null
+                        && global::Modstoke.Sons.ClientEnrollment.Offers(connection, RelaySenderCapability) ? marked : packet.Packet);
                 }
             }
             finally { clients.Cast<Il2CppSystem.IDisposable>().Dispose(); }
+        }
+
+        // The relayed packet with its sender's Steam ID ahead of the target byte, or null when that would no longer fit
+        // one datagram (then every client gets it unmarked, as before).
+        private static UdpPacket MarkRelay(UdpPacket packet, BoltConnection sender)
+        {
+            var size = packet.Ptr;
+            var data = packet.Data;
+            if (size < 24 || data == null || data.WasCollected || size > data.Length * 8L) return null;
+            var steamId = GameServerManager.GetRegisteredClient(sender, out var steam) ? steam.m_SteamID : 0UL;
+            var bytes = (int)((size + 7L) / 8);
+            var marked = CreatePacketBuffer(bytes + 9, 0);
+            marked.WriteUShort(PacketMarker);
+            marked.WriteByte(RelayMark);
+            marked.WriteUInt((uint)steamId);
+            marked.WriteUInt((uint)(steamId >> 32));
+            marked.WriteByteArray(data, 2, bytes - 2);
+            marked.Ptr = size + 72;
+            try { RequireFits(marked); }
+            catch (ArgumentException) { return null; }
+            return marked;
         }
 
         private static bool Addressed(SdkPackets.EventPacket packet, BoltConnection connection, uint? skipConnection, bool broadcast)

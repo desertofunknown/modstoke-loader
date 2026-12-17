@@ -15,7 +15,8 @@ namespace Modstoke.Sons
     // (the inventory, each storage slot of a rack or shelf, the bag a dead player leaves), in the hotkey table and
     // lying in the world (DroppedItems).
     // Module records (ammunition, attachments, plating) are the same for both and stay as they are, so the save
-    // opens without the mod and shows the game's weapon.
+    // opens without the mod and shows the game's weapon; only the round a gun is loaded with is written as the round
+    // it replaces (WeaponItems.Rounds).
     internal static partial class WeaponItems
     {
         private static bool _hotkeysSaving;

@@ -11,6 +11,8 @@ using Modstoke.Sons.Gameplay;
 using Modstoke.Sons.Npc;
 using global::Sons.Ai.Vail;
 using global::Sons.Weapon;
+using global::Sons.Wearable.Armour;
+using TheForest.Utils;
 
 namespace Modstoke.Sons.Combat;
 
@@ -61,6 +63,11 @@ public sealed record ZoneTable(string Id, IReadOnlyList<int> Actors, IReadOnlyDi
 /// </remarks>
 public static class DamageZones
 {
+    /// <summary>
+    /// The actor type a zone table names for players' bodies. Another player's shot prices the nodes of a joined player's
+    /// copy with it, which is how the game prices that shot before it sends the hit to the player it struck.
+    /// </summary>
+    public const int PlayerActor = -1;
     internal const string SurveyFile = "combat-zones-survey.txt";
     private const int CacheLimit = 4096;
     private static readonly Dictionary<string, ZoneTable[]> ByOwner = new(StringComparer.Ordinal);
@@ -192,7 +199,8 @@ public static class DamageZones
         return found.Zone;
     }
 
-    // The attacker's side knows the node, not the actor: its actor is found once per node and kept with the zone.
+    // The attacker's side knows the node, not the actor: its actor is found once per node and kept with the zone. A node
+    // under another player's copy is a player's.
     internal static DamageZone OfLocal(DamageNode node, out ZoneEffect effect, out int typeId)
     {
         var key = node.GetInstanceID();
@@ -200,12 +208,29 @@ public static class DamageZones
         {
             if (Nodes.Count >= CacheLimit) Nodes.Clear();
             var actor = node.GetComponentInParent<VailActor>();
-            found = Resolve(node, actor is null || actor.WasCollected || !actor ? 0 : (int)actor._id);
+            found = Resolve(node, actor is null || actor.WasCollected || !actor ? OfPlayer(node) : (int)actor._id);
             Nodes[key] = found;
         }
         effect = found.Effect;
         typeId = found.TypeId;
         return found.Zone;
+    }
+
+    private static int OfPlayer(DamageNode node)
+    {
+        var setup = node.GetComponentInParent<BoltPlayerSetup>();
+        return setup is null || setup.WasCollected || !setup ? 0 : PlayerActor;
+    }
+
+    // A player's zone is the limb the round entered, not the node it struck: every node of a player is one Body.
+    internal static DamageZone OfPlayerAt(DamageNode node, UnityEngine.Vector3 point, UnityEngine.Vector3 path, out ZoneEffect effect)
+    {
+        effect = default;
+        if (!ByActor.TryGetValue(PlayerActor, out var table)) return DamageZone.Unknown;
+        var zone = PlayerBodyZones.At(node.GetComponentInParent<BoltPlayerSetup>(), point, path);
+        if (zone != DamageZone.Unknown && table.Zones.TryGetValue(zone, out effect)) return zone;
+        effect = default;
+        return DamageZone.Unknown;
     }
 
     // A zone the table names but doesn't describe stays native, as an unnamed node does.
@@ -234,7 +259,9 @@ public static class DamageZones
     internal static ServerHostReply Command(string[] args)
     {
         if (args.Length > 0 && args[0] == "survey") return Survey();
-        if (args.Length > 0 && args[0] != "list") return ServerHostReply.Fail("invalid-arguments", "combat.zones [list | survey]");
+        if (args.Length > 0 && args[0] == "body") return Bodies();
+        if (args.Length > 0 && args[0] == "armour") return Dress(args);
+        if (args.Length > 0 && args[0] != "list") return ServerHostReply.Fail("invalid-arguments", "combat.zones [list | survey | body | armour <npc id> [tier 0-4]]");
         var lines = new List<string> { "zones " + (_enabled ? "on" : "off") + ", " + ByActor.Count + " actor types covered, " + Nodes.Count + " nodes seen, "
             + Remote.Count + " joined player(s) applying them" };
         foreach (var (owner, tables) in ByOwner)
@@ -249,6 +276,53 @@ public static class DamageZones
         foreach (var (zone, effect) in table.Zones)
             yield return zone + " x" + (effect.Projectile > 0 ? F(effect.Projectile) : "1") + (effect.Stagger != 1 ? " stagger x" + F(effect.Stagger) : "")
                 + (effect.Limp > 0 ? " limp " + F(effect.Limp) + "s" : "") + (effect.Knockdown ? " knockdown" : "") + (effect.PopArmour ? " pops" : "");
+    }
+
+    // The player bodies this machine can read, limb by limb, as another player's shot is zoned on them.
+    private static ServerHostReply Bodies()
+    {
+        var text = new StringBuilder();
+        var local = LocalPlayer.Transform;
+        if (local is not null && !local.WasCollected && local) PlayerBodyZones.Describe(text, "this machine's own body", local);
+        var copies = 0;
+        foreach (var player in AiPlayers.All)
+        {
+            var setup = player.Setup;
+            if (setup is null || setup.WasCollected || !setup) continue;
+            PlayerBodyZones.Describe(text, "joined player copy " + ++copies, setup);
+        }
+        if (text.Length == 0) return ServerHostReply.Fail("unavailable", "No player body is loaded.");
+        text.Insert(0, ByActor.ContainsKey(PlayerActor) ? "player zone table loaded\n" : "no player zone table, so player hits keep the game's damage\n");
+        return ServerHostReply.Ok(null, text.ToString().TrimEnd());
+    }
+
+    // For a test of rounds against armour: a live creature dressed in one of the game's armour tiers (0 takes it off), as
+    // the game dresses one by level and season, on the authority; without a tier, the plates it wears.
+    private static ServerHostReply Dress(string[] args)
+    {
+        var tier = -1;
+        if (args.Length is < 2 or > 3 || !int.TryParse(args[1], NumberStyles.None, CultureInfo.InvariantCulture, out var id)
+            || args.Length == 3 && (!int.TryParse(args[2], NumberStyles.None, CultureInfo.InvariantCulture, out tier) || tier > 4))
+            return ServerHostReply.Fail("invalid-arguments", "combat.zones armour <npc id> [tier 0-4]");
+        if (!GameplayAuthority.IsAuthority) return ServerHostReply.Fail("unavailable", "Armour is dressed on the authority: run it on the host.");
+        var actor = NpcDirectory.FindActor(id);
+        if (actor is null || actor.WasCollected || !actor) return ServerHostReply.Fail("not-found", "npc " + id + " isn't near a player.");
+        var system = actor._armorSystem;
+        var armour = system is null || system.WasCollected || !system ? null : system.TryCast<NpcArmourSystem>();
+        if (armour is null) return ServerHostReply.Fail("unavailable", "npc " + id + " wears no armour of the game's.");
+        // The tier's pieces go on in a later frame, so the plates are listed by a second call.
+        if (tier >= 0)
+        {
+            armour.SetCurrentTier((NpcArmourSystem.Tier)tier, actor._worldSimUniqueId);
+            return ServerHostReply.Ok(null, "npc " + id + " is dressed in armour tier " + tier + "; combat.zones armour " + id + " lists its plates.");
+        }
+        var plates = new List<string>();
+        // The plates sit on the armour pieces the tier shows, each over the node it covers.
+        foreach (var plate in actor.GetComponentsInChildren<DamageNode>(false))
+            if (plate._isArmour)
+                plates.Add(plate._name + (plate._parentDamageNode is { WasCollected: false } under && under ? " over " + under._name : "")
+                    + " (" + plate._breakAmount.ToString("0.##", CultureInfo.InvariantCulture) + " to break" + (plate._isBroken ? ", broken)" : ")"));
+        return ServerHostReply.Ok(null, "npc " + id + " wears armour tier " + (int)armour.CurrentTier + ": " + (plates.Count == 0 ? "no plates" : string.Join(", ", plates)));
     }
 
     // Every actor type's prefab from the world's pools, then the live actors near players, which carry the armour the
@@ -284,6 +358,24 @@ public static class DamageZones
                 .Append(", health ").Append(F(health)).Append(", knockdown ").Append(actor._knockdownEnabled ? "on" : "off").Append('\n');
             nodes += Actor(text, actor, tracked.TypeId);
         }
+        // Players: this machine's own body and, on a server, each joined player's copy, which is what another player's
+        // shot meets.
+        var players = 0;
+        var stats = LocalPlayer.Stats;
+        if (stats is not null && !stats.WasCollected && stats)
+        {
+            players++;
+            text.Append("\n== player: this machine's own body\n");
+            nodes += Player(text, stats._damageController, stats.transform);
+        }
+        foreach (var player in AiPlayers.All)
+        {
+            var setup = player.Setup;
+            if (setup is null || setup.WasCollected || !setup) continue;
+            players++;
+            text.Append("\n== player: a joined player's copy\n");
+            nodes += Player(text, setup._damageController, setup.transform);
+        }
         var path = Path.Combine(LoaderPaths.UserDataDirectory, SurveyFile);
         try
         {
@@ -294,7 +386,8 @@ public static class DamageZones
         {
             return ServerHostReply.Fail("write-failed", path + ": " + error.Message);
         }
-        return ServerHostReply.Ok(null, types + " actor types and " + live + " live actors, " + nodes + " damage nodes written to " + path);
+        return ServerHostReply.Ok(null, types + " actor types, " + live + " live actors and " + players + " player bodies, " + nodes
+            + " damage nodes written to " + path);
     }
 
     private static int Actor(StringBuilder text, VailActor actor, int typeId)
@@ -311,6 +404,8 @@ public static class DamageZones
             var node = list[i];
             if (node is null || node.WasCollected || !node) continue;
             Node(text, node, typeId);
+            // The plate the game dressed the node in, which the controller's own list leaves out.
+            if (node._childDamageNode is { WasCollected: false } plate && plate && plate._isArmour && !list.Contains(plate)) Node(text, plate, typeId);
         }
         var stagger = actor._staggerController;
         var locations = stagger is null || stagger.WasCollected || !stagger ? null : stagger._locations;
@@ -329,6 +424,36 @@ public static class DamageZones
         return list.Count;
     }
 
+    // A player's nodes, each with its collider: the kind, the height of its middle above the player's feet and its size.
+    private static int Player(StringBuilder text, DamageController controller, UnityEngine.Transform root)
+    {
+        var list = controller is null || controller.WasCollected || !controller ? null : controller._damageNodes;
+        if (list is null || list.WasCollected)
+        {
+            text.Append("  no damage controller\n");
+            return 0;
+        }
+        var feet = root is null || root.WasCollected || !root ? 0f : root.position.y;
+        for (var i = 0; i < list.Count; i++)
+        {
+            var node = list[i];
+            if (node is null || node.WasCollected || !node) continue;
+            Node(text, node, PlayerActor);
+            var collider = node.GetComponent<UnityEngine.Collider>();
+            if (collider is null || collider.WasCollected || !collider)
+            {
+                text.Append("    no collider on ").Append(node.name).Append('\n');
+                continue;
+            }
+            var bounds = collider.bounds;
+            text.Append("    ").Append(collider.GetIl2CppType().Name).Append(" on ").Append(node.name).Append(", ")
+                .Append(collider.enabled ? "on" : "off").Append(", middle ").Append(F(bounds.center.y - feet)).Append(" m up, size ")
+                .Append(F(bounds.size.x)).Append(" x ").Append(F(bounds.size.y)).Append(" x ").Append(F(bounds.size.z))
+                .Append(", layer ").Append(collider.gameObject.layer).Append('\n');
+        }
+        return list.Count;
+    }
+
     private static void Node(StringBuilder text, DamageNode node, int typeId)
     {
         var map = node._nodeMap;
@@ -342,9 +467,11 @@ public static class DamageZones
             .Append(" | absorb ").Append(F(node._damageAbsorptionAmount))
             .Append(" | break ").Append(node._useBreak ? F(node._breakAmount) + (node._takeDamageAfterBreak ? " then damage" : "") : "-")
             .Append(" |").Append(node._isArmour ? " armour" : "").Append(node._canBlock ? " block" : "").Append(node._isBroken ? " broken" : "")
+            .Append(node._updateImpactDamage ? " passes on" : "")
             .Append(" | ").Append(parent is { WasCollected: false } p && p ? p._name : "-").Append(" > ").Append(child is { WasCollected: false } c && c ? c._name : "-")
             .Append(" | ").Append(node._impactAudioMaterial)
-            .Append(" | ").Append(table == null ? "native (no table)" : zone == DamageZone.Unknown ? "native (unnamed)" : zone.ToString());
+            .Append(" | ").Append(table == null ? "native (no table)" : typeId == PlayerActor ? "zoned by the limb the round enters"
+                : zone == DamageZone.Unknown ? "native (unnamed)" : zone.ToString());
         if (table != null && zone != DamageZone.Unknown && table.Zones.TryGetValue(zone, out var effect) && effect.Projectile > 0)
             text.Append(" x").Append(F(effect.Projectile)).Append(" of the node's");
         text.Append('\n');

@@ -105,10 +105,12 @@ namespace Modstoke.Loader
                 new("desktop", "Open the desktop console window.", true, false),
                 new("boltwidths", "Report the bit width of each networked item-id field (writes UserData/bolt-widths.txt).", true, false),
                 new("crafting", "crafting check: ask the crafting mat which recipe each mod recipe's ingredients would make.", true, false, true),
+                new("frontend", "frontend open custom|host: open the custom game or host page over the title; \"frontend show <tab> [row]\" shows a tab and row of it; \"frontend close\" closes the top screen (desktop console).", true, false, true),
                 new("language", "Show the language in use; \"language reload\" reads language files again.", true, false, true),
                 new("wakeup", "Show where a first death here would wake the player, the wake-up spots the game has loaded, and any wake-up under way.", true, false),
-                new("narration", "Show menu narration's setting, voice and last lines read; \"narration say <text>\" reads a line aloud.", true, false, true),
-                new("sounds", "The game's sound events: \"sounds events [text]\" writes every path to the Diagnostics folder in UserData, \"sounds heard [seconds]\" records each new sound heard with its distance and direction.", true, false, true),
+                new("narration", "Show menu narration's setting, voice and last lines read; \"narration say <text>\" reads a line aloud, \"narration look\" shows what looking reads now and the game's interaction marks near the view.", true, false, true),
+                new("sounds", "The game's sound events: \"sounds events [text]\" writes every path to the Diagnostics folder in UserData, \"sounds heard [seconds]\" records each new sound heard with its distance and direction, \"sounds output [mono|stereo [balance]]\" shows or sets the output mix with each speaker's level.", true, false, true),
+                new("safestart", "Show how the last run ended and whether this start left mods out; \"safestart off\" turns those mods off, \"safestart keep\" loads them again next start.", true, false, true),
                 new("photo", "photo open | close | shoot [screen|4k|...] | proof [size] (kept out of Pictures and Steam) | world [time 18:30|weather rain|clouds 0.6|fog 0.4|reset] | camera [eye|held|at x y z] [heading pitch metres mm] | status: drive photo mode and report its last photo.", true, false, true)
             };
             commands.AddRange(HostCommands.Catalog());
@@ -172,16 +174,22 @@ namespace Modstoke.Loader
                 {
                     var arguments = submission.Arguments.Trim();
                     var desktop = submission.Origin == ConsoleOrigin.DesktopConsole;
+                    var turnCog = arguments.StartsWith("try ", StringComparison.Ordinal);
+                    var named = turnCog || arguments.StartsWith("lay ", StringComparison.Ordinal) ? arguments[4..].Trim() : "";
+                    var itemIds = new List<int>();
+                    foreach (var word in named.Split(' ', StringSplitOptions.RemoveEmptyEntries))
+                        if (int.TryParse(word, out var itemId)) itemIds.Add(itemId);
+                        else { itemIds.Clear(); break; }
                     Report(submission, "Info", arguments == "check" ? CraftingRecipeRegistration.Check()
                         : desktop && arguments == "places" ? CraftingRecipeRegistration.Places()
                         : desktop && arguments == "mat" ? CraftingRecipeRegistration.MatState()
+                        : desktop && arguments == "cog" ? CraftingRecipeRegistration.Cog()
+                        : desktop && arguments.StartsWith("hover ", StringComparison.Ordinal) ? CraftingRecipeRegistration.Hover(arguments[6..].Trim())
                         : desktop && arguments.StartsWith("stock ", StringComparison.Ordinal)
                             ? CraftingRecipeRegistration.Stock(arguments[6..].Trim())
-                        : desktop && arguments.StartsWith("try ", StringComparison.Ordinal)
-                            ? CraftingRecipeRegistration.TryCraft(arguments[4..].Trim())
-                        : desktop && arguments.StartsWith("lay ", StringComparison.Ordinal)
-                            ? CraftingRecipeRegistration.TryCraft(arguments[4..].Trim(), turnCog: false)
-                            : "Usage: crafting check | crafting mat|places | crafting stock|lay|try <mod:key> (all but check: desktop console)");
+                        : desktop && itemIds.Count > 0 ? CraftingRecipeRegistration.TryCraftItems(itemIds, turnCog)
+                        : desktop && named.Length > 0 ? CraftingRecipeRegistration.TryCraft(named, turnCog)
+                            : "Usage: crafting check | crafting mat|places|cog | crafting hover <item id>|info|off | crafting stock|lay|try <mod:key> | crafting lay|try <item id> ... (all but check: desktop console)");
                     return;
                 }
                 if (text == "wakeup")
@@ -199,6 +207,12 @@ namespace Modstoke.Loader
                     Report(submission, "Info", LocalizationStartup.RunCommand(text.Substring("language".Length)));
                     return;
                 }
+                if (text == "frontend")
+                {
+                    Report(submission, "Info", submission.Origin == ConsoleOrigin.DesktopConsole ? FrontEnd.RunCommand(submission.Arguments)
+                        : "frontend: desktop console only.");
+                    return;
+                }
                 if (text == "narration")
                 {
                     Report(submission, "Info", Narration.RunCommand(submission.Arguments));
@@ -212,6 +226,11 @@ namespace Modstoke.Loader
                 if (text == "photo")
                 {
                     Report(submission, "Info", PhotoSession.RunCommand(submission.Arguments));
+                    return;
+                }
+                if (text == "safestart")
+                {
+                    Report(submission, "Info", HostRun.RunCommand(submission.Arguments));
                     return;
                 }
                 if (text == "steamrules" || text.StartsWith("steamrules ", StringComparison.Ordinal))

@@ -16,11 +16,14 @@ namespace Modstoke.Preloader
     internal sealed class DiskLogListener : ILogListener, ILogTarget
     {
         private const string TimestampFormat = "yyyy-MM-dd'T'HH:mm:ss.fffzzz";
-        private const int UnityDiagnosticRepeats = 3;
+        private const int UnityDiagnosticRepeats = 3, ProblemRepeats = 10;
         private const int MaxTrackedUnityDiagnostics = 4096;
-        private const int UnityDiagnostic = 1, FatalWaitMs = 500, DisposeWaitMs = 2000;
+        private const int UnityDiagnostic = 1, Problem = 2, FatalWaitMs = 500, DisposeWaitMs = 2000;
         private readonly object _sync = new object();
         private readonly Dictionary<(int Hash, int Length), int> _unityDiagnosticCounts = new();
+        private readonly Dictionary<(int Hash, int Length), int> _problemCounts = new();
+        private readonly long _maxBytes;
+        private long _bytes;
         private readonly bool _instantFlushing;
         private readonly bool _writeUnityLog;
         private readonly bool _writeUnityDiagnostics;
@@ -35,10 +38,11 @@ namespace Modstoke.Preloader
         private volatile bool _closed;
 
         private DiskLogListener(string filePath, LogLevel levels, bool instantFlushing,
-            bool writeUnityLog, bool writeUnityDiagnostics)
+            bool writeUnityLog, bool writeUnityDiagnostics, int maxSizeMegabytes)
         {
             FilePath = filePath;
             LogLevelFilter = levels;
+            _maxBytes = Math.Max(0, maxSizeMegabytes) * 1024L * 1024L;
             _instantFlushing = instantFlushing;
             _writeUnityLog = writeUnityLog;
             _writeUnityDiagnostics = writeUnityDiagnostics;
@@ -59,7 +63,7 @@ namespace Modstoke.Preloader
 
         internal static DiskLogListener TryCreate(string directory, LogLevel levels,
             bool append, bool instantFlushing, int fileLimit, bool writeUnityLog,
-            bool writeUnityDiagnostics, out string error)
+            bool writeUnityDiagnostics, int maxSizeMegabytes, out string error)
         {
             error = null;
             DiskLogListener listener = null;
@@ -71,7 +75,7 @@ namespace Modstoke.Preloader
                     string name = index == 0 ? "LogOutput.log" : $"LogOutput.{index}.log";
                     bool retainPrevious = !append && index == 0;
                     listener = new DiskLogListener(Path.Combine(directory, name), levels,
-                        instantFlushing, writeUnityLog, writeUnityDiagnostics);
+                        instantFlushing, writeUnityLog, writeUnityDiagnostics, maxSizeMegabytes);
                     lock (listener._sync)
                     {
                         try
@@ -86,9 +90,11 @@ namespace Modstoke.Preloader
                                 // Only the primary slot rotates history; numbered slots belong to concurrent runs.
                                 if (listener._stream.Length != 0)
                                     listener.RetainPreviousLog();
+                                listener.RetainPreviousEarlierPart();
                                 listener._stream.SetLength(0);
                                 listener._stream.Position = 0;
                             }
+                            listener._bytes = listener._stream.Length;
                         }
                         catch (IOException exception) when (OperatingSystem.IsWindows()
                             && ((exception.HResult & 0xffff) == 32 || (exception.HResult & 0xffff) == 33)
@@ -102,6 +108,9 @@ namespace Modstoke.Preloader
                         listener._writer = new StreamWriter(listener._stream, new UTF8Encoding(false));
                         listener._writer.WriteLine($"[{FormatTimestamp(DateTimeOffset.Now)}] [Session] " +
                             $"Process {Environment.ProcessId} started disk logging ({(append ? "append" : "fresh")}).");
+                        // An appended log can already be past the cap.
+                        if (listener._maxBytes > 0 && listener._bytes >= listener._maxBytes)
+                            listener.Roll(DateTimeOffset.Now);
                         if (instantFlushing)
                             listener._writer.Flush();
                         else
@@ -149,6 +158,53 @@ namespace Modstoke.Preloader
             }
         }
 
+        // The part of the last run before its log started again goes with it, so the two previous files are one run.
+        private void RetainPreviousEarlierPart()
+        {
+            string earlierPath = Path.ChangeExtension(FilePath, "earlier.log");
+            string previousPath = Path.ChangeExtension(FilePath, "previous.earlier.log");
+            try
+            {
+                if (File.Exists(earlierPath))
+                    File.Move(earlierPath, previousPath, true);
+                else if (File.Exists(previousPath))
+                    File.Delete(previousPath);
+            }
+            catch (Exception exception) { RecordError(exception); }
+        }
+
+        // A long run, or a mod that logs without pause, must not fill the disk. Past the cap the file's content moves to
+        // the earlier file, replacing the one before, and the log starts again. Called under _sync.
+        private void Roll(DateTimeOffset time)
+        {
+            _writer.Flush();
+            string earlierPath = Path.ChangeExtension(FilePath, "earlier.log");
+            string temporaryPath = earlierPath + ".tmp";
+            string kept;
+            try
+            {
+                // This file's own handle shares reading, so a second handle can copy it while the first stays open.
+                using (var current = new FileStream(FilePath, FileMode.Open, FileAccess.Read, FileShare.ReadWrite))
+                using (var earlier = new FileStream(temporaryPath, FileMode.Create, FileAccess.Write, FileShare.None))
+                    current.CopyTo(earlier);
+                File.Move(temporaryPath, earlierPath, true);
+                kept = "what came before is in " + Path.GetFileName(earlierPath) + ".";
+            }
+            catch (Exception exception)
+            {
+                // A full disk is the case the cap is for: the log still starts again, without the earlier part.
+                RecordError(exception);
+                try { File.Delete(temporaryPath); }
+                catch { /* The next roll replaces it. */ }
+                kept = "what came before could not be kept: " + exception.Message;
+            }
+            _stream.SetLength(0);
+            _stream.Position = 0;
+            _bytes = 0;
+            _writer.WriteLine($"[{FormatTimestamp(time)}] [Session] The log reached {_maxBytes / (1024 * 1024)} MB and " +
+                "starts again; " + kept);
+        }
+
         public void LogEvent(object sender, LogEventArgs eventArgs) =>
             LogEvent(sender, eventArgs, DateTimeOffset.Now);
 
@@ -160,7 +216,7 @@ namespace Modstoke.Preloader
                 return;
 
             string text;
-            bool unityDiagnostic;
+            bool unityDiagnostic, problem;
             try
             {
                 if ((eventArgs.Level & LogLevelFilter) == LogLevel.None
@@ -172,6 +228,7 @@ namespace Modstoke.Preloader
                         || (eventArgs.Level & (LogLevel.Warning | LogLevel.Error | LogLevel.Fatal)) == LogLevel.None))
                     return;
 
+                problem = !unityDiagnostic && (eventArgs.Level & (LogLevel.Warning | LogLevel.Error)) != LogLevel.None;
                 // Formatting can execute plugin code, so keep it outside the writer lock.
                 text = $"{eventArgs}";
             }
@@ -182,7 +239,8 @@ namespace Modstoke.Preloader
                 return;
             }
 
-            LogWriter.Enqueue(new LogLine(this, timestamp, text, Detail: unityDiagnostic ? UnityDiagnostic : 0));
+            LogWriter.Enqueue(new LogLine(this, timestamp, text,
+                Detail: unityDiagnostic ? UnityDiagnostic : problem ? Problem : 0));
             // A fatal line is often the last before the process goes down: it is in the file when the call returns.
             if ((eventArgs.Level & LogLevel.Fatal) != LogLevel.None)
                 LogWriter.Drain(FatalWaitMs);
@@ -193,7 +251,8 @@ namespace Modstoke.Preloader
             lock (_sync)
             {
                 var text = line.Text;
-                if (_disposed || _failed || line.Detail == UnityDiagnostic && !AdmitUnityDiagnostic(ref text))
+                if (_disposed || _failed || line.Detail == UnityDiagnostic && !AdmitUnityDiagnostic(ref text)
+                    || line.Detail == Problem && !AdmitProblem(ref text))
                     return;
                 try
                 {
@@ -204,6 +263,12 @@ namespace Modstoke.Preloader
                     _writer.Write(timestampBuffer.Slice(0, timestampLength));
                     _writer.Write("] ");
                     _writer.WriteLine(text);
+                    if (_maxBytes > 0)
+                    {
+                        _bytes += timestampLength + 4 + Encoding.UTF8.GetByteCount(text);
+                        if (_bytes >= _maxBytes)
+                            Roll(line.Time);
+                    }
                     if (_instantFlushing)
                         _writer.Flush();
                 }
@@ -227,6 +292,31 @@ namespace Modstoke.Preloader
             _unityDiagnosticCounts[key] = ++count;
             if (count == UnityDiagnosticRepeats)
                 text += " (Repeated; further identical Unity diagnostics are not written.)";
+            return true;
+        }
+
+        // A warning or error that comes back on every frame or call (a patch that keeps throwing, a mod that logs the
+        // same failure) is written ten times, then at each power of ten with its count.
+        private bool AdmitProblem(ref string text)
+        {
+            var key = (StringComparer.Ordinal.GetHashCode(text), text.Length);
+            _problemCounts.TryGetValue(key, out var count);
+            if (count == 0 && _problemCounts.Count >= MaxTrackedUnityDiagnostics)
+                _problemCounts.Clear();
+            _problemCounts[key] = ++count;
+            if (count < ProblemRepeats)
+                return true;
+            if (count == ProblemRepeats)
+            {
+                text += " (Written 10 times; from here only at 100, 1000 and so on.)";
+                return true;
+            }
+            var rest = count;
+            while (rest % 10 == 0)
+                rest /= 10;
+            if (rest != 1)
+                return false;
+            text += $" (Written {count:N0} times.)";
             return true;
         }
 

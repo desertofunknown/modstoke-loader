@@ -32,7 +32,8 @@ namespace Modstoke.Sons
     /// state and its normalized time, the state it is fading into and how far, the layer's weight and the animator
     /// parameters those states' keys run over; samples those states' keys, blends them as the animator blends the states,
     /// and turns each arm and finger bone by that on top of the game's pose. The hand that carries what is held moves on it:
-    /// the held thing is put back where the game had it, so a weapon and its sights stay where the game drew them. Nothing
+    /// the held thing is put back where the game had it, so a weapon and its sights stay where the game drew them, unless
+    /// a state's "held" keys move it from there, blended as its hand keys are (a revolver brought in to the other hand). Nothing
     /// is searched, eased or carried from one frame to the next, so the same animation frame always gives the same pose, the
     /// first frame something is held as much as any later one, and a state with no keys leaves the game's pose exactly. Arms
     /// and the held thing go back to the game's pose once the main camera has drawn, so nothing the game reads in its update
@@ -89,6 +90,21 @@ namespace Modstoke.Sons
             internal Hand Carrier;
             internal Transform Mount;
             internal int[] Layers = Array.Empty<int>();
+            // Per layer, the state it read last and the one it played before that, for the entries kept for a state's
+            // arrival from another.
+            internal int[] Was = Array.Empty<int>(), Before = Array.Empty<int>();
+            // Per layer, whether it plays or fades into a state with an entry kept for a condition ("when"), and as it came
+            // into the first of them, whether the held weapon had no round loaded and whether its reload would seat a carried
+            // magazine or speedloader; and the weapon, once found.
+            internal bool[] InWhen = Array.Empty<bool>(), Empty = Array.Empty<bool>(), Loader = Array.Empty<bool>();
+            internal global::Sons.Weapon.RangedWeapon Weapon;
+            // Each prop's object under the held item (HandTrack.Props), found when played and looked for again now and
+            // then while one is missing (LookAt, a frame).
+            internal Transform[] Parts = Array.Empty<Transform>();
+            // Each prop's object of the held item it is laid on, if it names one.
+            internal Transform[] Ons = Array.Empty<Transform>();
+            internal int[] Shown = Array.Empty<int>();
+            internal int LookAt;
             internal bool Removed { get; private set; }
 
             public void Dispose()
@@ -130,6 +146,11 @@ namespace Modstoke.Sons
         private static Vec _mountPosition;
         private static Quat _mountRotation;
         private static bool _mountWritten;
+        // Where this frame's states move the held thing from the game's place, if any moves it ("held" keys): a shift and a
+        // turn about the carrying wrist, along that hand's axes as the game posed it.
+        private static bool _heldMoved;
+        private static Vec _heldShift;
+        private static Quat _heldTurn = Quat.Identity;
         private static Camera _camera;
         private static Il2CppSystem.Action<ScriptableRenderContext, Camera> _endCamera;
         private static bool _puttingBack, _putBackFailed;
@@ -214,6 +235,7 @@ namespace Modstoke.Sons
                 // The arms and the held thing as the game posed them, should the main camera not have drawn the last frame.
                 PutBackAll();
                 putBack = Stopwatch.GetTimestamp();
+                _heldMoved = false;
                 if (_faulted || !_enabled || Playing.Count == 0 || !Bound()) return;
                 Play(Playing[^1]);
             }
@@ -255,23 +277,92 @@ namespace Modstoke.Sons
 
         private static double Milliseconds(long ticks) => ticks * 1000.0 / Stopwatch.Frequency;
 
+        // Whether the held item's ranged weapon has no round loaded, as the game counts them (none for an item without one).
+        private static bool Unloaded(Played played)
+        {
+            try
+            {
+                var weapon = Weapon(played);
+                var ammo = weapon != null && Live(weapon) ? weapon._ammo : null;
+                return ammo != null && ammo._currentCount <= 0;
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        // Whether a reload of the held weapon would seat one of its carried magazines or speedloaders (WeaponMagazines).
+        private static bool Loading(Played played)
+        {
+            try
+            {
+                var weapon = Weapon(played);
+                return weapon != null && Live(weapon) && WeaponMagazines.WillSwap(weapon);
+            }
+            catch (Exception)
+            {
+                return false;
+            }
+        }
+
+        private static global::Sons.Weapon.RangedWeapon Weapon(Played played)
+        {
+            var weapon = played.Weapon;
+            if (weapon is null || !Live(weapon))
+            {
+                var held = played.Held;
+                weapon = played.Weapon = held != null && Live(held) ? held.GetComponentInChildren<global::Sons.Weapon.RangedWeapon>(true) : null;
+            }
+            return weapon;
+        }
+
         private static void Play(Played played)
         {
             var track = played.Track;
             var animator = _animatorObject;
             _read = 0;
-            foreach (var layer in played.Layers)
+            if (played.Was.Length != played.Layers.Length)
             {
+                played.Was = new int[played.Layers.Length];
+                played.Before = new int[played.Layers.Length];
+                played.InWhen = new bool[played.Layers.Length];
+                played.Empty = new bool[played.Layers.Length];
+                played.Loader = new bool[played.Layers.Length];
+            }
+            for (var l = 0; l < played.Layers.Length; l++)
+            {
+                var layer = played.Layers[l];
                 // The base layer reads 0 and always counts whole.
                 var reading = new LayerReading { Layer = layer, Weight = layer == 0 ? 1 : LayerWeight(animator, layer) };
                 var info = StateInfo(animator, layer, CurrentState);
-                reading.State = info.m_FullPath;
+                var now = info.m_FullPath;
+                if (now != played.Was[l])
+                {
+                    played.Before[l] = played.Was[l];
+                    played.Was[l] = now;
+                }
+                var fading = InTransition(animator, layer);
+                var next = fading ? StateInfo(animator, layer, NextState) : default;
+                // The rounds loaded, and whether the reload will seat a magazine or speedloader, are read as the layer comes
+                // into (or starts to fade into) a state with an entry kept for a condition, and hold while it stays in such
+                // states: a reload fills the gun partway through, and the loader it took is empty after.
+                var inWhen = track.HasWhen(now) || fading && track.HasWhen(next.m_FullPath);
+                if (inWhen && !played.InWhen[l])
+                {
+                    played.Empty[l] = Unloaded(played);
+                    played.Loader[l] = track.HasLoader && Loading(played);
+                }
+                played.InWhen[l] = inWhen;
+                var empty = inWhen && played.Empty[l];
+                var loader = inWhen && played.Loader[l];
+                // A state's entry for the way the layer came into it (the reload after the empty gun's), if it has one.
+                reading.State = track.Arrived(now, played.Before[l], empty, loader);
                 reading.Time = info.m_NormalizedTime;
                 reading.Parameters = Parameters(animator, track.Find(reading.State));
-                if (InTransition(animator, layer))
+                if (fading)
                 {
-                    var next = StateInfo(animator, layer, NextState);
-                    reading.Next = next.m_FullPath;
+                    reading.Next = track.Arrived(next.m_FullPath, now, empty, loader);
                     reading.NextTime = next.m_NormalizedTime;
                     reading.Fade = TransitionTime(animator, layer);
                     reading.NextParameters = Parameters(animator, track.Find(reading.Next));
@@ -283,6 +374,7 @@ namespace Modstoke.Sons
             var carried = played.Carrier != null && Live(played.Mount);
             _mount = carried ? played.Mount : null;
             _mountObject = carried ? played.Mount.Pointer : IntPtr.Zero;
+            _heldMoved = carried && track.MovesHeld && EvaluateHeld(track, readings, out _heldShift, out _heldTurn);
             for (var side = 0; side < 2; side++)
             {
                 var hand = side == 0 ? _right : _left;
@@ -295,8 +387,17 @@ namespace Modstoke.Sons
                 else if (hand.Claimed > 0)
                     for (var b = 0; b < Bones; b++) turns[b] = HandTrack.Blend(turns[b], Quat.Identity, hand.Claimed);
                 _sampling += Stopwatch.GetTimestamp() - sampling;
-                Write(hand, turns, turned, carried && played.Carrier == hand);
+                var carries = carried && played.Carrier == hand;
+                // A claimed carrying hand gives the held thing back to the game's place as far as it gives back its turns.
+                if (carries && _heldMoved && hand.Claimed >= 1) _heldMoved = false;
+                else if (carries && _heldMoved && hand.Claimed > 0)
+                {
+                    _heldShift *= 1 - hand.Claimed;
+                    _heldTurn = HandTrack.Blend(_heldTurn, Quat.Identity, hand.Claimed);
+                }
+                Write(hand, turns, turned, carries);
             }
+            if (track.Props.Length > 0) PlaceProps(played, readings);
         }
 
         // The values of the animator parameters a state's keys run over.
@@ -322,8 +423,9 @@ namespace Modstoke.Sons
                 var next = reading.Fade > 0 ? track.Find(reading.Next) : null;
                 var hasCurrent = current != null && HandTrack.Sample(current, side, reading.Time, reading.Parameters, Current);
                 var hasNext = next != null && HandTrack.Sample(next, side, reading.NextTime, reading.NextParameters, Next);
-                // A crossfade's own keys, by how far it has gone, on top of the two states' blend.
-                var fade = reading.Fade > 0 ? track.FindFade(reading.State, reading.Next) : null;
+                // A crossfade's own keys, by how far it has gone, on top of the two states' blend (found by the states' own
+                // hashes: an entry kept for an arrival has a key of its own).
+                var fade = reading.Fade > 0 ? track.FindFade(current?.Hash ?? reading.State, next?.Hash ?? reading.Next) : null;
                 var hasFade = fade != null && HandTrack.Sample(fade, side, reading.Fade, default, Across);
                 // A layer whose states have no keys for this hand takes what the layers under it gave out by its weight, as
                 // the animator lets its pose override theirs.
@@ -347,9 +449,58 @@ namespace Modstoke.Sons
             return turned;
         }
 
+        // Where the layer's states move the held thing from the game's place: each layer's state's "held" keys blended into
+        // the one it fades into by the fade, then over what the layers under it gave by its weight, as Evaluate blends a
+        // hand's turns (a state without them counts as no move). False where none of them moves it.
+        private static bool EvaluateHeld(HandTrack track, ReadOnlySpan<LayerReading> readings, out Vec shift, out Quat turn)
+        {
+            shift = Vec.Zero;
+            turn = Quat.Identity;
+            var moved = false;
+            foreach (var reading in readings)
+            {
+                if (reading.Weight <= 0) continue;
+                var current = track.Find(reading.State);
+                var next = reading.Fade > 0 ? track.Find(reading.Next) : null;
+                Vec layerShift = Vec.Zero, nextShift = Vec.Zero;
+                Quat layerTurn = Quat.Identity, nextTurn = Quat.Identity;
+                var hasCurrent = current != null && HandTrack.SampleHeld(current, reading.Time, out layerShift, out layerTurn);
+                var hasNext = next != null && HandTrack.SampleHeld(next, reading.NextTime, out nextShift, out nextTurn);
+                if (!hasCurrent && !hasNext)
+                {
+                    if (!moved) continue;
+                    shift *= 1 - reading.Weight;
+                    turn = HandTrack.Blend(turn, Quat.Identity, reading.Weight);
+                    continue;
+                }
+                if (reading.Fade > 0)
+                {
+                    layerShift = Vec.Lerp(layerShift, nextShift, reading.Fade);
+                    layerTurn = HandTrack.Blend(layerTurn, nextTurn, reading.Fade);
+                }
+                shift = reading.Weight >= 1 ? layerShift : Vec.Lerp(shift, layerShift, reading.Weight);
+                turn = reading.Weight >= 1 ? layerTurn : HandTrack.Blend(turn, layerTurn, reading.Weight);
+                moved = true;
+            }
+            return moved;
+        }
+
+        // The held thing moved from where the game had it by the states' "held" keys: turned about the carrying wrist and
+        // shifted, both along that hand's axes as the game posed it (read before its arm is turned).
+        private static void MoveHeld(Hand hand, ref Vec at, ref Quat turn)
+        {
+            var m = LocalToWorld(hand.Native[2]);
+            var wrist = new Vec(m.m03, m.m13, m.m23);
+            var axes = Rotation(m);
+            var spin = Quat.Normalize(axes * _heldTurn * Quat.Conjugate(axes));
+            at = wrist + Vec.Transform(at - wrist, spin) + Vec.Transform(_heldShift, axes);
+            turn = Quat.Normalize(spin * turn);
+        }
+
         // The turns on top of the game's pose. Finger bones are read and written where turned, and given back the game's
         // pose where no longer turned if nothing wrote them since; the arm's bones are read as the game posed them (put back
-        // after the last frame's draw) and, on the hand that carries the held thing, it is put back where the game had it.
+        // after the last frame's draw) and, on the hand that carries the held thing, it is put back where the game had it,
+        // or where the states' "held" keys move it from there.
         private static void Write(Hand hand, Quat[] turns, uint turned, bool carries)
         {
             // The rig's first touch in the frame, timed apart: it waits for any of the game's own jobs still working the
@@ -381,7 +532,8 @@ namespace Modstoke.Sons
                 hand.Applied[b] = turns[b];
             }
             for (var b = 0; b < ArmBones; b++) hand.Applied[b] = (turned >> b & 1) != 0 ? turns[b] : Quat.Identity;
-            if ((turned & 7) == 0) return;
+            var moves = carries && _heldMoved;
+            if ((turned & 7) == 0 && !moves) return;
             if (carries)
             {
                 var m = LocalToWorld(_mountObject);
@@ -392,6 +544,7 @@ namespace Modstoke.Sons
                     _mountPosition = LocalPosition(_mountObject);
                     _mountRotation = LocalRotation(_mountObject);
                 }
+                if (moves) MoveHeld(hand, ref heldAt, ref heldTurn);
                 Arm(hand, turns, turned);
                 SetPositionAndRotation(_mountObject, heldAt, heldTurn);
                 _mountWritten = true;
@@ -432,6 +585,7 @@ namespace Modstoke.Sons
         {
             PutBack(_right, drawn);
             PutBack(_left, drawn);
+            PutBackProps();
             if (!_mountWritten) return;
             _mountWritten = false;
             if (!Live(_mount)) return;
@@ -551,6 +705,7 @@ namespace Modstoke.Sons
             SetLocalPosition(wrist, LocalPosition(wrist));
             var m = LocalToWorld(wrist);
             SetPositionAndRotation(wrist, new Vec(m.m03, m.m13, m.m23), Rotation(m));
+            if (PropEngine()) SetLocalScale(wrist, LocalScale(wrist));
             FrameCount();
             _endCamera ??= (Action<ScriptableRenderContext, Camera>)EndCamera;
         }
@@ -616,6 +771,7 @@ namespace Modstoke.Sons
             for (var i = 0; _animator != null && i < _animator.layerCount; i++)
                 if (Array.IndexOf(played.Track.Layers, _animator.GetLayerName(i)) >= 0) layers.Add(i);
             played.Layers = layers.ToArray();
+            FindParts(played);
         }
 
         private static bool Alive(Hand hand) => hand == null || Live(hand.Bones[2]);
@@ -734,6 +890,10 @@ namespace Modstoke.Sons
                 .Append(string.Join(", ", played.Track.Layers)).Append(')');
             if (played.Carrier != null) text.Append(", carried by ").Append(played.Carrier.Prefix);
             if (Live(played.Mount)) text.Append(" from ").Append(played.Mount.name);
+            if (_heldMoved)
+                text.Append(string.Format(CultureInfo.InvariantCulture, ", moved {0:0} mm and {1:0.0} deg from the game's place", _heldShift.Length() * 1000,
+                    2 * MathF.Acos(Math.Min(Math.Abs(_heldTurn.W), 1)) * 180 / MathF.PI));
+            DescribeProps(text, played);
             for (var i = 0; i < _read; i++)
             {
                 var r = _readings[i];

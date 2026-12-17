@@ -11,7 +11,7 @@ using Vector3 = System.Numerics.Vector3;
 namespace Modstoke.Sons.Gameplay;
 
 /// <summary>What a server sees its joined players do: felled trees, finished builds, pickups, revives, Kelvin's finished
-/// orders, sleep, days, deaths and movement.</summary>
+/// orders, sleep, days, deaths, movement, and the hits it routes to them.</summary>
 /// <remarks>
 /// Server only, game thread. Each event names the account the game registered for the player's connection, carries that
 /// connection as its session, and is ServerObserved. A hook call with no remote connection is the listen host's own
@@ -97,6 +97,7 @@ internal static class RemoteFeeders
         ServerConstruction.CompletionObserved += OnCompletion;
         ServerPickups.Destroying += OnPickup;
         ServerPlayerRevives.Receiving += OnRevive;
+        ServerPlayerHits.Receiving += OnPlayerHit;
         ServerCompanions.Receiving += OnCompanionOrder;
         ServerCompanions.Observed += OnCompanionObserved;
         ServerSleep.Receiving += OnSleep;
@@ -353,6 +354,26 @@ internal static class RemoteFeeders
         catch (Exception error) { GameplayRuntime.ReportHandler("remote revives", error); }
     }
 
+    // A hit the server routes to a joined player, as asked for: the player's own machine then decides whether it was
+    // blocked and what it costs. The listen host's own player is told by its own machine's hit instead.
+    private static void OnPlayerHit(PlayerHitRequest request)
+    {
+        try
+        {
+            if (request.RequestedDamage <= 0) return;
+            var target = request.RoutedEntityNetworkId ?? request.RequestedTargetNetworkId;
+            if (target == 0 || !TryFindPlayer(target, out var binding) || binding.IsLocalPlayer || binding.PlayerSession is not { } session
+                || !GameplayAuthority.TryGetKey(session, out var key)) return;
+            Held.Add((new GameplayEvent
+            {
+                Kind = GameplayEventKind.PlayerHurt, Actor = key, Session = session.ConnectionId, Trust = Trust.ServerObserved,
+                Amount = request.RequestedDamage, Key = Combat.CombatHooks.HurtKey((ImpactType)request.RequestedImpactType),
+                Position = request.ClaimedAttackerPosition
+            }, () => request.IsRejected));
+        }
+        catch (Exception error) { GameplayRuntime.ReportHandler("remote player hits", error); }
+    }
+
     private static bool TryFindPlayer(ulong networkId, out PlayerHandle binding)
     {
         foreach (var player in ServerSessions.Players)
@@ -437,9 +458,11 @@ internal static class RemoteFeeders
             _jumpHours = hours;
         }
         if (now - _sleptAt > SleepWindow || now - _jumpedAt > SleepWindow) return;
+        // The game cuts a sleep short between the sleep event and the jump it makes instead.
+        var interrupted = GameplayFeeders.InterruptedSince(Math.Min(_sleptAt, _jumpedAt) - 1f) ? GameplayFeeders.Interrupted : null;
         _sleptAt = _jumpedAt = float.NegativeInfinity;
         foreach (var (key, sample) in Samples)
-            if (sample.Alive) Publish(Remote(GameplayEventKind.Slept, key, sample.Connection) with { Amount = (float)_jumpHours });
+            if (sample.Alive) Publish(Remote(GameplayEventKind.Slept, key, sample.Connection) with { Amount = (float)_jumpHours, Key = interrupted });
     }
 
     private static void OnDay(int day)

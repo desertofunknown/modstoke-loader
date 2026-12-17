@@ -82,6 +82,65 @@ namespace Modstoke.Preloader
             return detail;
         }
 
+        // Under the generation lock with no replacement pending, no backup or staging folder beside the destination
+        // belongs to a replacement: these are leftovers, many from before backups were removed after validation (a full
+        // interop copy each). Each is renamed aside at once and deleted on a worker, so gigabytes don't hold up the start;
+        // a start that ends first leaves the renamed ones for the next.
+        internal static void SweepLeftovers(string destination)
+        {
+            destination = NormalizeDestination(destination);
+            if (File.Exists(destination + ".openacai-replacement.json"))
+                return;
+            var parent = Path.GetDirectoryName(destination);
+            var prefix = Path.GetFileName(destination) + ".openacai-";
+            if (!Directory.Exists(parent))
+                return;
+            var doomed = new System.Collections.Generic.List<string>();
+            // Listed whole first: a folder renamed while the listing runs can turn up again under its new name.
+            foreach (var folder in Directory.GetDirectories(parent, prefix + "*"))
+            {
+                var rest = Path.GetFileName(folder)[prefix.Length..];
+                var dash = rest.IndexOf('-');
+                if (dash < 0 || rest[..dash] is not ("backup" or "staging" or "removing")
+                    || !Guid.TryParseExact(rest[(dash + 1)..], "N", out _))
+                    continue;
+                try
+                {
+                    RejectLink(folder);
+                    var aside = folder;
+                    if (!rest.StartsWith("removing-", StringComparison.Ordinal))
+                    {
+                        aside = destination + ".openacai-removing-" + Guid.NewGuid().ToString("N");
+                        Directory.Move(folder, aside);
+                    }
+                    doomed.Add(aside);
+                }
+                catch (Exception ex)
+                {
+                    InteropGenerationDiagnostics.Log(LogLevel.Warning, "Could not set aside a leftover folder: " + folder, ex);
+                }
+            }
+            if (doomed.Count == 0)
+                return;
+            InteropGenerationDiagnostics.Log(LogLevel.Info, "Removing " + doomed.Count + " leftover folder(s) of earlier "
+                + "replacements beside " + destination + " in the background.");
+            new System.Threading.Thread(() =>
+            {
+                foreach (var folder in doomed)
+                {
+                    try
+                    {
+                        if (Directory.Exists(folder))
+                            Directory.Delete(folder, recursive: true);
+                    }
+                    catch (Exception ex)
+                    {
+                        InteropGenerationDiagnostics.Log(LogLevel.Warning, "Could not remove a leftover folder: " + folder, ex);
+                    }
+                }
+            }) { IsBackground = true, Priority = System.Threading.ThreadPriority.BelowNormal, Name = "Modstoke leftover sweep" }.Start();
+        }
+
         internal void Promote()
         {
             if (_promoted)

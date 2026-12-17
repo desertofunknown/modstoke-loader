@@ -69,16 +69,18 @@ namespace Modstoke.Sons
                 });
                 Volatile.Write(ref _snapshot, Entries.ToArray());
             }
-            if (!_hooked) Hook();
+            Watch();
             return true;
         }
 
         // Every roll, from a container, a hanging body, a dismantled structure or a crafted bundle, goes through the
         // table's GetRandomizedContentsInternal, so a table is brought up to date just before it rolls: no search of
         // the loaded objects, and a table that streams in late is covered all the same. A table the game has already
-        // rolled from is unaffected: opened containers are saved as such.
-        private static void Hook()
+        // rolled from is unaffected: opened containers are saved as such. Ammunition and boxes that replace the game's
+        // take their entries here too (WeaponItems.RekeyLoot).
+        internal static void Watch()
         {
+            if (_hooked) return;
             _hooked = true;
             try
             {
@@ -99,9 +101,14 @@ namespace Modstoke.Sons
         /// <summary>Puts the mod entries for this table in, or takes them out while mod content isn't shared.</summary>
         internal static void Prepare(ContainerItemSpawnerData table)
         {
-            var entries = Volatile.Read(ref _snapshot);
-            if (entries.Length == 0 || table == null || table._items == null) return;
+            if (table == null || table._items == null) return;
             var name = table.name;
+            var replaced = WeaponItems.RekeyLoot(table);
+            if (replaced > 0)
+                RuntimeEntryPoint.LogSource?.LogInfo(replaced + " entr" + (replaced == 1 ? "y" : "ies") + " of the game's " + name
+                    + " table " + (WeaponItems.InForce ? "give the ammunition that replaces theirs." : "give the game's own ammunition again."));
+            var entries = Volatile.Read(ref _snapshot);
+            if (entries.Length == 0) return;
             // A container rolls the same seed on every peer, so mod loot is in the tables only while every player
             // is known to have the mods; a session that can't promise that takes it out again.
             bool share = ContentAgreement.CanUseNetworkedContent;

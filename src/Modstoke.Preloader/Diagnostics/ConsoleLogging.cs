@@ -63,7 +63,7 @@ namespace Modstoke.Preloader
             {
                 Logger.Listeners.Add(Instance);
                 RegisterShutdown();
-                ConsoleHost.Start(Paths.GameRootPath);
+                ConsoleHost.Start(ModstokeHome.Directory);
                 SetPhase("preloader", "Preparing the game runtime.");
             }
             catch (Exception error)

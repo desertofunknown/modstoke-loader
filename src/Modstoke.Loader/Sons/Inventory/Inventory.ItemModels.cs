@@ -136,6 +136,13 @@ namespace Modstoke.Sons
                         RuntimeEntryPoint.LogSource?.LogWarning("Item " + _item._id + " could not be attached: " + attach);
                     return;
                 }
+                if (Action == ItemMatAction.Use)
+                {
+                    var line = _model.Use?.Invoke(_item._id);
+                    RuntimeEntryPoint.LogSource?.LogInfo("Item " + _item._id + " used on the mat: " + (line ?? "no answer"));
+                    if (!string.IsNullOrEmpty(line)) Hud.Toast(new ToastSpec(line, 5f, "item-use-" + _item._id));
+                    return;
+                }
                 if (Action == ItemMatAction.Equip)
                 {
                     var equipped = HeldItems.TryEquip(_item._id, out var equip);
@@ -265,7 +272,7 @@ namespace Modstoke.Sons
                         new Vector2(bounds.center.x - _model.MatOffset.x, bounds.center.z - _model.MatOffset.z), bounds.size.y);
                     // Bound while the group is still inactive, as the binding requires. An item that combines
                     // keeps the game's own right click onto the crafting mat and takes no click of the SDK's.
-                    if (Action is ItemMatAction.Drop or ItemMatAction.Attach or ItemMatAction.Equip
+                    if (Action is ItemMatAction.Drop or ItemMatAction.Attach or ItemMatAction.Equip or ItemMatAction.Use
                         && !TryBindPrimaryAction(_layout.Group, OnMatClick, out _binding, out var bindStatus))
                         throw new InvalidOperationException(bindStatus);
                 }

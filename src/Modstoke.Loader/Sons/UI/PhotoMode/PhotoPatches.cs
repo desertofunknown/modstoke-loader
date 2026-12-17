@@ -30,6 +30,10 @@ namespace Modstoke.Loader
     /// </summary>
     internal static class PhotoPatches
     {
+        private static readonly HookCounter WorldUpdates = new("Photo.WorldUpdates");
+        private static readonly HookCounter GrassDraws = new("GrassManager.DrawGrass");
+        private static readonly HookCounter ConsoleKeys = new("DebugConsole.HandleConsoleKeys");
+        private static readonly HookCounter DebugInputs = new("DebugConsole.CheckDebugInputs");
         private static int _installationAttempted;
         private static bool _grassApplied, _redrawLogged;
 
@@ -156,7 +160,11 @@ namespace Modstoke.Loader
             }
         }
 
-        private static bool WorldUpdatePrefix() => !PhotoWorld.Held;
+        private static bool WorldUpdatePrefix()
+        {
+            WorldUpdates.Hit();
+            return !PhotoWorld.Held;
+        }
 
         // The exact native entry this build was checked against, before Harmony takes it over.
         private static MethodInfo Entry(Type type, string name, int rva, params Type[] arguments)
@@ -176,6 +184,7 @@ namespace Modstoke.Loader
 
         private static void DrawGrassPrefix()
         {
+            GrassDraws.Hit();
             try
             {
                 _grassApplied = PhotoRenderHooks.Current?.ApplyTemporary() == true;
@@ -209,12 +218,17 @@ namespace Modstoke.Loader
         // mode's capture key; while photo mode is open the keys are its own.
         private static bool ConsoleKeysPrefix(ref bool __result)
         {
+            ConsoleKeys.Hit();
             if (!PhotoMode.Active) return true;
             __result = false;
             return false;
         }
 
-        private static bool DebugInputsPrefix() => !PhotoMode.Active;
+        private static bool DebugInputsPrefix()
+        {
+            DebugInputs.Hit();
+            return !PhotoMode.Active;
+        }
 
         private static void PauseClosePrefix()
         {

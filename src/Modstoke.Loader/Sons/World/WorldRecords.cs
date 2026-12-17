@@ -30,11 +30,21 @@ public static partial class WorldRecords
     private static bool _faulted;
     private static string _preservedData;
     private static string _lastProblem;
+    // The save the world loaded from, and whether its unread records can be read from it again (see TryRecover).
+    private static string _loadedDirectory;
+    private static bool _recoverable, _fromSave;
     private static WorldRecordLoad _load;
     private static WorldRecordSave _save;
 
     /// <summary>Last diagnostic on the owner thread. No player or record contents are included.</summary>
     public static string LastProblem => _lastProblem;
+
+    /// <summary>Whether the world in play was loaded from a save on this machine (not a new world, not a joined client).</summary>
+    /// <remarks>
+    /// The game's own GameSetupManager.GameLoadedFromSave() reads false again as soon as the save has loaded
+    /// (SaveGameActivator.Completed clears the selected slot), so anything that asks once the world is in asks here.
+    /// </remarks>
+    public static bool LoadedFromSave => _fromSave;
 
     /// <summary>Last native serialization observation; it is not a disk-write receipt.</summary>
     public static WorldRecordSaveStatus LastSaveStatus { get; private set; }
@@ -264,6 +274,9 @@ public static partial class WorldRecords
         _gameStarted = false;
         _faulted = false;
         _preservedData = null;
+        _loadedDirectory = null;
+        _recoverable = false;
+        _fromSave = false;
         _load = null;
         _save = null;
         _lastProblem = reason;

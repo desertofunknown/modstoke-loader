@@ -242,7 +242,7 @@ namespace Modstoke.Sons
                 // the once-a-second scan keep current. Only one still waiting for its registration walks the native
                 // list on every packet, so its registration is picked up the moment it lands.
                 if (Current.TryGetValue(pointer, out var known) && known.ConnectionId == id && known.ClosedAt == null
-                    && known.RegisteredSteamId != null)
+                    && known.GameSteamId != null)
                     return known;
 
                 var found = FindClient(pointer, id);
@@ -716,7 +716,15 @@ namespace Modstoke.Sons
             ulong? registeredSteamId = null;
             if (GameServerManager.GetRegisteredClient(connection, out var steamId) && steamId.m_SteamID != 0)
                 registeredSteamId = steamId.m_SteamID;
-            return new Observation(connection, connection.Pointer, connection.ConnectionId, registeredSteamId);
+            // A game hosted from the menus registers nobody; its players are known by their transport endpoint.
+            ulong? transportSteamId = null;
+            if (registeredSteamId == null && !GameServerManager.IsDedicatedServer)
+            {
+                var endpoint = MultiplayerUtilities.GetSteamId(connection);
+                if (endpoint != 0) transportSteamId = endpoint;
+            }
+            return new Observation(connection, connection.Pointer, connection.ConnectionId, registeredSteamId,
+                transportSteamId);
         }
 
         private static void RefreshRegistry(Dictionary<IntPtr, Observation> live)
@@ -748,11 +756,12 @@ namespace Modstoke.Sons
             if (Current.TryGetValue(observation.Pointer, out var session))
             {
                 session.Connection ??= observation.Connection;
-                if (session.RefreshRegistration(observation.RegisteredSteamId))
+                if (session.RefreshRegistration(observation.RegisteredSteamId, observation.TransportSteamId))
                     Enqueue(EventKind.RegistrationChanged, session);
                 return;
             }
-            session = new ServerSession(observation.Pointer, observation.ConnectionId, observation.RegisteredSteamId)
+            session = new ServerSession(observation.Pointer, observation.ConnectionId, observation.RegisteredSteamId,
+                observation.TransportSteamId)
             {
                 Connection = observation.Connection
             };
@@ -901,7 +910,7 @@ namespace Modstoke.Sons
         private enum EventKind { Opened, Closed, RegistrationChanged, PlayerJoined, PlayerLeft }
         private readonly record struct PendingEvent(EventKind Kind, ServerSession Session, ServerPlayer Player);
         private readonly record struct Observation(BoltConnection Connection, IntPtr Pointer, uint ConnectionId,
-            ulong? RegisteredSteamId);
+            ulong? RegisteredSteamId, ulong? TransportSteamId);
     }
 
     public enum ServerSessionHookStatus
@@ -960,13 +969,14 @@ namespace Modstoke.Sons
         private Metadata _metadata;
         private ServerPlayer _player;
 
-        internal ServerSession(IntPtr connectionPointer, uint connectionId, ulong? registeredSteamId)
+        internal ServerSession(IntPtr connectionPointer, uint connectionId, ulong? registeredSteamId,
+            ulong? transportSteamId)
         {
             SessionId = Guid.NewGuid();
             ConnectionPointer = connectionPointer;
             ConnectionId = connectionId;
             FirstObservedAt = DateTimeOffset.UtcNow;
-            _metadata = new Metadata(registeredSteamId, null);
+            _metadata = new Metadata(registeredSteamId, transportSteamId, null);
         }
 
         // Registry key only; native address reuse still requires an exact handle match.
@@ -978,6 +988,18 @@ namespace Modstoke.Sons
         public DateTimeOffset FirstObservedAt { get; }
         /// <summary>Latest game-table registration, not separate authentication or permission. May change or be absent.</summary>
         public ulong? RegisteredSteamId => Volatile.Read(ref _metadata).RegisteredSteamId;
+        /// <summary>
+        /// The Steam ID the game knows this client by: its registration on a dedicated server, its transport
+        /// endpoint on a game hosted from the menus. Not separate authentication or permission.
+        /// </summary>
+        public ulong? GameSteamId
+        {
+            get
+            {
+                var metadata = Volatile.Read(ref _metadata);
+                return metadata.RegisteredSteamId ?? metadata.TransportSteamId;
+            }
+        }
         /// <summary>Last-observed liveness while tracking is enabled, not a real-time network guarantee.</summary>
         public bool IsCurrent => ServerSessions.HooksInstalled && Volatile.Read(ref _metadata).ClosedAt == null;
         /// <summary>Observed retirement time, or null if no retirement was observed before tracking became unavailable.</summary>
@@ -1003,12 +1025,13 @@ namespace Modstoke.Sons
 
         internal void Join(ServerPlayer player) => Volatile.Write(ref _player, player);
 
-        internal bool RefreshRegistration(ulong? registeredSteamId)
+        internal bool RefreshRegistration(ulong? registeredSteamId, ulong? transportSteamId)
         {
             var previous = Volatile.Read(ref _metadata);
-            if (previous.ClosedAt != null || previous.RegisteredSteamId == registeredSteamId)
+            if (previous.ClosedAt != null
+                || previous.RegisteredSteamId == registeredSteamId && previous.TransportSteamId == transportSteamId)
                 return false;
-            Volatile.Write(ref _metadata, new Metadata(registeredSteamId, null));
+            Volatile.Write(ref _metadata, new Metadata(registeredSteamId, transportSteamId, null));
             return true;
         }
 
@@ -1017,10 +1040,10 @@ namespace Modstoke.Sons
             Connection = null;
             var previous = Volatile.Read(ref _metadata);
             if (previous.ClosedAt == null)
-                Volatile.Write(ref _metadata, new Metadata(previous.RegisteredSteamId, DateTimeOffset.UtcNow));
+                Volatile.Write(ref _metadata, previous with { ClosedAt = DateTimeOffset.UtcNow });
         }
 
-        private sealed record Metadata(ulong? RegisteredSteamId, DateTimeOffset? ClosedAt);
+        private sealed record Metadata(ulong? RegisteredSteamId, ulong? TransportSteamId, DateTimeOffset? ClosedAt);
     }
 
     /// <summary>A remote client's character on this host, from its first attachment until its session closes.</summary>

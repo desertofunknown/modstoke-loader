@@ -226,12 +226,14 @@ namespace Modstoke.Sons
                 var sameScene = _state.BuildIndex == buildIndex
                     && string.Equals(_state.SceneName, sceneName, StringComparison.OrdinalIgnoreCase);
                 var loaded = string.Equals(phase, "Loaded", StringComparison.OrdinalIgnoreCase);
-                // Sub-scenes load alongside the live game scene; they are not a scene change until the game scene unloads.
-                var intoGameScene = loaded && !sameScene && kind == SceneKind.Other
-                    && string.Equals(_state.SceneKind, SceneKind.Game, StringComparison.Ordinal)
+                // Sub-scenes load alongside the live game or title scene (the title brings the options and multiplayer
+                // menus); they are not a scene change until that scene unloads.
+                var alongside = loaded && !sameScene && kind == SceneKind.Other
+                    && (string.Equals(_state.SceneKind, SceneKind.Game, StringComparison.Ordinal)
+                        || string.Equals(_state.SceneKind, SceneKind.Title, StringComparison.Ordinal))
                     && !IsUnloadPhase(_state.ScenePhase);
                 // Delayed initialization of an older scene must not replace a newer load.
-                var updateCurrentScene = !intoGameScene && (loaded || (sameScene && !IsUnloadPhase(_state.ScenePhase)));
+                var updateCurrentScene = !alongside && (loaded || (sameScene && !IsUnloadPhase(_state.ScenePhase)));
 
                 if (updateCurrentScene)
                 {
@@ -251,49 +253,49 @@ namespace Modstoke.Sons
         {
             try
             {
-                // Each part is a named scope in performance captures, so a slow frame names its owner.
-                using (Timings.MeasureCapture("Sons.Combat"))
-                {
-                    Combat.StrictCombatEquipmentCleanupPump.Tick();
-                    Combat.StrictCombatImpactParticles.Tick();
-                }
-                using (Timings.MeasureCapture("Sons.ItemRegistration")) global::Modstoke.Sons.ItemRegistration.RepublishIntoNewDatabase();
-                using (Timings.MeasureCapture("Sons.InventoryModels")) global::Modstoke.Sons.Inventory.TickItemModels();
-                using (Timings.MeasureCapture("Sons.CraftingModels")) global::Modstoke.Sons.Crafting.TickItemModels();
-                using (Timings.MeasureCapture("Sons.HeldItems")) global::Modstoke.Sons.HeldItems.Tick();
-                using (Timings.MeasureCapture("Sons.GameSounds")) global::Modstoke.Sons.GameSounds.Tick();
-                using (Timings.MeasureCapture("Sons.HeldReflection")) HeldReflection.Tick();
-                using (Timings.MeasureCapture("Sons.WeaponItems")) global::Modstoke.Sons.WeaponItems.Tick();
-                using (Timings.MeasureCapture("Sons.WeaponAttachments")) global::Modstoke.Sons.WeaponAttachments.Tick();
+                // Each part runs on its own: one that keeps throwing is logged and skipped without stopping the rest.
+                // Each is also a named scope in performance captures, so a slow frame names its owner.
+                Run("Sons.Combat", TickCombat);
+                Run("Sons.ItemRegistration", global::Modstoke.Sons.ItemRegistration.RepublishIntoNewDatabase);
+                Run("Sons.InventoryModels", global::Modstoke.Sons.Inventory.TickItemModels);
+                Run("Sons.CraftingModels", global::Modstoke.Sons.Crafting.TickItemModels);
+                Run("Sons.HeldItems", global::Modstoke.Sons.HeldItems.Tick);
+                Run("Sons.GameSounds", global::Modstoke.Sons.GameSounds.Tick);
+                Run("Sons.HeldReflection", HeldReflection.Tick);
+                Run("Sons.WeaponItems", global::Modstoke.Sons.WeaponItems.Tick);
+                Run("Sons.WeaponAttachments", global::Modstoke.Sons.WeaponAttachments.Tick);
+                Run("Sons.WeaponCapacity", global::Modstoke.Sons.WeaponCapacity.Tick);
+                // Before the look is sampled, so the gyro's turn counts as the player's own.
+                Run("Sons.GyroAim", GyroAim.Tick);
+                Run("Sons.Touchpad", Touchpad.Tick);
                 // Before mods update, so a handling owner reads this frame's weapon and look.
-                using (Timings.MeasureCapture("Sons.WeaponHandling")) Combat.WeaponHandling.Tick();
+                Run("Sons.WeaponHandling", Combat.WeaponHandling.Tick);
                 using (Timings.MeasureCapture("Sons.Networking"))
                 {
-                    using (Timings.MeasureCapture("Networking.LobbyLabel")) global::Modstoke.Sons.ContentAgreement.LabelHostedLobby();
-                    using (Timings.MeasureCapture("Networking.KickReason")) global::Modstoke.Sons.KickReason.Tick();
-                    using (Timings.MeasureCapture("Networking.ServerDetails")) global::Modstoke.Sons.ServerDetailsPublisher.Tick();
-                    using (Timings.MeasureCapture("Networking.BrowserBadges")) global::Modstoke.Sons.ServerBrowserBadges.Tick();
-                    using (Timings.MeasureCapture("Networking.Quality")) global::Modstoke.Sons.ConnectionQuality.Tick();
+                    Run("Networking.LobbyLabel", global::Modstoke.Sons.ContentAgreement.LabelHostedLobby);
+                    Run("Networking.KickReason", global::Modstoke.Sons.KickReason.Tick);
+                    Run("Networking.ServerDetails", global::Modstoke.Sons.ServerDetailsPublisher.Tick);
+                    Run("Networking.BrowserBadges", global::Modstoke.Sons.ServerBrowserBadges.Tick);
+                    Run("Networking.Quality", global::Modstoke.Sons.ConnectionQuality.Tick);
+                    Run("Networking.Bans", global::Modstoke.Sons.NetworkBans.Tick);
                 }
-                LocalizationStartup.Tick();
-                using (Timings.MeasureCapture("Sons.LoadingPerformance")) LoadingPerformance.Tick();
+                Run("Sons.Localization", LocalizationStartup.Tick);
+                Run("Sons.LoadingPerformance", LoadingPerformance.Tick);
                 // Before the front end, which hides its screen once the loading screen covers it.
-                using (Timings.MeasureCapture("Sons.LoadingScreen")) LoadingScreen.Tick();
-                using (Timings.MeasureCapture("Sons.ContentCatalog")) ContentCatalog.Tick();
-                using (Timings.MeasureCapture("Sons.CraftingRecipes")) CraftingRecipeRegistration.Tick();
-                using (Timings.MeasureCapture("Sons.ItemPlacements")) global::Modstoke.Sons.ItemPlacements.Tick();
-                using (Timings.MeasureCapture("Sons.FrontEnd")) FrontEnd.Tick();
+                Run("Sons.LoadingScreen", LoadingScreen.Tick);
+                Run("Sons.ContentCatalog", ContentCatalog.Tick);
+                Run("Sons.CraftingRecipes", CraftingRecipeRegistration.Tick);
+                Run("Sons.ItemPlacements", global::Modstoke.Sons.ItemPlacements.Tick);
+                Run("Sons.FrontEnd", FrontEnd.Tick);
                 // After the front end, which measures the screen the toasts are scaled from.
-                using (Timings.MeasureCapture("Sons.Toasts")) HudToasts.Tick();
-                using (Timings.MeasureCapture("Sons.ConnectionWarning")) ConnectionWarning.Tick();
-                BreakFreePrompt.Tick();
-                Rejoin.Tick();
-                MultiplayerTakeover.Tick();
-                using (Timings.MeasureCapture("Sons.Voice"))
-                {
-                    PlayerVoice.Tick();
-                    VoicePresence.Tick();
-                }
+                Run("Sons.Toasts", HudToasts.Tick);
+                Run("Sons.LookNarration", LookNarration.Tick);
+                Run("Sons.ConnectionWarning", ConnectionWarning.Tick);
+                Run("Sons.BreakFreePrompt", BreakFreePrompt.Tick);
+                Run("Sons.PromptLabel", PromptLabel.Tick);
+                Run("Sons.Rejoin", Rejoin.Tick);
+                Run("Sons.MultiplayerTakeover", MultiplayerTakeover.Tick);
+                Run("Sons.Voice", TickVoice);
             }
             finally
             {
@@ -302,6 +304,20 @@ namespace Modstoke.Sons
                 ObserveWorldState();
                 ObservePauseMenu();
             }
+        }
+
+        private static void Run(string name, Action part) => UnityLifecycle.InvokeLifecycle(name, part);
+
+        private static void TickCombat()
+        {
+            Combat.StrictCombatEquipmentCleanupPump.Tick();
+            Combat.StrictCombatImpactParticles.Tick();
+        }
+
+        private static void TickVoice()
+        {
+            PlayerVoice.Tick();
+            VoicePresence.Tick();
         }
 
         internal static void PublishPauseMenu(string phase, bool known, bool open)
@@ -496,7 +512,9 @@ namespace Modstoke.Sons
                     PathRow("Unity Data", snapshot.UnityDataDirectory, false),
                     PathRow("Persistent Data", snapshot.PersistentDataDirectory, false),
                     PathRow("Game Saves", snapshot.SaveDataDirectory, false),
+                    PathRow("Modstoke Home", snapshot.ModstokeHomeDirectory, false),
                     PathRow("Modstoke Root", snapshot.ModstokeRootDirectory, false),
+                    PathRow("Mod Settings", snapshot.ModstokeConfigDirectory, false),
                     PathRow("Modstoke Runtime", snapshot.ModstokeRuntimeDirectory, false),
                     PathRow("Modstoke Mods", snapshot.ModstokeModsDirectory, false),
                     PathRow("Modstoke UserData", snapshot.ModstokeUserDataDirectory, false)
@@ -883,6 +901,16 @@ namespace Modstoke.Sons
         public string ModstokeRuntimeCompatibilityDirectory { get; }
         public string ModstokeModsDirectory { get; }
         public string ModstokeUserDataDirectory { get; }
+        /// <summary>
+        /// Where mods keep their settings files (BepInEx's config folder). It is in the Modstoke home, so it is the game
+        /// folder's BepInEx\config only for an installed copy; build settings paths from this, not the game folder.
+        /// </summary>
+        public string ModstokeConfigDirectory { get; } = SafeRead(() => Paths.ConfigPath);
+        /// <summary>
+        /// The folder that holds Modstoke's own folders (Modstoke, BepInEx, dotnet): the game folder for an installed
+        /// copy, or the Modstoke home the game was started from. Never write into the game folder in its place.
+        /// </summary>
+        public string ModstokeHomeDirectory { get; } = SafeRead(() => LoaderPaths.HomeDirectory);
         public string LegacyModsDirectory { get; }
         public string LegacyLibsDirectory { get; }
         public string LegacyUserDataDirectory { get; }
@@ -907,7 +935,8 @@ namespace Modstoke.Sons
             var executablePath = SafeRead(() => Paths.ExecutablePath);
             var executableName = Path.GetFileNameWithoutExtension(executablePath);
             var persistentDataDirectory = SafeRead(() => Application.persistentDataPath);
-            var legacyModsDirectory = Combine(gameRoot, "Mods");
+            var home = SafeRead(() => LoaderPaths.HomeDirectory);
+            var legacyModsDirectory = Combine(home, "Mods");
 
             return new EnvironmentSnapshot(
                 DateTimeOffset.UtcNow.ToString("O"),
@@ -932,8 +961,8 @@ namespace Modstoke.Sons
                 SafeRead(() => LoaderPaths.ModsDirectory),
                 SafeRead(() => LoaderPaths.UserDataDirectory),
                 legacyModsDirectory,
-                Combine(gameRoot, "Libs"),
-                Combine(gameRoot, "UserData"),
+                Combine(home, "Libs"),
+                Combine(home, "UserData"),
                 Combine(legacyModsDirectory, "Blueprints"));
         }
 

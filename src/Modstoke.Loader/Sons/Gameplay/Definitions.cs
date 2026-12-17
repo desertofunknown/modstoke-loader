@@ -3,11 +3,13 @@
 
 using System;
 using System.Collections.Generic;
+using System.Diagnostics;
 using System.IO;
 using System.Linq;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Threading.Tasks;
 using Modstoke.Loader;
 
 namespace Modstoke.Sons.Gameplay;
@@ -49,48 +51,71 @@ public static class Definitions
 {
     private const int MaxFileBytes = 1048576;
     private static readonly Dictionary<string, Kind> Kinds = new(StringComparer.Ordinal);
-    private static readonly List<DefinitionProblem> FileProblems = new();
+    private static List<DefinitionProblem> _fileProblems = new();
     private static List<Raw> _raw;
     private static string _digest;
     private static IReadOnlyDictionary<string, string> _modDigests;
     private static int _scannedHost;
     private static float _nextHostCheck;
+    private static PendingScan _pending;
 
     private sealed record Raw(string File, string Mod, string Kind, int Schema, string Name, JsonElement Json);
 
-    private abstract class Kind(string name, int schema, bool networked)
+    // Read holds what the kinds that parse on a worker made of the entries, by kind.
+    private sealed record Scanned(List<Raw> Entries, List<DefinitionProblem> Problems, Dictionary<Kind, object> Read = null);
+
+    private sealed record PendingScan(int Signature, Task<Scanned> Task, Stopwatch Watch);
+
+    private abstract class Kind(string name, int schema, bool networked, bool onWorker)
     {
         internal string Name { get; } = name;
         internal int Schema { get; } = schema;
         internal bool Networked { get; } = networked;
+        internal bool OnWorker { get; } = onWorker;
         internal readonly List<DefinitionProblem> Problems = new();
         internal abstract int Count { get; }
-        internal abstract void Parse(IEnumerable<Raw> entries);
+
+        // Read touches nothing the kind holds, so a kind that parses on a worker reads there and takes the result here.
+        internal abstract object Read(IEnumerable<Raw> entries);
+        internal abstract void Take(object read);
+        internal void Parse(IEnumerable<Raw> entries) => Take(Read(entries));
     }
 
-    private sealed class Kind<T>(string name, int schema, bool networked, DefinitionParser<T> parse) : Kind(name, schema, networked)
+    private sealed class Kind<T>(string name, int schema, bool networked, bool onWorker, DefinitionParser<T> parse)
+        : Kind(name, schema, networked, onWorker)
     {
-        internal readonly Dictionary<DefId, T> ById = new();
+        internal Dictionary<DefId, T> ById = new();
         internal T[] Ordered = Array.Empty<T>();
         internal override int Count => ById.Count;
 
-        internal override void Parse(IEnumerable<Raw> entries)
+        private sealed record Parsed(Dictionary<DefId, T> ById, T[] Ordered, List<DefinitionProblem> Problems);
+
+        internal override void Take(object read)
         {
-            ById.Clear();
+            var parsed = (Parsed)read;
+            ById = parsed.ById;
+            Ordered = parsed.Ordered;
             Problems.Clear();
+            Problems.AddRange(parsed.Problems);
+        }
+
+        internal override object Read(IEnumerable<Raw> entries)
+        {
+            var byId = new Dictionary<DefId, T>();
+            var problems = new List<DefinitionProblem>();
             var ordered = new List<T>();
             foreach (var raw in entries)
             {
                 var id = new DefId(raw.Mod, raw.Name);
                 if (raw.Schema != Schema)
                 {
-                    Problems.Add(new DefinitionProblem(raw.File, Name, id.ToString(),
+                    problems.Add(new DefinitionProblem(raw.File, Name, id.ToString(),
                         "schema " + raw.Schema + " is not the " + Schema + " this build reads"));
                     continue;
                 }
-                if (ById.ContainsKey(id))
+                if (byId.ContainsKey(id))
                 {
-                    Problems.Add(new DefinitionProblem(raw.File, Name, id.ToString(), "the id is defined twice"));
+                    problems.Add(new DefinitionProblem(raw.File, Name, id.ToString(), "the id is defined twice"));
                     continue;
                 }
                 bool ok;
@@ -106,13 +131,13 @@ public static class Definitions
                 }
                 if (!ok)
                 {
-                    Problems.Add(new DefinitionProblem(raw.File, Name, id.ToString(), error ?? "rejected by its kind"));
+                    problems.Add(new DefinitionProblem(raw.File, Name, id.ToString(), error ?? "rejected by its kind"));
                     continue;
                 }
-                ById[id] = value;
+                byId[id] = value;
                 ordered.Add(value);
             }
-            Ordered = ordered.ToArray();
+            return new Parsed(byId, ordered.ToArray(), problems);
         }
     }
 
@@ -124,7 +149,7 @@ public static class Definitions
     {
         get
         {
-            var problems = new List<DefinitionProblem>(FileProblems);
+            var problems = new List<DefinitionProblem>(_fileProblems);
             foreach (var kind in Kinds.Values) problems.AddRange(kind.Problems);
             foreach (var group in (_raw ?? new List<Raw>()).Where(r => !Kinds.ContainsKey(r.Kind)).GroupBy(r => r.File))
                 problems.Add(new DefinitionProblem(group.Key, group.First().Kind, null,
@@ -137,9 +162,17 @@ public static class Definitions
 
     /// <summary>Registers a kind and reads its definitions. Networked kinds join the admission digest.</summary>
     public static bool TryRegisterKind<T>(string kind, int schema, DefinitionParser<T> parse, bool networked = false)
+        => TryRegisterKind(kind, schema, parse, networked, parseOnWorker: false);
+
+    /// <summary>
+    /// Registers a kind as above. With <paramref name="parseOnWorker"/> its definitions are parsed on a worker thread when
+    /// the mods' files are read again, off the game thread: only for a parser that reads its JSON and touches no game or
+    /// Unity object and no shared state.
+    /// </summary>
+    public static bool TryRegisterKind<T>(string kind, int schema, DefinitionParser<T> parse, bool networked, bool parseOnWorker)
     {
         if (string.IsNullOrWhiteSpace(kind) || parse == null || schema < 1 || Kinds.ContainsKey(kind)) return false;
-        var registered = new Kind<T>(kind, schema, networked, parse);
+        var registered = new Kind<T>(kind, schema, networked, parseOnWorker, parse);
         Kinds[kind] = registered;
         // A host list that changed since the last scan is left to Watch, which reads everything again and tells every
         // kind's mod through Reloaded; rescanning here would move the signature on and leave the others unaware.
@@ -151,19 +184,52 @@ public static class Definitions
     }
 
     // Mods register their kinds while the host is still settling its list of mods and their folders, so a scan made
-    // then can miss files. The list is checked now and then, and a change reads every mod's files again.
+    // then can miss files. The list is checked now and then, and a change reads every mod's files again. The files are
+    // read on a worker (that took 0.6 s on the game thread right after the title appeared); the kinds parse them here.
     internal static void Watch(float now)
     {
+        if (_pending != null)
+        {
+            if (_pending.Task.IsCompleted) Finish(_pending);
+            return;
+        }
         if (Kinds.Count == 0 || now < _nextHostCheck) return;
         _nextHostCheck = now + 2f;
-        if (HostSignature() != _scannedHost) Reload();
+        var candidates = ModHost.GetCandidates();
+        var signature = Signature(candidates);
+        if (signature == _scannedHost) return;
+        var onWorker = Kinds.Values.Where(k => k.OnWorker).ToArray();
+        _pending = new PendingScan(signature, Task.Run(() => Scan(candidates, onWorker)), Stopwatch.StartNew());
     }
 
-    private static int HostSignature()
+    private static void Finish(PendingScan pending)
+    {
+        _pending = null;
+        if (pending.Task.IsFaulted)
+        {
+            RuntimeEntryPoint.LogSource?.LogWarning("Gameplay definitions: reading the files on a worker failed ("
+                + pending.Task.Exception?.GetBaseException().Message + "); reading them here instead.");
+            Reload();
+            return;
+        }
+        // The list moved on while the files were read: the next check reads them again for the new one.
+        if (pending.Signature != Signature(ModHost.GetCandidates())) return;
+        var read = pending.Watch.ElapsedMilliseconds;
+        var applied = Stopwatch.StartNew();
+        _scannedHost = pending.Signature;
+        Apply(pending.Task.Result);
+        var result = Announce();
+        RuntimeEntryPoint.LogSource?.LogInfo("Gameplay definitions: the mod list changed, so every mod's files were read again ("
+            + result.Loaded + " definitions; read and " + pending.Task.Result.Read.Count + " kind(s) parsed in " + read
+            + " ms on a worker, the rest applied in " + applied.ElapsedMilliseconds + " ms).");
+    }
+
+    // Only which mods there are and where their files live: the host becoming ready with the same list reads nothing new,
+    // and reading every file again then cost a third of a second or more on the first frame.
+    private static int Signature(IReadOnlyList<ModCandidateSnapshot> candidates)
     {
         var hash = new HashCode();
-        hash.Add(ModHost.Ready);
-        foreach (var mod in ModHost.GetCandidates())
+        foreach (var mod in candidates)
         {
             hash.Add(mod.ModId, StringComparer.Ordinal);
             hash.Add(mod.PackagePath, StringComparer.OrdinalIgnoreCase);
@@ -173,9 +239,24 @@ public static class Definitions
 
     private static void Rescan()
     {
-        _scannedHost = HostSignature();
-        _raw = Scan();
-        foreach (var known in Kinds.Values) known.Parse(_raw.Where(r => r.Kind == known.Name));
+        var candidates = ModHost.GetCandidates();
+        _scannedHost = Signature(candidates);
+        Apply(Scan(candidates));
+    }
+
+    private static void Apply(Scanned scanned)
+    {
+        _raw = scanned.Entries;
+        _fileProblems = scanned.Problems;
+        foreach (var known in Kinds.Values)
+        {
+            // A kind registered while the worker read is parsed here.
+            if (scanned.Read != null && scanned.Read.TryGetValue(known, out var read)) known.Take(read);
+            else known.Parse(_raw.Where(r => r.Kind == known.Name));
+        }
+        if (_fileProblems.Count > 0)
+            RuntimeEntryPoint.LogSource?.LogWarning("Gameplay definitions: " + _fileProblems.Count
+                + " file(s) did not load; Mods > Diagnostics lists each with its reason.");
     }
 
     public static bool TryGet<T>(DefId id, out T def)
@@ -204,6 +285,11 @@ public static class Definitions
     public static DefinitionsReloaded Reload()
     {
         Rescan();
+        return Announce();
+    }
+
+    private static DefinitionsReloaded Announce()
+    {
         _digest = null;
         _modDigests = null;
         var result = new DefinitionsReloaded(Kinds.Values.Sum(k => k.Count), Problems.Count);
@@ -227,11 +313,12 @@ public static class Definitions
         foreach (var (mod, digest) in ModDigests()) yield return "digest " + mod + " " + digest;
     }
 
-    private static List<Raw> Scan()
+    // Touches nothing shared, so it can run on a worker, with the kinds that parse there.
+    private static Scanned Scan(IReadOnlyList<ModCandidateSnapshot> candidates, Kind[] onWorker = null)
     {
-        FileProblems.Clear();
+        var problems = new List<DefinitionProblem>();
         var entries = new List<Raw>();
-        foreach (var mod in ModHost.GetCandidates())
+        foreach (var mod in candidates)
         {
             if (string.IsNullOrEmpty(mod.PackagePath) || string.IsNullOrEmpty(mod.ModId)) continue;
             var folder = Path.Combine(mod.PackagePath, "defs");
@@ -239,21 +326,25 @@ public static class Definitions
             try { files = Directory.Exists(folder) ? Directory.GetFiles(folder, "*.json", SearchOption.AllDirectories) : Array.Empty<string>(); }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException)
             {
-                FileProblems.Add(new DefinitionProblem(folder, null, null, "the folder could not be read (" + error.Message + ")"));
+                problems.Add(new DefinitionProblem(folder, null, null, "the folder could not be read (" + error.Message + ")"));
                 continue;
             }
             Array.Sort(files, StringComparer.OrdinalIgnoreCase);
             foreach (var file in files)
                 Read(mod.ModId, Path.GetFileName(mod.PackagePath) + "/" + Path.GetRelativePath(mod.PackagePath, file).Replace('\\', '/'),
-                    file, entries);
+                    file, entries, problems);
         }
-        if (FileProblems.Count > 0)
-            RuntimeEntryPoint.LogSource?.LogWarning("Gameplay definitions: " + FileProblems.Count
-                + " file(s) did not load; Mods > Diagnostics lists each with its reason.");
-        return entries;
+        var read = new Dictionary<Kind, object>();
+        foreach (var kind in onWorker ?? Array.Empty<Kind>())
+        {
+            // A parser that fails here gets its turn on the game thread, as before.
+            try { read[kind] = kind.Read(entries.Where(r => r.Kind == kind.Name)); }
+            catch (Exception) { }
+        }
+        return new Scanned(entries, problems, read);
     }
 
-    private static void Read(string mod, string shown, string file, List<Raw> entries)
+    private static void Read(string mod, string shown, string file, List<Raw> entries, List<DefinitionProblem> problems)
     {
         try
         {
@@ -279,7 +370,7 @@ public static class Definitions
                     && id.ValueKind == JsonValueKind.String ? id.GetString() : null;
                 if (string.IsNullOrWhiteSpace(name) || name.Contains(':'))
                 {
-                    FileProblems.Add(new DefinitionProblem(shown, kind, "#" + index, "a definition needs an \"id\" without ':'"));
+                    problems.Add(new DefinitionProblem(shown, kind, "#" + index, "a definition needs an \"id\" without ':'"));
                     continue;
                 }
                 entries.Add(new Raw(shown, mod, kind, schema, name, item.Clone()));
@@ -287,7 +378,7 @@ public static class Definitions
         }
         catch (Exception error) when (error is JsonException or InvalidDataException or IOException or UnauthorizedAccessException)
         {
-            FileProblems.Add(new DefinitionProblem(shown, null, null, error is JsonException json
+            problems.Add(new DefinitionProblem(shown, null, null, error is JsonException json
                 ? "it is not valid JSON (line " + (json.LineNumber + 1) + ": " + json.Message.Split(" LineNumber")[0].TrimEnd('.') + ")"
                 : error.Message));
         }

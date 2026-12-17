@@ -72,7 +72,7 @@ namespace Modstoke.Bootstrap
             _gameRoot = string.IsNullOrWhiteSpace(gameRoot) ? Environment.CurrentDirectory : gameRoot;
             _runtimeDirectory = runtimeDirectory ?? RootLayout.RuntimeDirectory(_gameRoot);
             _compatibilityDirectory = compatibilityDirectory ?? Path.Combine(_runtimeDirectory, "Compatibility");
-            _bepInExCoreDirectory = bepInExCoreDirectory ?? Path.Combine(_gameRoot, "BepInEx", "core");
+            _bepInExCoreDirectory = bepInExCoreDirectory ?? Path.Combine(RootLayout.Home(_gameRoot), "BepInEx", "core");
             _bridgePath = bridgePath ?? Path.Combine(_bepInExCoreDirectory, "BepInEx.Unity.IL2CPP.dll");
             _enteredUtc = enteredUtc ?? DateTimeOffset.UtcNow.ToString("O");
             _mode = mode ?? "openacai-native";
@@ -80,11 +80,15 @@ namespace Modstoke.Bootstrap
             _phases = PlannedPhaseNames.Select(name => new PhaseRecord(name)).ToList();
         }
 
+        private Action<string, string, double> _reportStartup;
+        private Action _finishStartup, _failStartup;
+
         internal void Run()
         {
             _status = "RUNNING";
             _detail = "Modstoke IL2CPP preloader phase runner entered.";
             WriteState();
+            ShowStartupWindow();
 
             try
             {
@@ -115,14 +119,50 @@ namespace Modstoke.Bootstrap
                 TraceFailure("Modstoke IL2CPP preloader phase runner failed: ", unwrapped);
                 AbortPreloaderLogging(unwrapped);
                 WriteState();
+                _failStartup?.Invoke();
                 if (!ReferenceEquals(ex, unwrapped))
                     ExceptionDispatchInfo.Capture(unwrapped).Throw();
                 throw;
             }
         }
 
+        // The progress window a player sees while startup runs. A dedicated server and a windowless start have none.
+        private void ShowStartupWindow()
+        {
+            try
+            {
+                var process = Path.GetFileNameWithoutExtension(Environment.ProcessPath) ?? "";
+                if (process.EndsWith("DS", StringComparison.OrdinalIgnoreCase)
+                    || Environment.GetCommandLineArgs().Any(argument =>
+                        argument.Equals("-batchmode", StringComparison.OrdinalIgnoreCase)
+                        || argument.Equals("-nographics", StringComparison.OrdinalIgnoreCase)))
+                    return;
+                var window = LoadRequiredType("Modstoke.Console", "Modstoke.Diagnostics.StartupWindow");
+                var report = window.GetMethod("Report").CreateDelegate<Action<string, string, double>>();
+                _finishStartup = window.GetMethod("Finish").CreateDelegate<Action>();
+                // An older console has no Fail; a failed start then only finishes.
+                _failStartup = window.GetMethod("Fail", Type.EmptyTypes)?.CreateDelegate<Action>() ?? _finishStartup;
+                window.GetMethod("Show").CreateDelegate<Action<string>>()(Path.Combine(_runtimeDirectory, "Art", "Loading"));
+                report("Starting", "", 0.02);
+                _reportStartup = report;
+            }
+            catch (Exception error)
+            {
+                TraceFailure("Modstoke startup window was not opened: ", error);
+            }
+        }
+
+        private void ReportStartup(string phase)
+        {
+            if (_reportStartup == null) return;
+            if (phase == "openacai.il2cpp-interop-initialize") _reportStartup("Preparing the game's code", "", 0.08);
+            else if (phase == "openacai.assembly-patcher-orchestration") _reportStartup("Applying patches", "", 0.2);
+            else if (phase == "compatibility.il2cpp-chainloader-initialize") _reportStartup("Starting the game", "", 0.25);
+        }
+
         private void RunPhase(string name, string detail, Action action)
         {
+            ReportStartup(name);
             var phase = _phases.First(item => string.Equals(item.Name, name, StringComparison.OrdinalIgnoreCase));
             _currentPhase = name;
             _detail = detail;
@@ -331,10 +371,10 @@ namespace Modstoke.Bootstrap
             yield return _runtimeDirectory;
             yield return _compatibilityDirectory;
             yield return _bepInExCoreDirectory;
-            yield return Path.Combine(_gameRoot, "BepInEx", "patchers");
-            yield return Path.Combine(_gameRoot, "BepInEx", "plugins");
+            yield return Path.Combine(RootLayout.Home(_gameRoot), "BepInEx", "patchers");
+            yield return Path.Combine(RootLayout.Home(_gameRoot), "BepInEx", "plugins");
             // Generated wrappers belong to the preloader's configured resolver, not this early fallback.
-            yield return Path.Combine(_gameRoot, "BepInEx", "plugins", "OpenACAILoader");
+            yield return Path.Combine(RootLayout.Home(_gameRoot), "BepInEx", "plugins", "OpenACAILoader");
         }
 
         private static object GetStaticProperty(Type type, string propertyName)

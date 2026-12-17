@@ -254,12 +254,53 @@ namespace Modstoke.Loader
             ReadPadNoLock(padWanted);
             RefreshPartnersNoLock();
             var now = Time.unscaledTime;
+            var taken = 0;
+            foreach (var taker in PadTakers)
+                if (Keybinds.TryGetValue(taker.Id, out var owner) && owner.Enabled && !owner.Pad.IsChord)
+                    taken |= owner.Pad.Mask;
             foreach (var keybind in Keybinds.Values)
             {
                 if (!Tracks.TryGetValue(keybind.Id, out var track))
                     Tracks[keybind.Id] = track = new Track { Partners = Partners.GetValueOrDefault(keybind.Id) };
-                track.Advance(keybind, frame, now, _padBits);
+                var bits = taken == 0 || keybind.Pad.IsChord || IsTaker(keybind.Id) ? _padBits : _padBits & ~taken;
+                track.Advance(keybind, frame, now, bits);
             }
+        }
+
+        private static readonly List<PadTake> PadTakers = new();
+
+        private sealed class PadTake(string id) : IDisposable
+        {
+            internal readonly string Id = id;
+
+            public void Dispose()
+            {
+                lock (SyncRoot) PadTakers.Remove(this);
+            }
+        }
+
+        private static bool IsTaker(string id)
+        {
+            foreach (var taker in PadTakers)
+                if (string.Equals(taker.Id, id, StringComparison.OrdinalIgnoreCase)) return true;
+            return false;
+        }
+
+        /// <summary>
+        /// While the handle is held, the keybind's one controller button answers it alone: other keybinds bound to that
+        /// button by itself don't see it pressed (chords on it still do, and keys are untouched).
+        /// </summary>
+        /// <remarks>
+        /// For a button whose other keybinds have nothing to do for a while, such as a bumper another mod holds for inspecting
+        /// a weapon, taken while the player swims (the game has put the weapon away): take it then and dispose the handle
+        /// after. Follows the keybind's current button, rebound or not. Game thread.
+        /// </remarks>
+        public static IDisposable TakePadButton(string id)
+        {
+            if (string.IsNullOrWhiteSpace(id)) throw new ArgumentException("A keybind id is needed.", nameof(id));
+            var take = new PadTake(id);
+            lock (SyncRoot) PadTakers.Add(take);
+            return take;
         }
 
         private static void ReadPadNoLock(bool wanted)

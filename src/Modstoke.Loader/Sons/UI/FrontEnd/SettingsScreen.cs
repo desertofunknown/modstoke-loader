@@ -53,6 +53,8 @@ namespace Modstoke.Loader
         // last rows fade into the dark rather than being cut by the strip.
         private const float ListFoot = 196, FootFade = 40;
         private const float DetailsWidth = 400, TagHeight = 24, FactHeight = 32, RefreshSeconds = 0.5f, CaretBlink = 0.53f;
+        // What the focused setting does, and the smallest size a text too long for its room steps down to.
+        private const float AboutSize = 17, AboutSmallest = 14;
         // The docked panel. The tabs and the list's top are measured from the top; the main action, the note over it
         // and what the focused setting does stand on the prompt bar, measured from the bottom, and the list takes
         // the height between, since a larger menu size leaves fewer design units of screen.
@@ -111,7 +113,7 @@ namespace Modstoke.Loader
         // What the details column last measured: a measure is a text layout pass of its own, and a page draws its
         // details again every second.
         private string _measuredName, _measuredAbout;
-        private float _measuredWidth = -1, _nameHeight, _aboutHeight;
+        private float _measuredWidth = -1, _aboutRoom, _nameHeight, _aboutHeight;
         private float _nextRefresh, _contentHeight, _editStart, _foot, _footPad;
         private int _caret;
         private bool _built, _paged;
@@ -373,8 +375,9 @@ namespace Modstoke.Loader
             _name = MenuKit.Text(details, "Name", "", U(28), true, MenuKit.Ink, TextAlignmentOptions.TopLeft);
             _name.enableWordWrapping = true;
             _name.rectTransform.Strip(U(22), U(76), 0, 0);
-            _about = MenuKit.Text(details, "About", "", U(17), false, MenuKit.Soft, TextAlignmentOptions.TopLeft);
+            _about = MenuKit.Text(details, "About", "", U(AboutSize), false, MenuKit.Soft, TextAlignmentOptions.TopLeft);
             _about.enableWordWrapping = true;
+            _about.overflowMode = TextOverflowModes.Ellipsis;
             _about.lineSpacing = 6;
             _about.rectTransform.Strip(U(104), U(260), 0, 0);
 
@@ -916,6 +919,18 @@ namespace Modstoke.Loader
             if (view != null) Focus(view.Focus);
         }
 
+        /// <summary>Opens a tab by its id and focuses one of its rows, for the desktop console; what it showed, or why not.</summary>
+        internal string Show(string tabId, string rowId)
+        {
+            var index = TabIds.ToList().IndexOf(tabId);
+            if (index < 0) return "No tab '" + tabId + "'; the tabs are " + string.Join(", ", TabIds) + ".";
+            ShowTab(index);
+            if (rowId == null) return "Showing " + tabId + ".";
+            FocusRow(rowId);
+            return FocusedRow?.Id == rowId ? "Showing " + rowId + " on " + tabId + "."
+                : "No row '" + rowId + "' on " + tabId + "; its rows are " + string.Join(", ", _rows.Select(view => view.Row.Id)) + ".";
+        }
+
         /// <summary>Keeps text still being typed, as Enter would, for a screen about to act on what its rows hold.</summary>
         protected void CommitEdit() => EndEdit(true);
 
@@ -1275,9 +1290,13 @@ namespace Modstoke.Loader
                 y += U(FactHeight);
             }
             if (count > 0) y += U(18);
-            _about.rectTransform.Strip(y, U(260), 0, 0);
-            // The default sits just under what the setting does, clear of the main action at the foot.
-            var below = y + Mathf.Min(_aboutHeight, U(260)) + U(16);
+            // What the setting does has the room down to its default, which stays clear of the main action at the foot;
+            // a larger menu size leaves less of it.
+            var room = Mathf.Max(U(AboutSize * 2), _details.rect.height - _foot - U(16) - y);
+            FitAbout(width, room);
+            _about.rectTransform.Strip(y, room, 0, 0);
+            // The default sits just under what the setting does.
+            var below = y + Mathf.Min(_aboutHeight, room) + U(16);
             _default.rectTransform.Strip(Mathf.Max(0, Mathf.Min(below, _details.rect.height - _foot)), U(24), 0, 0);
         }
 
@@ -1288,9 +1307,30 @@ namespace Modstoke.Loader
             _measuredWidth = width;
             _measuredName = name;
             _measuredAbout = _about.text;
+            _aboutRoom = -1;
             _nameHeight = string.IsNullOrEmpty(name) ? 0 : _name.GetPreferredValues(name, width, 0).y;
-            _aboutHeight = string.IsNullOrEmpty(_measuredAbout) ? 0 : _about.GetPreferredValues(_measuredAbout, width, 0).y;
+            // The full layout measures what the setting does once its room is known.
+            if (_layout.DetailsBelow) _aboutHeight = AboutHeight(width);
         }
+
+        // A text too long for its room steps down a size at a time, to the smallest that still reads well; only past
+        // that is its end cut.
+        private void FitAbout(float width, float room)
+        {
+            if (room == _aboutRoom) return;
+            _aboutRoom = room;
+            var size = AboutSize;
+            _about.fontSize = U(size);
+            _aboutHeight = AboutHeight(width);
+            while (_aboutHeight > room && size > AboutSmallest)
+            {
+                _about.fontSize = U(--size);
+                _aboutHeight = AboutHeight(width);
+            }
+        }
+
+        private float AboutHeight(float width)
+            => string.IsNullOrEmpty(_measuredAbout) ? 0 : _about.GetPreferredValues(_measuredAbout, width, 0).y;
 
         private FactView BuildFact()
         {

@@ -1,7 +1,7 @@
 // SPDX-License-Identifier: GPL-3.0-or-later
 // Copyright (C) 2026 Alex Cooper
 //
-// The game-root Modstoke folder and the move out of the old OpenACAI folder.
+// Where Modstoke keeps its own folders, and the move out of the old OpenACAI folder.
 // RedLoader's own <root>\Mods and <root>\UserData are a different loader and are never touched.
 
 using System;
@@ -14,7 +14,10 @@ namespace Modstoke.Bootstrap
     {
         internal const string RootDirectoryName = "Modstoke";
         internal const string LegacyRootDirectoryName = "OpenACAI";
+        // Set for the process once Home is known, so the Preloader, Core and mods agree on it.
+        internal const string HomeEnvironmentVariable = "MODSTOKE_HOME";
         private static readonly string[] MigratedDirectories = { "Mods", "UserData" };
+        private static string _home;
 
         // Doorstop loads this assembly from the runtime folder, wherever that folder is.
         internal static string RuntimeDirectory(string gameRoot)
@@ -25,32 +28,60 @@ namespace Modstoke.Bootstrap
                 : Path.GetFullPath(directory);
         }
 
+        // The folder that holds Modstoke's own Modstoke\ and BepInEx\ folders (and dotnet\). Installed in the game,
+        // that is the game folder. Started by Modstoke's runner, the runtime lives in a Modstoke home of its own, found
+        // as the folder above Modstoke\Runtime, and the game folder holds nothing of ours.
+        internal static string Home(string gameRoot)
+        {
+            if (_home != null)
+                return _home;
+            var runtime = Path.TrimEndingDirectorySeparator(RuntimeDirectory(gameRoot));
+            var parent = Path.GetDirectoryName(runtime);
+            var home = string.Equals(Path.GetFileName(runtime), "Runtime", StringComparison.OrdinalIgnoreCase)
+                && (string.Equals(Path.GetFileName(parent), RootDirectoryName, StringComparison.OrdinalIgnoreCase)
+                    || string.Equals(Path.GetFileName(parent), LegacyRootDirectoryName, StringComparison.OrdinalIgnoreCase))
+                ? Path.GetDirectoryName(parent)
+                : null;
+            if (string.IsNullOrWhiteSpace(home))
+                home = string.IsNullOrWhiteSpace(gameRoot) ? Environment.CurrentDirectory : gameRoot;
+            return _home = Path.GetFullPath(home);
+        }
+
+        internal static bool IsSeparateHome(string gameRoot)
+        {
+            return !string.Equals(Path.TrimEndingDirectorySeparator(Home(gameRoot)),
+                Path.TrimEndingDirectorySeparator(Path.GetFullPath(gameRoot)), StringComparison.OrdinalIgnoreCase);
+        }
+
         // Data left behind by a failed move still wins over an empty new folder.
         internal static string DataDirectory(string gameRoot, string name)
         {
-            var current = Path.Combine(gameRoot, RootDirectoryName, name);
+            var home = Home(gameRoot);
+            var current = Path.Combine(home, RootDirectoryName, name);
             if (Directory.Exists(current))
                 return current;
-            var legacy = Path.Combine(gameRoot, LegacyRootDirectoryName, name);
+            var legacy = Path.Combine(home, LegacyRootDirectoryName, name);
             return Directory.Exists(legacy) ? legacy : current;
         }
 
         // Launchers may still pass an OpenACAI path that Migrate has since moved.
         internal static string MapMovedLegacyPath(string gameRoot, string path)
         {
-            var legacyRoot = Path.GetFullPath(Path.Combine(gameRoot, LegacyRootDirectoryName));
+            var home = Home(gameRoot);
+            var legacyRoot = Path.GetFullPath(Path.Combine(home, LegacyRootDirectoryName));
             var fullPath = Path.GetFullPath(path);
             if (Directory.Exists(fullPath) || File.Exists(fullPath)
                 || !fullPath.StartsWith(legacyRoot + Path.DirectorySeparatorChar, StringComparison.OrdinalIgnoreCase))
                 return path;
-            var moved = Path.Combine(gameRoot, RootDirectoryName, Path.GetRelativePath(legacyRoot, fullPath));
+            var moved = Path.Combine(home, RootDirectoryName, Path.GetRelativePath(legacyRoot, fullPath));
             return Directory.Exists(moved) || File.Exists(moved) ? moved : path;
         }
 
         internal static MigrationResult Migrate(string gameRoot, Action<string> trace)
         {
             var result = new MigrationResult();
-            var legacyRoot = Path.Combine(gameRoot, LegacyRootDirectoryName);
+            var home = Home(gameRoot);
+            var legacyRoot = Path.Combine(home, LegacyRootDirectoryName);
             if (!Directory.Exists(legacyRoot))
                 return result;
 
@@ -60,7 +91,7 @@ namespace Modstoke.Bootstrap
                 if (!Directory.Exists(source))
                     continue;
 
-                var destination = Path.Combine(gameRoot, RootDirectoryName, name);
+                var destination = Path.Combine(home, RootDirectoryName, name);
                 try
                 {
                     Directory.CreateDirectory(destination);

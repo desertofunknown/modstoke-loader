@@ -1,0 +1,77 @@
+diff --git a/Il2CppInterop.HarmonySupport/Il2CppDetourMethodPatcher.Bridge.cs b/Il2CppInterop.HarmonySupport/Il2CppDetourMethodPatcher.Bridge.cs
+index b2e1a55..cdf8034 100644
+--- a/Il2CppInterop.HarmonySupport/Il2CppDetourMethodPatcher.Bridge.cs
++++ b/Il2CppInterop.HarmonySupport/Il2CppDetourMethodPatcher.Bridge.cs
+@@ -38,6 +38,54 @@ internal unsafe partial class Il2CppDetourMethodPatcher
+     private bool bridgeReady;
+     private Exception bridgeFailure;
+ 
++    // Harmony builds and loads a new assembly for every delegate type it is asked for, and that was most of the time
++    // hooking a method took. A delegate type depends only on its signature, so methods with the same one share it.
++    private static readonly Dictionary<DelegateSignature, Type> DelegateTypes = new();
++
++    private readonly struct DelegateSignature : IEquatable<DelegateSignature>
++    {
++        public readonly Type ReturnType;
++        public readonly Type[] ParameterTypes;
++        public readonly CallingConvention? Convention;
++
++        public DelegateSignature(MethodInfo method, CallingConvention? convention)
++        {
++            ReturnType = method.ReturnType;
++            ParameterTypes = Array.ConvertAll(method.GetParameters(), parameter => parameter.ParameterType);
++            Convention = convention;
++        }
++
++        public bool Equals(DelegateSignature other)
++            => ReturnType == other.ReturnType && Convention == other.Convention && ParameterTypes.AsSpan().SequenceEqual(other.ParameterTypes);
++
++        public override bool Equals(object obj) => obj is DelegateSignature other && Equals(other);
++
++        public override int GetHashCode()
++        {
++            var hash = new HashCode();
++            hash.Add(ReturnType);
++            hash.Add(Convention);
++            foreach (var type in ParameterTypes)
++                hash.Add(type);
++            return hash.ToHashCode();
++        }
++    }
++
++    private static Type DelegateTypeFor(MethodInfo method, CallingConvention? convention)
++    {
++        var signature = new DelegateSignature(method, convention);
++        // Harmony's factory is not thread safe, so types are made one at a time.
++        lock (DelegateTypes)
++        {
++            if (!DelegateTypes.TryGetValue(signature, out var type))
++            {
++                type = DelegateTypeFactory.instance.CreateDelegateType(signature.ReturnType, signature.ParameterTypes, convention);
++                DelegateTypes.Add(signature, type);
++            }
++            return type;
++        }
++    }
++
+     private MethodBase UpdateBridge()
+     {
+         lock (bridgeLock)
+@@ -54,7 +102,7 @@ internal unsafe partial class Il2CppDetourMethodPatcher
+             {
+                 HarmonyManipulator.Manipulate(copiedDmd.OriginalMethod, copiedDmd.OriginalMethod.GetPatchInfo(), context);
+                 method = copiedDmd.Generate();
+-                delegateType = managedDelegateType ?? DelegateTypeFactory.instance.CreateDelegateType(method);
++                delegateType = managedDelegateType ?? DelegateTypeFor(method, null);
+                 target = method.CreateDelegate(delegateType);
+                 PlatformTriple.Current.Compile(method);
+                 // Harmony returns generated methods to callers, so their reference cells may outlive an update.
+@@ -89,7 +137,7 @@ internal unsafe partial class Il2CppDetourMethodPatcher
+                 var dispatcher = GenerateBridgeDispatcher(method, delegateType);
+                 using var nativeDmd = GenerateNativeToManagedTrampoline(dispatcher);
+                 var nativeMethod = nativeDmd.Generate();
+-                var nativeDelegateType = DelegateTypeFactory.instance.CreateDelegateType(nativeMethod, CallingConvention.Cdecl);
++                var nativeDelegateType = DelegateTypeFor(nativeMethod, CallingConvention.Cdecl);
+                 nativeCallback = nativeMethod.CreateDelegate(nativeDelegateType);
+                 PlatformTriple.Current.Compile(nativeMethod);
+ 

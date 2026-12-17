@@ -674,7 +674,8 @@ namespace Modstoke.Loader
             var state = StateOf(entry, out var details);
             _kind.text = Upper(Kind(entry, null, " · "));
             _name.text = NameOf(entry);
-            _sub.text = entry.Dedicated != null ? entry.Dedicated.Ip + ":" + entry.Dedicated.Port : T["multiplayer.details.hostedBy"];
+            _sub.text = (entry.Dedicated != null ? entry.Dedicated.Ip + ":" + entry.Dedicated.Port : T["multiplayer.details.hostedBy"])
+                + (details is { Rules.Length: > 0 } ? " · " + T.Get("multiplayer.details.rules", ("preset", PresetName(details.Rules))) : "");
             StatValues[0].text = entry.Limit > 0 ? entry.Players + " / " + entry.Limit : entry.Players.ToString();
             StatValues[1].text = entry.Ping > 0 ? T.Get("multiplayer.details.pingValue", ("ping", entry.Ping)) : "—";
             StatValues[2].text = details != null ? (details.Loader.Length > 0 ? ModNames.Version(details.Loader) : T["common.yes"])
@@ -692,6 +693,13 @@ namespace Modstoke.Loader
             var full = entry.Limit > 0 && entry.Players >= entry.Limit;
             SetJoin(entry.VersionMatch && !full,
                 T[!entry.VersionMatch ? "multiplayer.mods.otherVersion" : full ? "multiplayer.details.full" : "common.join"]);
+        }
+
+        // A preset a newer server names that this Loader has no words for is shown as it came.
+        private static string PresetName(string preset)
+        {
+            var key = "rules.preset." + preset.ToLowerInvariant();
+            return T.Has(key) ? T[key] : preset;
         }
 
         private const int GreyAccent = 0x85837C, GreenAccent = 0xA7DCB8, AmberAccent = 0xF1C674, RedAccent = 0xF0A08A;

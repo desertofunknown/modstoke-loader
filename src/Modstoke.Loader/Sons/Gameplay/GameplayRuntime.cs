@@ -43,10 +43,12 @@ internal static class GameplayRuntime
             CompanionCommands.Install(support, warning);
             ThermalProviders.Initialize(support?.SafeForHarmonyPatches == true, warning);
             Effects.Install();
+            WeaponMagazines.Install();
             HandTrack.Install();
             Combat.WeaponHandling.InstallAims();
             StandingProviders.Install(support?.SafeForHarmonyPatches == true ? new HarmonyLib.Harmony(RuntimeEntryPoint.PluginGuid + ".sons-gameplay") : null, warning);
             HudProfiles.Install();
+            WaterRuntime.Install(support?.SafeForHarmonyPatches == true ? new HarmonyLib.Harmony(RuntimeEntryPoint.PluginGuid + ".sons-water") : null, warning);
             SaveLifecycle.Lifecycle += OnSaveLifecycle;
             GameRuntime.SceneChanged += OnScene;
             NetIntents.Answered += OnAnswered;
@@ -69,7 +71,10 @@ internal static class GameplayRuntime
         // The condition plate follows the inventory's item info every frame while the inventory is open.
         ItemCondition.Tick(now);
         DeathWakeup.Tick();
+        // Warm-ups mods asked for while the game started, a few milliseconds a frame.
+        Warmup.Tick();
         ServerPlayerEnvironment.Warm();
+        using (Timings.MeasureCapture("Sons.Gameplay.Water")) WaterRuntime.Frame(now);
         // Nothing here needs every frame: the gate and clock step at 4 Hz, movement at 1 Hz, the rest at 10 Hz.
         if (now < _next) return;
         _next = now + 0.1f;
@@ -92,6 +97,8 @@ internal static class GameplayRuntime
             part.Dispose(); part = Timings.MeasureCapture("Sons.Gameplay.Effects");
             Effects.Tick(now);
             StandingProviders.Tick(now);
+            WeaponBrass.Tick(now);
+            WaterRuntime.Tick();
             part.Dispose(); part = Timings.MeasureCapture("Sons.Gameplay.Net");
             GameplayNet.Tick(Environment.TickCount64);
             GameplayClaims.Tick(Environment.TickCount64);
@@ -107,7 +114,14 @@ internal static class GameplayRuntime
             RemoteFeeders.Confirm();
             GameplayEvents.Flush();
         }
-        if (_installed) Combat.CombatHooks.Tick();
+        if (!_installed) return;
+        WeaponBrass.Frame();
+        Combat.CombatHooks.Tick();
+        try
+        {
+            Combat.MeleeGuard.Tick();
+        }
+        catch (Exception error) { ReportHandler("melee guard", error); }
     }
 
     internal static void ReportHandler(string area, Exception error)
@@ -148,6 +162,7 @@ internal static class GameplayRuntime
         Effects.Reset();
         StandingProviders.Reset();
         ServerPlayerEnvironment.Reset();
+        WaterRuntime.Reset();
         PlayerModifiers.ResetNative();
         RuleValues.Reset(scene.SceneKind == SceneKind.Title);
     }

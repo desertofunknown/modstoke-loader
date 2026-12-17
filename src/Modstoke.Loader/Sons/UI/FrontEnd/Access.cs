@@ -26,6 +26,9 @@ namespace Modstoke.Loader
         /// <summary>While narration is on, the game's messages and banners are read as they come up in play.</summary>
         internal static bool NarrateMessages { get; private set; }
 
+        /// <summary>While narration is on, what the player looks at in play is read: the thing the interact key would take.</summary>
+        internal static bool NarrateLook { get; private set; }
+
         /// <summary>Windows' speech rate for narration, -10 to 10.</summary>
         internal static int NarrationRate { get; private set; }
 
@@ -37,6 +40,7 @@ namespace Modstoke.Loader
             Narration = RuntimePreferences.ReadBoolean("narration", false);
             NarrateDetails = RuntimePreferences.ReadBoolean("narrationDetails", true);
             NarrateMessages = RuntimePreferences.ReadBoolean("narrationMessages", true);
+            NarrateLook = RuntimePreferences.ReadBoolean("narrationLook", true);
             NarrationRate = RuntimePreferences.ReadText("narrationSpeed", "normal") switch
             {
                 "slow" => -3,

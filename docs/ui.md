@@ -278,7 +278,7 @@ Mods add Options sections through `ModOptions` (see the SDK's Options sections).
 
 The Accessibility tab is always listed; its own rows come before any mod's sections:
 
-- **Menu narration** (`narration`, `narrationSpeed`, `narrationDetails`, `narrationMessages`). `Speech` drives a Windows SAPI voice
+- **Menu narration** (`narration`, `narrationSpeed`, `narrationDetails`, `narrationMessages`, `narrationLook`). `Speech` drives a Windows SAPI voice
   through COM late binding on its own thread. It picks the voice for the menu language along the culture's parent
   chain, and the log says which voice it chose or that none fits. `Narration` reads what changed each frame:
   - a screen's `SpokenTitle` as it comes up, the focused item's texts in reading order, then `SpokenDetail` (a
@@ -290,13 +290,22 @@ The Accessibility tab is always listed; its own rows come before any mod's secti
   `Narration.Message` read the HUD's messages: a toast once its words have held still for 0.3 s, with the key or
   button it names (`hud.readKey`, `hud.readButton`), and a banner's title and line as it comes up. The same words
   within 4 s are not read again, a third message within 2 s cuts off what is still being read, and nothing is read
-  over a menu being narrated. Mod toasts and banners from `Hud.Toast` and `Hud.Banner` are read the same way. The
-  console's `narration` prints the state and the last lines read; `narration say <text>` reads a line.
+  over a menu being narrated. Mod toasts and banners from `Hud.Toast` and `Hud.Banner` are read the same way.
+  `narrationLook` (also on by default) has `LookNarration` read what the interact key would act on: the game's
+  `Grabber` focus, once the view has rested on it for 0.3 s, so a sweep across sticks and stones reads only where it
+  stops. A pickup is read by its item's localized title (`ItemUiData.GetTitleLocalized`, "Rope"), with "Full"
+  after it when the player can carry no more, as the label beside the prompt shows; anything else by the words
+  `PromptLabel` puts beside its prompts, left to right as drawn ("Open"; "Save, Sleep" at a tent). Looking away
+  says nothing, looking back reads it again, and a new look cuts off the last one but waits for a message. The
+  console's `narration` prints the state and the last lines read; `narration say <text>` reads a line; `narration
+  look` shows what looking reads now and the game's marks near the view, with their angles and the components they
+  sit on; `narration marks` lists every kind of mark the game keeps now (`marks all` every one loaded, `marks all
+  <word>` each mark of the kinds containing the word).
 - **Menu size** (`menuScale`, 90 to 130%).
 - **High contrast** (`highContrast`). `MenuKit`'s secondary colours, lines and surfaces and the veils behind screens
   are properties that read `Access.HighContrast`; a change rebuilds the screens. It reaches the HUD too: toasts and
-  status plates sit on `MenuKit.HudPlate` (the world at about a fifth, nearly none in high contrast), their quiet
-  edge and time meter firm up (`QuietEdge`, `Meter`), and `GlowBehind` halos deepen. `HudComposer` and `HudToasts`
+  the discs under status badges sit on `MenuKit.HudPlate` (the world at about a fifth, nearly none in high contrast),
+  the toasts' quiet edge and time meter firm up (`QuietEdge`, `Meter`), and `GlowBehind` halos deepen. `HudComposer` and `HudToasts`
   build again when the setting changes, and spare toast plates built under the other setting are dropped.
 - **Reduce menu motion** (`reduceMotion`). `Moving.Reduced` makes the glide, eases and cascades land at once, turns
   the focus glitch off, stops screens rising as they appear, and holds the loading picture and bar sheen still.
@@ -329,6 +338,25 @@ pictures are decoded on workers and uploaded only while the menu is idle. Any
 exception turns the game's own loading screen back on. Options > Modstoke >
 Menus has `loadingScreen` and `loadingArt`.
 
+Before Unity can draw anything, the startup screen (`Modstoke.Console`'s
+`StartupWindow`) covers the wait in the same composition: one of the
+`startup-*.jpg` pictures in `Modstoke/Runtime/Art/Loading`, cropped at its focus
+from `loading-art.json`, under the same veils, type and progress line. The
+Bootstrap opens it as the preloader starts, as a card in the middle of the main
+screen; it covers the game's window once Unity has one. The Bootstrap, the
+Preloader and the Loader report their stages through `StartupWindow.Report`
+(mods by name as they load). The line is drawn by time against the last start's
+pace (`UserData/startup-pace.json`; the long first start after an update is not
+kept), so it moves steadily rather than jumping between reports. After the
+Loader's `Finish` the window stays until the game's window takes messages again,
+handing over to the game's first frames rather than to the black window the game
+freezes on while it loads its first scene. Its words follow the Loader's
+`language` setting, else the game's language, else Windows'. It draws on a
+thread of its own into a layered window (GDI+, changed rows only), never takes
+focus or input, hides while another program is in front, drops its motion when
+Windows' animations are off, and does not open on a dedicated server or a
+windowless start.
+
 The game's message list at the bottom left (`HudGui._taskMessagesContainer`:
 tutorial hints, pickups, "can't carry" lines and every `DisplayGeneralMessage`,
 so mods' `SonsTools.ShowMessage` and server notices too) is drawn by
@@ -347,6 +375,16 @@ photo mode, the pause and mods menus and dialogs. With classicMenus, a failed
 front end or any exception, the CanvasGroup goes and the game's own list shows.
 `game hint <name> [off|done]` and `game message <text>` on the desktop console
 show each kind through the game's own calls.
+
+The round picker (Combat's `RoundPicker`, HUD widget `modstoke.combat.rounds`)
+is a list in the centre region 64 units right of the crosshair: the held gun's
+carried rounds with their counts, the loaded one tagged. The chosen row takes
+the front end's focus style (light plate, red edge, dark text). It fades in over
+0.08 s and out over 0.15 s, its plate glides between rows (snapping under
+Reduce Motion), and it holds the SDK input focus while open. Holding reload
+0.3 s opens it (R or the pad's West button, rebindable); the wheel, Up and Down
+or the bumpers move it; letting go loads the chosen round. A weapon change,
+death, the inventory, pause or photo mode close it.
 
 ## Next UI Refactor Slices
 

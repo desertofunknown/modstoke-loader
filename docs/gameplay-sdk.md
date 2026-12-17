@@ -56,17 +56,19 @@ var subscription = GameplayEvents.Subscribe(GameplayEventKind.TreeFelled, (in Ga
 
 | Kind | Where it comes from | Fields |
 |---|---|---|
-| ItemPickedUp, ItemCrafted, ItemConsumed, ItemPrinted, StructureCompleted, ClothingAdded, ArmorEquipped | The game's own events | `ItemId`; pickups also `Amount` (count). Eating off a bush is ItemConsumed with `Key` "pickup"; plated items are ClothingAdded with "plated" |
+| ItemPickedUp, ItemCrafted, ItemConsumed, ItemPrinted, StructureCompleted, ClothingAdded, ArmorEquipped | The game's own events | `ItemId`; pickups also `Amount` (count). Eating off a bush is ItemConsumed with `Key` "pickup"; a spoiling food eaten from the inventory carries its state as eaten in `Key` (raw, stale, rotten, dried, cooked or burnt); plated items are ClothingAdded with "plated" |
+| Drank | A drink from a water node (lake, river, pot) or from a container carried in the inventory | `Key` the game's drink recipe by its asset name (DirtyWaterStatRecipe for lake, river and unboiled water, CleanWater for boiled, a stew's own recipe), `ItemId` the container or 0 from the world, `Amount` the hydration the recipe gives. `CookingRecipes.TryGetIngredients(key, list)` gives a stew's ingredients (false for water) |
 | LogPlaced, DugHole, PointOfInterestDiscovered, ViewedRecording, PlayerDied, DaySurvived | The game's own events | Whatever the game passes: a number in `ItemId` or `Amount`, a name in `Key` |
 | WeaponSwung | Stamina paid for a melee swing or tool work | `Amount` stamina cost, `ItemId` held item, `Key` empty for a swing or stab, "tree" for a chop into a tree, "ground" for a ground attack, "dig" for a shovel dig, "saw" for half a second of chainsaw cutting into a tree, "chainsaw" for half a second of any other chainsaw work. The game can pay for one swing twice a frame apart (its animations crossfading); that is told once |
 | ItemLifted | Lifting a log or stone | `ItemId` |
 | TreeFelled | Felling a tree by hitting it | `NodeId` the tree |
 | StrengthGained | The game's own strength gain, read around it | `Amount` gained, `ItemId` the new level, `Key` "level" on a level up |
-| WeaponFired | This machine's player fired a ranged weapon (guns, bows and crossbows alike) | `ItemId` the weapon |
+| WeaponFired | This machine's player fired a ranged weapon (guns, bows and crossbows alike) | `ItemId` the weapon, `Key` the id of the round it was loaded with (empty when unknown); read the round with `WeaponRounds.RoundOf` |
 | ItemDropped | An item left this machine's player's inventory for the ground; a drop the game only shows is not one | `ItemId`, `Amount` the count, `Position` where it lies, `NodeId` the pickup's instance id |
 | Moved | Once a second while moving | `Amount` metres (ground distance on foot), `Key` Walk, Run, Swim, Climb, or Ride when carried (gliding, falling, carts, ziplines, rafts, sleds) |
-| Slept | The game's sleep | `Amount` game hours slept |
-| NpcHurt, NpcKilled | `CombatEvidence` | `ActorTypeId`, `Amount` health removed, `Key` melee, ranged, explosion, trap or other, `ItemId` the held item for local hits |
+| Slept | The game's sleep | `Amount` game hours slept, `Key` "interrupted" when the game woke the player early (an enemy close, a search party) |
+| NpcHurt, NpcKilled | `CombatEvidence` | `ActorTypeId`, `Amount` health removed, `Key` melee, ranged, nonlethal (a less-lethal round such as a bean bag), explosion, trap or other, `ItemId` the held item for local hits |
+| PlayerHurt | The game's hit on this machine's player (`PlayerStats.Hit`), blocked or not | `Amount` the damage the hit asked for, `Key` melee, ranged, explosion, demonic, fall (the game's landing damage) or other (poison, fire and traps), `ItemId` 1 when the player's block took it, `Position` the attacker. A killing blow's PlayerDied comes before its PlayerHurt |
 
 These events fire on the machine where the player acted. A server also hears its joined players, below.
 
@@ -82,9 +84,10 @@ game registered for the connection as `Actor` and that connection as `Session`. 
 | ItemPickedUp | The pickup the server removes for the player, when the server holds that pickup with that item | `ItemId`, `Amount` 1 |
 | PlayerRevived | The player reviving another player the server sees down | `NodeId` the revived player |
 | CompanionOrderCompleted | Kelvin finishing, after at least 5 s, an order this player gave him (a rest pause isn't an end) | `NodeId` Kelvin, `Key` the order kind |
-| Slept | The game's sleep together with the time jump it causes | `Amount` game hours |
+| Slept | The game's sleep together with the time jump it causes | `Amount` game hours, `Key` "interrupted" as above |
 | DaySurvived | A new day while the player is in the world and alive | `ItemId` the day |
 | PlayerDied | The player's replicated life state reaching dead (being downed and revived is not a death) | |
+| PlayerHurt | A hit the server routes to the player, published at the end of the frame unless a hit policy refused it | `Amount` the damage asked for, `Key` as the local kind, `Position` the attacker's claimed place. Only the player's own game knows whether it blocked: `ItemId` is always 0 here, so a mod that cares asks that game (Survival's wounds do) |
 | Moved | Once a second from the server's copy of the player | As the local kind; Walk and Run are told apart by pace, and covering ground without stepping is Ride |
 | NpcHurt, NpcKilled | `CombatEvidence`, as below | |
 
@@ -175,6 +178,12 @@ Text in a definition is a localization key. A file or definition that doesn't lo
 in Mods > Diagnostics (Sons runtime, Sons Gameplay) and skipped; the rest load. Comments and trailing commas are
 allowed. `gameplay.defs reload` reads the files again during development.
 
+The files are read on a worker thread once the mod list is final, just after the Loader is ready, and each kind's
+parser then runs on the game thread. A kind with many or large definitions can parse on the worker too, if its parser
+only reads its JSON and touches no game or Unity object and no shared state:
+`TryRegisterKind(kind, schema, parse, networked, parseOnWorker: true)`. Hand tracks do this; parsing them took 185 ms on
+the game thread.
+
 Kinds marked `networked` are checked when a Modstoke player joins. Each side digests every mod's networked definitions
 separately, as compact JSON so spacing and comments don't count; where a mod both sides run differs, the server keeps that mod's replicated state and requests from the
 player and both sides log which mod it is with both versions. The player stays in the world: the server goes on keeping
@@ -216,6 +225,9 @@ from the Loader settings file (`UserData/openacai-loader.settings.cfg`) at each 
 rules.preset = Hard
 rules.mymod.hunger = harsh
 ```
+
+A dedicated server also publishes its preset (Custom once a rule moved) as `ms_rules` in its Steam rules, refreshed
+each minute, and the Modstoke server list shows it on the selected server's address line ("Rules: Hardcore").
 
 ## Replicated state and intents
 
@@ -360,14 +372,15 @@ GameplayEvents.Publish(new GameplayEvent { Kind = GameplayEventKind.Custom, Key 
 - Pages: `PageItem.Secondary = new PageAction(label, run)` gives a row a second action on Y or T, named in the prompts.
 - Console: `gameplay.objectives [steamId] | track <mod:id|none> | advance <mod:id> <step> [steamId] | forge`,
   `gameplay.hints [reset | show <mod:id>]`, `gameplay.flags get|set <name> [value]` (a test-save tool: authority,
-  desktop or server console, logged) and `gameplay.hud banner <text>`.
+  desktop or server console, logged), `gameplay.hud banner <text>` and `gameplay.hud toast <text>`.
 
 ## Modifiers, effects and the body
 
 `PlayerModifiers` is the one way to change the local player's ratings, regen and wetness; mods never write those game
 fields themselves. A rating channel (`ThermalRating`, `WaterResistRating`, `ComfortRating`, `StealthRating`,
 `ExternalWetness`) is (base + adds) x multipliers; a multiplier channel (`RestRegen`, `StaminaRegen`, `HealthRegen`,
-`MeleeDamage`) is base x (1 + adds) x multipliers.
+`SwingStaminaCost`, `WalkSpeed`, `RunSpeed`, `SwimSpeed`, `MeleeDamage`, `StaminaCap`, `AimSway`) is base x (1 + adds) x
+multipliers.
 
 ```csharp
 var warm = PlayerModifiers.Add(ModChannel.ThermalRating, ModOp.Add, 0.2f, "author.mymod.fire");   // dispose to remove
@@ -379,8 +392,23 @@ var layers = PlayerModifiers.ProvideBase(ModChannel.ThermalRating, () => layered
   own value again: exactly when the game changed nothing meanwhile, else within one float step. `ProvideBase` replaces
   that base (the highest priority wins); Survival provides its layered clothing this way. A base that throws is dropped.
 - Written fields: the four ratings, `_externalWetnessLevel`, `_staminaRecoverRate`, and the rest multiplier in both the
-  awake and asleep sets (composed with the game's own sleep comfort). `HealthRegen` and the speed channels have no game
-  field yet; `MeleeDamage` belongs to `CombatMath`. `TryReadApplied` reads any channel as composed now.
+  awake and asleep sets (composed with the game's own sleep comfort). `HealthRegen` scales the game's survival setting
+  `HealthRegenPerSecond`, the rate health returns towards its target, and puts the game's value back when the last
+  modifier goes (unless the game set a new one meanwhile). `MeleeDamage` belongs to `CombatMath`. `TryReadApplied` reads any channel as composed now.
+- The speed channels write nothing: they scale the velocity the controller asks for each physics step
+  (`FirstPersonCharacter.GetTargetVelocity`), after the game chose walk, run, crouch or swim speed and after its own
+  slows, so those compose with ours. `WalkSpeed` covers crouching; `SwimSpeed` scales every axis, the land channels only
+  the ground plane, so a fall is never slowed. `SwingStaminaCost` scales each swing's stamina cost.
+- `StaminaCap` scales the ceiling stamina refills to. The game works that ceiling out each frame from hydration, fullness
+  and rest (its vitality) inside `PlayerStats.Update`, so the channel scales the value as the game stores it
+  (`Vitals.SetVitality`), for this machine's player only; every store is computed fresh, so it never compounds. It
+  lowers the ceiling only, never raises it past the game's.
+- `AimSway` has no game field: whoever draws the aimed weapon's sway reads it with `PlayerModifiers.Current(channel)`,
+  which composes any channel as it stands now (Modstoke Combat multiplies its sway by it).
+- `PlayerModifiers.Refuse(PlayerAct.Sprint | PlayerAct.Jump, source)` keeps the player from running (the run input is let
+  go each frame, so no running stamina is spent and the run animation never starts) or jumping, until the handle is
+  disposed. `Refused` is raised on the game thread when the player tries anyway, at most once a second per act, with the
+  newest refusal's source, so the mod that refused can say why. `gameplay.modifiers` lists refusals and what they stopped.
 - Applying runs on the player's own machine, as the game's vitals do, so it is client-trusted.
 
 `Effects` are timed modifiers the authority gives players. A mod defines them in `defs` (kind `gameplay.effect`: a name
@@ -394,18 +422,51 @@ var thermal = Effects.Evaluate(player, ModChannel.ThermalRating, layered);   // 
 
 - Effects are saved in the world (their own `modstoke.effects` share), end on the world's clock (sleep included) and reach
   only their own player, who applies them through `PlayerModifiers`. Vanilla players receive nothing. Shown effects stand
-  in the HUD's effect row with the time they have left. Melee effects reach hits through `CombatMath`.
+  as badges on the vitals dial with the time they have left. Melee effects reach hits through `CombatMath`.
 
 `Stats` reads this machine's player in one place: the game's own numbers (health, the bars, `body.temperature`,
 `body.wetness`, cold and freeze thresholds, ratings) and numbers mods provide with `Stats.Provide(id, read)`. A mod's
 value takes over the game's for the same id; `TryReadGame` always reads the game's. Survival provides `body.temperature`,
-`body.wetness`, `body.trend`, `body.windChill`, `body.cold` (0, 1, 2), `body.wet`, `body.warming` and `body.fahrenheit`;
-the Field Devices watch reads them from here.
+`body.wetness`, `body.trend`, `body.windChill`, `body.cold` (0, 1, 2), `body.wet`, `body.warming`, `body.fahrenheit` and,
+with injuries on, `body.bleeding` (health lost a minute); the Field Devices watch reads them from here.
+
+`PlayerHealth.Take(amount)` takes health from this machine's player over time, as bleeding or poison would: health and the
+target the game regenerates towards fall together, and at zero the game's own death check runs, so being downed, the
+death screen and god mode behave as for the game's own starvation damage. No hit reaction plays. It returns what it
+took, and nothing in god mode, after death or with no player. Call it on the player's own machine, where the game keeps
+its vitals; the server decides what is owed and tells that machine. The strict server life path
+(`PlayerLifeAuthority`) doesn't see this damage yet.
+
+`PlayerVitals` reads and changes the game's own hunger, thirst, energy and sickness on this machine's player:
+`Get(Vital.Fullness)`, `Max(...)` and `Change(Vital.Sickness, 8f)`, which returns the change made. Values stay within
+the game's bounds, so its hunger and thirst damage, its sickness cap on maximum health and its warnings follow. Losses
+and new sickness are refused in god mode and after death; gains and cures are not. Survival's illness uses it for
+nausea, vomiting and fever. `PlayerVitals.TrySleep()` starts the game's own sleep where the player stands, as a bed or a
+shelter does (fade, time jump, what sleep restores, and `Slept` on waking); false when the game allows none now, too soon
+after the last or with an enemy close.
 
 The game's body temperature is its own scale (a start of 21, cold at 0, freezing at -10), which reads like a feels-like
 temperature, not a body. Show players `body.core`: the same body as a core temperature in °C (37 at the start, 35 at the
 cold line, 32 at the freeze line), following whatever answers for `body.temperature`; `Stats.CoreOf` converts any value.
 Keep the game's scale for the console and logs.
+
+Modstoke Survival's body heat counts water under a diver rule: while the player is in water of a known temperature
+(`Diving.TryReadWaterTemperature`), the body moves on the game's scale towards 28.5 below the water when unclothed and
+soaked, at 0.22 an hour (the water chill scales with the world's cold rule and the diver level's cold). Wet clothing
+keeps a third of its warmth in water, swimming doesn't warm, and each millimetre of neoprene adds 1.2 and slows the
+cooling by a quarter. In water the body counts real time, as the breath and the limbs do (150 real seconds to the hour),
+so the night's faster clock or a long day doesn't change how long a swimmer lasts: the freeze line comes about when the
+limbs give out, 13 real minutes into a winter lake, 16 into the winter sea and 22 into the summer sea (the cold line at
+about half that), and never in water over 18.5 °C; a 3 mm suit about doubles those. That is quicker than life, so the
+danger shows within a swim. The diver's Real level (`coreRate` 0.35) gives the real times instead: the freeze line,
+about 31 °C in the core, 38 minutes into a winter lake, 45 into the winter sea and an hour into the summer sea
+unclothed, about a fifth longer in ordinary clothes, and 1.5 to 3 hours in a 3 mm suit. Those follow the survival charts
+derived from Hayward, Eckerson and Collis (1975), as the US Coast Guard and Cold Water Safety give them: 30 to 60
+minutes to exhaustion or unconsciousness in 4.5-10 °C water and 1 to 2 hours in 10-15.5 °C, with the 1-10-1 rule's
+"about an hour" and Golden and Tipton's order of cold shock, swim failure, then hypothermia (*Essentials of Sea
+Survival*, 2002). Survival and Real numb the limbs at the same minutes; Story's half cold numbs them half as fast and
+keeps the core warmer. The Body page shows Water in place of Air while it counts; without a diver rule the water counts
+as air, as before.
 
 `ThermalProviders` owns the thermal inputs to the game's `PlayerStats.Update` and `Vitals.Update`. A mod that knows the
 air better than the game registers a climate; the first that answers each frame, by priority, counts:
@@ -438,10 +499,207 @@ A joined player's climate comes only from what the server itself simulates: a mo
 from its own state. The Spacecraft host does, from the suits, cabin and station it runs. A player's own report never
 counts, so no one can claim a warm room on the island.
 
-The HUD's effect row stands in the status row: `HudStatus.Set(id, new StatusPlate(text, tone, order))` shows a plate
-while a state lasts, `Clear` takes it off. Tones are Quiet, Good, Warning and Urgent (the front end's bone plate), so the
-shape changes with the state and not only the colour. The row shows with the Field and Full HUD; Immersive leaves it to
-the watch. The HUD profile is the player's choice under Options > Gameplay > HUD.
+States stand on the game's vitals dial as badges: `HudStatus.Set(id, new StatusPlate(text, tone, order) { Glyph = ... })`
+shows one while a state lasts, `Clear` takes it off. Badges sit on the dial's own icon circle after the game's icons, at
+their size, with a `StatusGlyph` the Loader draws and a ring in the tone (Quiet, Good, Warning, Urgent); `Meter` fills the
+ring part of the way for a time or amount left, and `Place = StatusPlace.Stealth` takes the game's stealth slot while its
+own eye is hidden. Field shows the text for a few seconds after a change, Full always; Immersive leaves the states to the
+watch. The HUD profile is the player's choice under Options > Gameplay > HUD.
+
+## Water
+
+`PlayerWater` reads the water around a player: whether he is in it, whether his head is under, how deep the waterline
+point (the game's own, at the mouth) is under the surface, how far the bottom is below it, the surface height and
+where it came from, and the kind of water:
+
+```csharp
+if (PlayerWater.TryReadLocal(out var water) && water.HeadUnder && water.Body == WaterBody.Ocean) { ... }
+PlayerWater.Changed += (player, reading) => { ... };     // in or out of water, head under or out, body
+var there = PlayerWater.At(new System.Numerics.Vector3(-984, 84, 839));   // any point, for tools and NPCs
+```
+
+- The local reading is taken once a frame from the game's own water sensor and its depth query, so it agrees with what
+  the game does. `TryRead(player, ...)` on the authority reads a joined player twice a second from his replicated
+  swimming, head and cave state and the server's copy of his waterline. A cave his game reports is taken only below the
+  island's ground, since the game leaves the sea out in caves.
+- The sea's surface comes from Crest where Crest answers a point read, else the game's sea level, 14
+  (`PlayerWater.SeaLevel`). In this build Crest answers collision queries by displacement only, so the sea reads as
+  14 and a wave's height is not in it. Lakes and rivers read their own volume's surface (Lake H at about 86.9).
+- `Body` is Ocean, Lake, River, Cave or Lava from the water volume's name and the player's cave area; Unknown is a
+  volume of a kind the Loader doesn't know.
+- The game sees no sea below y -26.1 (its ocean trigger runs from -26.05 to 13.95), so a point deeper than that reads
+  dry, for the game and here. A floor collider lies at y -14 under the sea past the island's terrain, out to and beyond
+  the world's edge: a swimmer stands on it there.
+
+`Breathing` replaces the game's lungs only when asked. With the world's rule `water.breathing` at `vanilla` (the
+Vanilla preset's value) and no multiplier, the game's own air drain runs untouched: 20 air in full lungs, one a second
+under water, full lungs the moment the head is out, and death at once when they are empty. `struggle` gives a few
+seconds of fighting for air at empty lungs that cost health, and surfacing in time ends it. `story`, `survival` and
+`real` give the player a diver's body (`Diving`, below); Story's preset is `story`, Standard and Hard are `survival`,
+Hardcore is `real`. A world saved before the diver rule existed keeps `vanilla` until its owner changes it:
+
+```csharp
+using var cold = Breathing.MultiplyDrain("author.mymod:cold", (in WaterReading water) => water.Body == WaterBody.Cave ? 1.5f : 1f);
+Breathing.PhaseChanged += (previous, phase) => { if (phase == BreathPhase.Struggling) ShowPanic(); };
+if (Breathing.TryReadLocal(out var breath)) Show(breath.Air / breath.Capacity);
+Breathing.TryRescue("author.mymod:buddy-regulator");     // ends a struggle with a breath of RescueAir
+```
+
+- The struggle's numbers are a `water.breathing` definition (schema 1, networked): `lungSeconds` (0 keeps the game's 20
+  and its custom-game lung setting), `refillHalfLife` (0 fills at once), `tankUse` (2.5, the game's two minutes a tank),
+  `canisterRefill` (300), `struggleSeconds`, `struggleDamage`, `rescueAir` (0.25) and `priority`. The highest priority
+  among the mods' definitions applies while the rule is `struggle`; with none, `BreathingProfile.Struggle` (8 s at 5
+  health a second). The rebreather keeps the lungs full as in the game, at the profile's tank rates.
+- A drain multiplier is asked once a frame while the head is under and turns the model on under either rule. All of
+  them multiply; one that throws is dropped and logged.
+- The model steps this machine's player, and drowning ends in the game's own death (`Drowning`), which the game's
+  no-survival cheat skips as it does in the game.
+
+Under the struggle rule a server keeps its own breathing clock for each joined player, at ten steps a second:
+
+- The head is under when the player's game says so, or when the server sees his waterline point under the surface on
+  two samples running: 0.2 m under a lake's or river's surface, 1 m under the sea's flat level, whose waves the server
+  can't read. A game that says its head is out gains nothing while the server sees it 1 m under. A swimmer floating at
+  the surface dipped at most 0.22 m under that level on the rig in calm weather; storm waves are not measured yet.
+- The clock runs the lungs, the rebreather's tank (when the game's replicated equipment holds one) and the struggle
+  with the profile's numbers and the drain multipliers, and gives the verdict when the struggle runs out.
+- Each Modstoke player gets his clock (an Owner value, `modstoke/water.breath`) on every change and each second while
+  under water. His model keeps stepping the lungs for smoothness and takes the clock's air where they differ by more
+  than 1.5, starts and ends the struggle with it, and puts the server's tank in his rebreather. His own struggle's end
+  waits for the verdict, five seconds at most, and the verdict is the game's drowning death. The server can't see his
+  menus, so they don't stop his lungs as they do in single player.
+- He answers with a receipt once a second while under water or short of breath: the revision applied and his own air,
+  tank and life. Prevention first: a receipt that claims more air under water than the clock allows is corrected at
+  once, and a tank raised under water is refused. The first correction per player is logged in full, then a summary at
+  most once a minute, and none counts toward a strike. A tank rises only above water, as a canister the server can't
+  see, at the profile's refill rate; the first report may only lower the full tank the server assumed.
+- A verdict that brings no death within 5 s is sent again, twice; then it is logged and the clock goes on from empty
+  lungs. Dead or down, the clock holds for 30 s at most between two surfacings the server sees, so a game that only
+  claims it gains no air. The first receipt after a death isn't checked: the game revives with full lungs where the
+  server may still see the water. Leaving and joining again keeps the server's tank, and a rule switched off and on keeps
+  the revisions rising, so a game holding the last clock's isn't refused.
+- A creative world sets the game's no-survival cheat, and then the game drowns no one, Modstoke or vanilla; the receipt
+  says so and the server takes the verdict as applied.
+- A vanilla player (or a Loader from before the clock) never answers. His game keeps the instant death, and the server
+  only times him with the game's own numbers: still seen under 5 s after his lungs and tank would have run out, he is
+  logged once a dive as evidence.
+- `Breathing.TryRead(player, out state)` reads a joined player's clock on the authority, with `Tank`. `water.status`
+  on the server prints a line per player: following, offered or vanilla, phase, air, tank, head under, revisions and
+  corrections.
+- `Breathing.Blocked` is raised for the requests an honest game never sends: a rescue of oneself or from over
+  9 m, and a receipt for a revision never sent. It is the only breathing report an anti-cheat may count as a
+  strike.
+
+```csharp
+using var lifeguard = Breathing.JudgeDrowning("author.mymod:lifeguard",
+    (in DrowningCase d) => d.Water.Body == WaterBody.Lake ? DrowningVerdict.Spare : DrowningVerdict.Drown);
+Breathing.Blocked += block => Strike(block.Player, block.What, block.Detail);
+```
+
+Drowning rules judge every struggle that runs out on the authority, joined players' and the host's own; any `Spare`
+ends it with a breath of `RescueAir`. A player in reach of a struggling one (3 m by the server's copies, 4.5 with the
+slack for their lag) pulls him up for a breath with the rescue keybind, the game's own Interact (E, or South on a
+controller), named in a toast as he comes in reach. The server checks both players and the distance; on a joined
+player's machine `TryRescue` lasts only until the server's next clock. `water.rescue <steam id> [metres]` on the server's
+console does the same as a rescuer that far above the player (2 m by default).
+
+### The diver
+
+`Diving` is the body under the `story`, `survival` and `real` rules: the urge to breathe, the oxygen behind it, cold
+water and the ears. The numbers are real ones for an untrained diver in the cold water of northwest Vancouver Island:
+
+| | Story | Survival | Real |
+|---|---|---|---|
+| Urge full at rest | 90 s | 60 s | 55 s |
+| Oxygen at rest | 120 s | 90 s | 150 s, to a blackout in the brain |
+| Swimming flat out | x1.5 | x2 | x2.5 |
+| Urge halves after surfacing | 1.5 s | 5 s | 8 s |
+| Ears | clear themselves | lock at 3 m, hurt past 3.5, burst at 6 | lock at 1.5 m, hurt past 2, burst at 3.5 |
+| Cold | half | full | full |
+| Core cooling with Survival | Survival's pace | Survival's pace | the charts' times |
+
+```csharp
+if (Diving.TryReadLocal(out var body) && body.Squeeze > 1f) Hint();
+Diving.Equalize();                                   // what the keybind does; returns an EqualizeResult
+var celsius = Diving.WaterTemperature(water);        // the water at a reading, by season, depth and kind
+```
+
+- The urge is the carbon dioxide and is what the player sees: the game's air ring and its low-air warning show it, and
+  contractions start as it passes 0.6. The oxygen is hidden until it runs low: the view greys, narrows and darkens and a
+  heartbeat comes through the pad. Under Story and Survival the struggle starts when the oxygen is gone. Under Real the
+  oxygen is a partial pressure: depth raises it 10 % a metre, the brain follows it 6 s late, and a diver who stayed down
+  too long blacks out on the way up, at about 0.04 bar. A blackout is the struggle with the swimming gone: the diver
+  drifts up above 10 m and sinks below, and surfacing or a rescue ends it with a few seconds of coming to.
+- Surfacing doesn't fill the lungs at once: the urge halves every half-life (the ring refills over that time), the game
+  gasps once and the diver keeps breathing hard while it fades.
+- Water temperatures: the sea is Kains Island's seasonal surface mean (9.3 °C spring, 13.2 summer, 11.6 fall, 8.1
+  winter), cooling below 5 m towards 8.5 by 30 m; lakes are Great Central Lake's (7.9, 19, 13.3, 4.5) over 4 °C deep
+  water and 0.5 °C colder for each 100 m above 82 m; creeks 6, 10, 8 and 3; caves 8. The season is the game's own.
+- Cold shock peaks on entering water under 25 °C and passes over about a minute; while it lasts the urge runs up to five
+  times faster. The limbs numb over 280 / (26 - °C) minutes (about 20 at 12 °C, 13 at 4 °C), and numb limbs swim up
+  to the level's `swimLoss` slower and can't sprint. Out of water they warm again over a few minutes.
+- The ears squeeze by the metres descended since they last cleared and vent on the way up. They hurt from 0.8 m, clear
+  only up to the lock (less while descending fast), take damage past the damage line and burst past the rupture line or
+  after enough damage: health is lost, the view spins for a few seconds, and the drum heals over the level's game days.
+- **Equalize** is a Loader keybind, `modstoke.water.equalize`: N, and the left bumper on a controller (the game's
+  swimming uses neither bumper). It is registered, and rebindable under Mods, from the first time a level with ears is
+  on in a world. `water.diver equalize` on the console does the same.
+- **Wetsuits**: a mod's items count as neoprene with a `water.suit` definition (`items`, `millimetres` 0 to 15). The
+  thickest worn piece counts; it softens the shock, slows the limbs' cooling (less as depth squeezes it, half by 15 m)
+  and, with Survival, keeps the core warm. Survival's `survival.itemTraits` entry gives the same items their insulation.
+- **Masks and fins**: a mod's items become dive gear with `water.mask` (`items`) and `water.fins` (`items`, `swim` 1 to
+  2, `walk` 0.1 to 1) definitions. `Diving.TryWear(item, on)` puts on or takes off a carried piece (what an inventory
+  click does): one mask, one pair of fins and one suit at a time, and a piece no longer carried comes off. `LocalGear`,
+  `TryReadGear(player, out gear)` and `GearChanged` read it. The authority keeps each player's gear in the world save
+  and lists it with the entity the others see (`WornGear`, a World value `modstoke/water.gear`), so their games can
+  draw it. Fins multiply the swim speed by `swim` (in `PlayerSwim.Allowed` too) and slow walking and running to `walk`,
+  with no sprint or jump on land; the body works as it would at the speed over `swim`, since fins cut the cost of
+  swimming by about 40 % at the same speed (Zamparo et al. 2002, J Exp Biol 205:2665). Without a mask the eye can't
+  focus in water: Modstoke Sea blurs the view while any mask is defined (`HasMasks`) and none is worn, and draws the
+  frame from `SetMaskFrame(item, texture, fieldOfView, aspect)`: the frame in the eye's angles, drawn for that vertical
+  view and shape (70 degrees at 16:9 without them), which Sea scales to the camera. A suit can't be put on or taken off
+  in the water. A mask put on with the head under water goes on flooded (`MaskFlooded`): the view stays blurred until
+  `TryClearMask()`, or the nose keybind held 0.6 s, blows it clear through the nose, which takes the mask's water at the
+  depth's pressure off the lungs (a joined diver's on the server's clock, intent `water.mask.clear`); out of the water it
+  drains in a second. Worn gear counts as clothing for the server's warmth and the suit's neoprene. `water.diver` on the
+  console shows the gear.
+- **Tuning**: a `water.diver` definition (schema 1) with `level` and any of `holdSeconds`, `urgeSeconds`, `effort`,
+  `recoveryHalfLife`, `blackout`, `cold`, `swimLoss`, `coreRate`, `ears`, `autoEqualize`, `earLock`, `earDamage`, `earRupture`,
+  `ruptureDamage`, `healDays`, `struggleSeconds`, `struggleDamage`, `rescueAir` and `priority` replaces that level's
+  numbers; the highest priority wins.
+- **Without Modstoke Survival** the cold is the shock and the numb limbs only: the body's core cooling is an hour-scale
+  effect that belongs to a body model, and the game's own warmth would read the water as air. With Survival on, its body
+  heat takes the water's temperature while the player is in it (`Diving.TryReadWaterTemperature`).
+- **Joined players**: the server's breathing clock steps the same body for each following player from the server's view
+  of his depth, speed, water and suit, and sends it with the lungs. His machine keeps the server's oxygen, cold and ear
+  damage, takes the urge where it differs past the slack, and takes health for a burst drum when the server's count
+  rises. An equalize is an intent (`water.equalize`) the server checks against its own squeeze with 1 m of slack. A
+  vanilla player keeps the game's own lungs.
+- The body speaks through the view (one HDRP volume: vignette, saturation, exposure, chromatic aberration and lens
+  distortion, off when nothing shows), the pad (heartbeat, contractions, shivers, squeeze, the pop of a clear), the
+  game's own gasp and breath sounds, small camera shakes (none with Reduce motion) and two badges: Ears and Cold water or
+  Numb limbs.
+- `water.diver` on the console: `status`, `equalize`, `trace on|off` (a line a second to the log), `water <°C>|auto`,
+  `season spring|summer|fall|winter|auto` and `set urge|oxygen|chill|hurt <value>` for tests.
+
+`PlayerSwim.Override(source, tuning)` tunes this machine's player's swimming until the handle is disposed; the newest
+override wins. `SwimTuning` holds the swim speed (the game's 3 m/s), the sprint speed off the bottom (left unset it
+stays the game's, the swim speed x 1.2), the fastest dive or climb (6.5), and three the game doesn't have: buoyancy in m/s², drag (the share
+of speed lost a second is 1 - e^-drag) and a depth limit for the head. The game's slows still scale the tuned speeds.
+
+On a server the tuning in force there, from its mods' overrides and `water.tune` on its console, is the one every joined
+Modstoke player swims with (a World value, `modstoke/water.swim`) and the one its movement checks may accept.
+`PlayerSwim.Allowed(player)` gives it with the player's SwimSpeed effects from the server, and the host service
+`PlayerSwim.LimitService` (`modstoke.water.swim-limit.v1`, a `Func<ulong, Tuple<float, float>>` from a Steam ID to the
+fastest swim across and up or down) offers it to checks in other mods. A player's own overrides change only his own
+swimming and never widen it.
+
+`WaterActions.Allow(action, id, source)` lets something work in water that the game refuses, until the handle is
+disposed: `PickUp` an item while swimming (the pickup's block-while-swimming flag), `Place` a structure recipe under
+water (the recipe's block-placement-underwater flag, put back as shipped after) and `Hold` an item in hand while
+swimming and diving. The game keeps only its lighter (413) and flashlight (471) in hand on the surface and puts both
+hands away for a dive. Ids are the ones in hand: in single player an Armory weapon replaces its donor, so the
+tactical axe in hand is 2010, not 379.
 
 ## Standing
 
@@ -572,6 +830,18 @@ rule, and on a joined player only after the server agreed the player's tables ma
 seconds' grace for shots already on their way. `combat.zones survey` writes every actor type's damage nodes with their
 multipliers, armour, stagger locations and the zone each gets to `UserData/combat-zones-survey.txt`.
 
+Players are one actor type, `DamageZones.PlayerActor` (-1). Their nodes say nothing: another player's copy has a single
+Body capsule from the hips to the crown at multiplier 1 (a player's own body adds two leg capsules), so a player's zone
+comes from the round. `ProjectileImpactObject.ProcessReceivers` gives where it struck and its velocity, and the zone is
+the first limb of the copy's own animated skeleton that the round's path enters: the game's generic third-person rig
+(avatar `playerTactiRenderRigAvatar`, bones Hips, Spine1, Neck, Head, arms and legs) as capsules, the head between its bone
+and the crown, the torso split at Spine1 and stopping at the neck. A round that enters no limb takes one it passed within
+4 cm of, or else keeps the game's damage, as melee and explosions always do. The game prices a hit on another player on
+the shooter's machine (`BoltPlayerSetup.SendPlayerHit` sends the node-multiplied damage as `HitPlayer.Damage`, halved by
+the world's Reduced PvP setting), so the factor applies there under the same table agreement; the server can reject a
+`HitPlayer` but not reprice it. `combat.zones body` lists each player body this machine holds, limb by limb, and the zone
+that level rounds from the front, off centre, the side and above would read at each height.
+
 `CombatFeedback` tells the local player about hits:
 
 - `Confirmed` is the authority's word: in single player and for a listen host's own hits in the frame of the impact. A
@@ -625,6 +895,9 @@ NpcAwareness.Changed += change => Note(change);           // authority: every NP
   player nobody notices is sent nothing, and vanilla players and clients that didn't call `Enable` never are.
 - A member whose family passes over a player (`NpcTruce.PassesOver`) is Curious at most toward them, unless that player
   really is its target: alerted by something else and having seen them lately is not hunting them.
+- On the authority, `Level(npcId, player)` reads one NPC's level toward a player, and `TryReadSeen(npcId, player, out
+  seconds)` how long before the last pass it last had that player in sight, from the game's own list of what it saw
+  lately (false when it is not within 60 m of them or has no sight of them in that list).
 - Modstoke Wilds draws them as marks around the crosshair.
 
 `PlayerConcealment` keeps a joined player's game from making them harder to see than the game allows. Each player's game
@@ -815,19 +1088,24 @@ using var rotate = InputAllocations.Declare("My mod", new PadBinding(GamepadButt
 | `gameplay.net` | NetState keys and the Modstoke players they reach |
 | `gameplay.codex [steamId]` | A player's codex entries with counts, trust and notes reached (this machine's player by default) |
 | `gameplay.codex unlock <mod:entry> [steamId]` | Unlock an entry on the authority, for testing; logged |
-| `gameplay.hud [profile <name>]` | The HUD's context, profile and widgets; set the profile for the session |
+| `gameplay.hud [profile <name> \| toast <text>]` | The HUD's context, profile, widgets, dial badges and recent mod toasts; set the profile for the session or post a test toast |
 | `gameplay.effects list [steamId]` | A player's effects with their time left (this machine's player by default) |
 | `gameplay.effects apply <mod:effect> [steamId]` / `apply <Channel> <value> [game minutes] [steamId]` | Apply a defined effect, or one by hand for checking a channel; authority only, logged |
 | `gameplay.effects clear [steamId]` | End a player's effects; authority only, logged |
 | `gameplay.modifiers` | This machine's player's modified channels with their game fields and the game's own values, thermal providers, stats and sampled environments |
+| `water.status` | The water around this machine's player and every joined one, the breathing rule, profile and lungs, the server's breathing clock per joined player, swim tuning and water actions |
+| `water.tune swim\|sprint\|dive\|buoyancy\|drag\|depth <value> ... \| allow pickup\|place\|hold <id> \| clear` | Try swim tuning (a swim speed alone keeps sprint at x 1.2) and water actions on this machine's player; on a server also the tuning joined players swim with and its movement checks may accept; single player or server, logged |
+| `water.rescue <steam id> [metres]` | Pull a struggling player up as a rescuer that far above him would (2 m by default), through the rescue's checks; single player or server, logged |
+| `water.probe [at <x y z> \| breath\|swim [seconds] \| result]` | What the underwater work stands on: HDRP's water, fog and custom passes, Crest, FMOD, the terrain under sea level, the world's bounds and three GPU calls; `at` reads the water at a point; `breath` and `swim` sample lungs, tank, stamina and health four times a second and `result` prints the rates and a series |
 | `rules.list` | Every rule with its value, and the preset |
 | `rules.set <rule> <value>` | Change a rule; on a client this asks the server |
 | `rules.preset <name>` | Apply a preset |
 | `ai.inspect [n]` | Awareness, concealment and cost now: each player's visibility and the n NPCs nearest them, with what each saw, its state and thought, its level and how far it sees that player |
 | `ai.groups` | Writes every AI group and thought per actor type to `UserData/ai-groups.txt` |
+| `ai.spawn <type>[,<type>...] [count] [metres]` | For tests: spawns that many actors of the game's types (Danny, Eddy, HeavyMale and so on, taken in turn, so `GoldMask,Danny,Eddy 6` is a family of six with a leader; with none named it lists the cannibal types) in a ring that far round this machine's player, as a family of their own, which has no home to go to |
 | `ai.truce [hold\|release <family> [steam id] \| exempt\|include <npc id> \| clear]` | The families passing over a player as a target, and the hook's counts; hold and release act on this machine's player or the one named; authority only |
 | `ai.villages [family \| zone <id> \| hide\|show\|native <zone> <index> [owner] \| grow <zone> <index> <day> [...] \| population <zone> <max\|native>]` | The cannibal villages the game has placed, with zone key, scene name and people; with a family or zone, each seat of its camp fire and who holds it, and each piece with its shown flag, hold and growth fields; the rest hold pieces for tests; authority only |
-| `ai.act <action> [nearest \| <npc id> \| family <id>] ...` | Asks an NPC action (flee, withdraw, stepback, home, frighten, enrage, calm, stash, unstash, approach, watch, rearm, torch, notorch, light, nolight, search, throw, throwat, cover, sight, run, borrow, bash, climb, prayspot, pray, mourn, ignite, fire, ring, party) and prints the answer; throw and throwat end with load to throw with other numbers; authority only |
+| `ai.act <action> [nearest \| <npc id> \| family <id>] ...` | Asks an NPC action (flee, withdraw, stepback, home, frighten, enrage, calm, stash, unstash, approach, watch, rearm, torch, notorch, light, nolight, search, throw, throwat, cover, sight, surround, run, borrow, bash, climb, prayspot, pray, mourn, ignite, fire, ring, party) and prints the answer; throw and throwat end with load to throw with other numbers; authority only |
 | `ai.fights [n]`, `ai.fires [n]`, `ai.bodies [n]` | The last hits between NPCs, the last fires and whose they were, the last bodies carried, dropped, burned or gone; authority only |
 | `ai.throws [n \| npc <id>]` | The last throws actions started, what they carried, how far, how deep the thrower stood, what they hit and where each came down; `npc` shows that NPC's projectile, aim and how long it flies; authority only |
 | `ai.structures [n \| log \| quiet]` | The last structures built or destroyed and by whom; `log` writes each change and each planting's end to the log; authority only |
@@ -838,11 +1116,12 @@ using var rotate = InputAllocations.Declare("My mod", new PadBinding(GamepadButt
 | `ai.build ground [here\|x y z] [clear] [away]` | What `NpcBuild.TryPlace` finds at a place: clear ground, or why it refuses (anything built within `away` metres is named); authority only |
 | `ai.build import \| export \| gate \| refresh \| clear ...` | Structure fixtures in the game's own save format, loaded the way a save loads them (player walls, palisades and their supports), written out from what stands near you, a gate set into a palisade of five posts the game's way (`NpcBuild.Gate`: the palisade goes, the gate stands with its log across), taken down; authority only |
 | `ai.build spikes \| ladder \| bridge \| recipes \| blueprint \| stock \| holds \| warm \| near \| graphs ...` | The placings past Kelvin's calls: a defence spike, a ladder on a log wall, a rope bridge between two beams, a blueprint of the game's book put down and filled an item a frame, items hung on a finished rack's hooks a hook a frame (or put on another holder) and what those near a place hold; `warm [recipe id ...]` names blueprints whose first ghost each world's warm puts down under its loading screen (`NpcBuild.WarmBlueprint`); the time of one structure read near a place; which kinds of NPC walk a bridge's or base's walkway, and the node nearest its middle; authority only |
-| `ai.rig where \| stand \| light \| viewer ... \| face ... \| aim ... [seconds] \| target ... \| foe ... \| kill ...` | The test rig: the player's place, look and stance, standing him up, the molotov or torch in his hand set alight (the lighter key does not start it here), test viewers that count as a player's eyes, how far to turn the view onto an NPC and, with seconds, the view held on it so a test shot is still the mouse's, a fixed target (you at a distance from a tied mutant, or an NPC held in front of you), a tied mutant the game counts as an enemy to throw at, a death with nobody's hand in it; authority only |
+| `ai.rig where \| stand \| light \| viewer ... \| face ... \| aim ... [seconds] \| target ... \| foe ... \| kill ... \| hurt ...` | The test rig: the player's place, look and stance, standing him up, the molotov or torch in his hand set alight (the lighter key does not start it here), test viewers that count as a player's eyes, how far to turn the view onto an NPC and, with seconds, the view held on it so a test shot is still the mouse's, a fixed target (you at a distance from a tied mutant, or an NPC held in front of you), a tied mutant the game counts as an enemy to throw at, a death with nobody's hand in it, or a cannibal left dying; authority only |
 | `ai.anim [apply [metres] \| sets [metres] \| wear <npc id> <set\|default> \| set <npc id\|nearest> <parameter> <true\|false\|number> \| play <npc id\|nearest> <state> \| state [npc id\|nearest] [state]]` | The clips mods bring for NPC rigs (`NpcClips`), what each replaces and what it cost; `apply` gives the NPC animators within metres of this machine's player (100 unless given, every one on a dedicated server) the set each should wear; `sets` lists those NPCs by network entity with the set each wears here and should wear and the clip it plays, on any side, so the server's and each client's lists compare; `wear` puts an NPC in a named set of clips, or back in the default, on the server, which tells Modstoke clients; `set` sets an NPC's animator parameter so its controller takes its own transition, which every client is sent; `play` crossfades an NPC into a state by its full path, seen on this machine only; `state` reads what an NPC's base layer plays here, its clips and whether it is the state named. Only the server sets parameters and starts states |
 | `ai.loadout [metres \| hold <npc id\|nearest> <weapon\|own> \| grip <weapon> <x y z> <pitch yaw roll> \| hand <npc id\|nearest>]` | The weapons mods give NPCs (`NpcWeapons`) and the NPCs this machine runs within metres of its player (30 unless given, every one on a dedicated server): what each shows here and should hold, and his club's damage and weight against his own; `hold` arms an NPC on the server, which tells Modstoke clients; `grip` moves a weapon's model in the hand on this machine, and `hand` reads the hand it goes in (node, bones, meshes, blows), for fitting it |
 | `ai.policy [hold <group> [seconds] [scope] \| watch <group> \| release \| bench [seconds]]` | The thought policy's subscriptions and counts; hold or count a group's thoughts, or time the hook |
-| `combat.zones [list \| survey]` | The zone tables; `survey` writes every actor type's damage nodes and their zones to `UserData/combat-zones-survey.txt` |
+| `combat.zones [list \| survey \| body \| armour <npc id> [tier 0-4]]` | The zone tables; `survey` writes every actor type's damage nodes and their zones, player bodies included, to `UserData/combat-zones-survey.txt`; `body` lists each player body's limbs and the zone test rounds read on it; `armour` dresses a creature in one of the game's armour tiers on the authority, and without a tier lists the plates it wears |
+| `combat.melee [status \| trace on\|off \| break [seconds] \| stop [ms] \| stamina <share> \| npcguard <npc id> on\|off]` | The melee guard (`MeleeGuard`, [SDK](sdk.md#melee-guard)): parry windows, parries, attackers reeled, blocks, breaks, charged swings, blocks broken through and hit-stops; `trace` logs each window, parry, block and hit with its damage; `break` breaks the held guard, `stop` holds the player's animator for a moment; for tests, `stamina` sets the player's stamina and `npcguard` holds a creature's block up |
 | `combat.rules [status \| trace on\|off]` | Hit rules, hits judged, claims cut and the cost per hit; `trace` logs each judged hit with claimed, expected and applied damage |
 | `combat.rules forge allow on\|off` | The server lets joined clients send forged test hits (off by default, and for this world only) |
 | `combat.rules forge <factor> [hits]` | A joined client's next shots or swings go out with their damage raised, so the server's cut can be checked; only while the server allows it and cuts claims |
@@ -873,6 +1152,11 @@ views go out at most once a second per player and claims at most twice a second.
 The thermal hooks go on with the first provider, body model or modifier and cost nothing before. Each frame they then
 apply the modified fields and ask the providers once for the local player; effects tick four times a second on the
 authority. A server samples each simulated player's surroundings at most twice a second, its rooms once a second.
+
+Water reads the local player once a frame as `Sons.Gameplay.Water`: 2.6 µs a frame on average over 263 s of swimming,
+diving and drowning, the worst frame 1.1 ms. Its ray to the bottom runs at most five times a second after a 0.5 m move,
+else once a second. The breathing, swim and water-action hooks go on with the first rule, multiplier, tuning or
+allowance and cost nothing before.
 
 Item condition costs a dictionary read per hit and nothing while idle. Its plate looks at the inventory ten times a second
 and, only while the inventory is open, reads the hovered item each frame; it redraws only when the item or its state

@@ -3,6 +3,7 @@
 
 using System;
 using System.Collections.Generic;
+using System.Globalization;
 using System.Threading;
 using HarmonyLib;
 using Modstoke.Sons;
@@ -35,6 +36,8 @@ namespace Modstoke.Loader
         // Mods' lines are built at the next step, one a frame, rather than inside the mod's own work: the story's
         // opening posted its toast from the world's first read of the save, which then took the build too.
         private static readonly List<(ToastSpec Spec, int Order)> Waiting = new();
+        // What became of the last few lines mods posted, for gameplay.hud.
+        private static readonly Queue<string> Recent = new();
         private static int _installationAttempted;
         private static GameObject _canvas;
         private static RectTransform _root;
@@ -44,6 +47,7 @@ namespace Modstoke.Loader
         private static float _unit, _last, _nextDevice, _nextMeasure, _nextDialog;
         private static bool _dirty, _failed, _pad, _shown = true, _dialog, _described, _spritesWarmed, _contrast;
         private static int _posted;
+        private static string _coveredBy;
 
         internal static void InstallHarmonyPatch(HarmonySupportSnapshot support, Action<string> warning)
         {
@@ -126,10 +130,18 @@ namespace Modstoke.Loader
             if (GameBuild.IsDedicatedServer || string.IsNullOrWhiteSpace(spec.Text)) return false;
             var text = spec.Text.Trim();
             var seconds = Mathf.Clamp(float.IsFinite(spec.Seconds) ? spec.Seconds : 0f, MinimumSeconds, MaximumSeconds);
-            if (_failed || !FrontEnd.Enabled) return GameMessage(text, seconds);
+            if (_failed || !FrontEnd.Enabled)
+            {
+                Note(text, spec.Key, _failed ? "to the game's list, the toasts having stopped" : "to the game's list, with classic menus");
+                return GameMessage(text, seconds);
+            }
             try
             {
-                if (!Adopt()) return GameMessage(text, seconds);
+                if (!Adopt())
+                {
+                    Note(text, spec.Key, "to the game's list, which isn't up yet");
+                    return GameMessage(text, seconds);
+                }
                 var now = Time.unscaledTime;
                 if (spec.Keybind != null) _pad = FrontInput.PadActive;
                 if (spec.Key != null)
@@ -139,6 +151,7 @@ namespace Modstoke.Loader
                             // The sound marks a milestone arriving, not a milestone plate counting up.
                             if (spec.Milestone && toast.Quiet) MenuSound.Play(MenuCue.Forward);
                             toast.Replace(text, seconds, !spec.Milestone, spec.Keybind, _pad, now);
+                            Note(text, spec.Key, "took over the toast up with its key");
                             return true;
                         }
                 var line = spec with { Text = text, Seconds = seconds };
@@ -147,9 +160,11 @@ namespace Modstoke.Loader
                         if (Waiting[i].Spec.Key == spec.Key)
                         {
                             Waiting[i] = (line, Waiting[i].Order);
+                            Note(text, spec.Key, "took over a waiting line with its key");
                             return true;
                         }
                 Waiting.Add((line, MessageOrder + ++_posted));
+                Note(text, spec.Key, "waiting");
                 return true;
             }
             catch (Exception error)
@@ -250,6 +265,7 @@ namespace Modstoke.Loader
             Measure();
             Toasts.Add(Toast.Message(root, spec.Text, spec.Seconds, !spec.Milestone, order, spec.Key, spec.Keybind, _unit, _pad, Time.unscaledTime));
             Waiting.RemoveAt(0);
+            Note(spec.Text, spec.Key, "built" + (_coveredBy != null ? " while " + _coveredBy + " covers the toasts" : ""));
         }
 
         private static Toast Find(Transform entry)
@@ -274,7 +290,10 @@ namespace Modstoke.Loader
                 _nextMeasure = now + MeasureSeconds;
                 Measure();
             }
-            Show(!Covered(now));
+            var covered = Covered(now);
+            Show(!covered);
+            if (covered)
+                foreach (var toast in Toasts) toast.Hold(dt);
             Sort();
             // From the bottom up: the game's list ends at its foot.
             var y = 0f;
@@ -308,17 +327,40 @@ namespace Modstoke.Loader
         // anyone. A game dialog is looked for a few times a second only, as that is a call into the game.
         private static bool Covered(float now)
         {
-            if (PhotoMode.Active || GameRuntime.State.PauseMenuOpen || MenuController.IsVisible || ScreenHost.IsOpen
-                || SystemDialogs.Open || (GameplayGate.Local & GateReason.Cutscene) != 0
-                || UiManager._allOffUserOverride || UiManager._hudOffUserOverride
-                || !Toast.Alive(_hudCanvas) || !_hudCanvas.isActiveAndEnabled)
-                return true;
+            _coveredBy = PhotoMode.Active ? "photo mode"
+                : GameRuntime.State.PauseMenuOpen || MenuController.IsVisible || ScreenHost.IsOpen ? "a menu"
+                : SystemDialogs.Open ? "a dialog"
+                : (GameplayGate.Local & GateReason.Cutscene) != 0 ? "a cutscene"
+                : UiManager._allOffUserOverride || UiManager._hudOffUserOverride ? "the HUD switched off"
+                : !Toast.Alive(_hudCanvas) || !_hudCanvas.isActiveAndEnabled ? "the game's HUD canvas being off"
+                : null;
+            if (_coveredBy != null) return true;
             if (now >= _nextDialog)
             {
                 _nextDialog = now + DialogSeconds;
                 _dialog = FrontEnd.ModalShowing;
             }
+            if (_dialog) _coveredBy = "a dialog";
             return _dialog;
+        }
+
+        private static void Note(string text, string key, string outcome)
+        {
+            if (Recent.Count == 8) Recent.Dequeue();
+            if (text.Length > 48) text = text.Substring(0, 47) + "…";
+            Recent.Enqueue(Time.unscaledTime.ToString("0.0", CultureInfo.InvariantCulture) + " s \"" + text + "\"" + (key != null ? " [" + key + "]" : "")
+                + ": " + outcome);
+        }
+
+        /// <summary>For <c>gameplay.hud</c>: the toasts up, what covers them, and what became of mods' last lines.</summary>
+        internal static void Describe(List<string> lines)
+        {
+            var now = Time.unscaledTime;
+            lines.Add("toasts: " + Toasts.Count + " up, " + Waiting.Count + " waiting" + (_failed ? ", stopped" : "")
+                + (!FrontEnd.Enabled ? ", classic menus" : "") + (_root == null || !_root ? ", not built" : _shown ? "" : ", covered by " + (_coveredBy ?? "something")));
+            foreach (var toast in Toasts) lines.Add("  " + toast.Describe(now));
+            if (Recent.Count > 0) lines.Add("mods' last lines:");
+            foreach (var line in Recent) lines.Add("  " + line);
         }
 
         private static void Show(bool shown)

@@ -36,14 +36,17 @@ namespace Modstoke.Sons
         private static bool _requested, _running;
         private static int _driverPads;
 
+        /// <summary>Whether the test rig launched this game and asked for the guard.</summary>
+        internal static bool Requested { get; } = Environment.GetEnvironmentVariable("MODSTOKE_RIG_PADGUARD") == "1"
+            || Array.Exists(Environment.GetCommandLineArgs(),
+                argument => string.Equals(argument, "--modstoke-rig-padguard", StringComparison.OrdinalIgnoreCase));
+
         internal static void Initialize()
         {
             ServerHosting.RegisterCommand("input.devices", "input.devices: the game's input devices, each on or off, whether the "
                 + "test rig's pad guard runs, and the XInput driver's own slots.",
                 _ => ServerHostReply.Ok(null, string.Join("\n", DeviceLines())));
-            _requested = Environment.GetEnvironmentVariable("MODSTOKE_RIG_PADGUARD") == "1"
-                || Array.Exists(Environment.GetCommandLineArgs(),
-                    argument => string.Equals(argument, "--modstoke-rig-padguard", StringComparison.OrdinalIgnoreCase));
+            _requested = Requested;
             // After the first Start messages, once the Input System has its devices.
             if (_requested)
                 RedLoader.GlobalEvents.OnApplicationLateStart.Subscribe(Start);

@@ -4,10 +4,12 @@
 // Copyright (C) BepInEx contributors (upstream LGPL-2.1).
 
 using System;
+using System.Collections.Generic;
 using System.IO;
 using System.IO.Compression;
 using System.Net.Http;
 using System.Reflection;
+using System.Security.Cryptography;
 using System.Threading;
 using BepInEx.Logging;
 
@@ -15,6 +17,13 @@ namespace Modstoke.Preloader
 {
     internal static class UnityBaseLibraries
     {
+        // The archive's DLLs become code the game runs, so a known Unity version's archive must be exactly the one we
+        // checked, whether it was downloaded or left in unity-libs. Every install we have holds this one for 2022.2.16.
+        private static readonly Dictionary<string, string> KnownArchives = new Dictionary<string, string>(StringComparer.OrdinalIgnoreCase)
+        {
+            ["2022.2.16.zip"] = "2341EFC7635E0982E93C61680A8CE6C99DE2EA0E2AB1BC2785D44B1D2B7F838E",
+        };
+
         internal static void EnsureAvailable(string directory, string source, ManualLogSource log)
         {
             if (string.IsNullOrEmpty(source))
@@ -22,12 +31,14 @@ namespace Modstoke.Preloader
 
             var destination = Path.GetFullPath(directory);
             RejectReparsePointAncestors(destination);
-            var isHttp = Uri.TryCreate(source, UriKind.Absolute, out var uri)
+            var isWeb = Uri.TryCreate(source, UriKind.Absolute, out var uri)
                 && (uri.Scheme == Uri.UriSchemeHttp || uri.Scheme == Uri.UriSchemeHttps);
-            var fileName = Path.GetFileName(isHttp ? uri.AbsolutePath : source);
+            var fileName = Path.GetFileName(isWeb ? uri.AbsolutePath : source);
             if (string.IsNullOrEmpty(fileName) || fileName == "." || fileName == ".."
                 || fileName.IndexOfAny(Path.GetInvalidFileNameChars()) >= 0)
                 throw new ArgumentException("Unity base libraries source must specify a valid archive filename.", nameof(source));
+            var canDownload = isWeb && uri.Scheme == Uri.UriSchemeHttps;
+            KnownArchives.TryGetValue(fileName, out var known);
 
             string downloadPath = null;
             try
@@ -35,17 +46,29 @@ namespace Modstoke.Preloader
                 using (var staged = new StagedDirectory(destination))
                 {
                     var cachePath = Path.Combine(staged.StagingPath, fileName);
-                    var archivePath = Path.Combine(destination, fileName);
-                    if (File.Exists(archivePath))
+                    string archivePath = null;
+                    var cached = Path.Combine(destination, fileName);
+                    if (File.Exists(cached))
                     {
-                        RejectReparsePointAncestors(archivePath);
-                        File.Copy(archivePath, cachePath, overwrite: false);
-                        archivePath = cachePath;
+                        RejectReparsePointAncestors(cached);
+                        File.Copy(cached, cachePath, overwrite: false);
+                        if (known == null || IsKnown(cachePath, known))
+                            archivePath = cachePath;
+                        else if (!canDownload)
+                            throw new InvalidDataException($"The Unity base libraries archive \"{cached}\" is not the one checked for this Unity version. Remove it, or set an https source to download it again.");
+                        else
+                        {
+                            InteropGenerationDiagnostics.Log(LogLevel.Warning, $"The Unity base libraries archive \"{cached}\" is not the one checked for this Unity version; downloading it again.", source: log);
+                            File.Delete(cachePath);
+                        }
                     }
-                    else
+
+                    if (archivePath == null)
                     {
-                        if (!isHttp)
-                            throw new ArgumentException($"Unity base libraries source \"{source}\" is not a valid HTTP/HTTPS URL and its archive does not exist locally. Place the archive in \"{destination}\" for offline use.", nameof(source));
+                        if (!canDownload)
+                            throw new ArgumentException(isWeb
+                                ? $"Unity base libraries are only downloaded over https, not from \"{source}\"."
+                                : $"Unity base libraries source \"{source}\" is not an https URL and its archive does not exist locally. Place the archive in \"{destination}\" for offline use.", nameof(source));
 
                         InteropGenerationDiagnostics.Log(LogLevel.Message, $"Downloading unity base libraries from {source}", source: log);
                         var temporaryPath = Path.Combine(Path.GetTempPath(), "openacai-unity-" + Guid.NewGuid().ToString("N") + ".zip");
@@ -56,7 +79,13 @@ namespace Modstoke.Preloader
                             downloadPath = temporaryPath;
                             Download(uri, output);
                         }
-                        archivePath = downloadPath;
+                        if (known != null && !IsKnown(downloadPath, known))
+                            throw new InvalidDataException($"The Unity base libraries downloaded from {source} are not the ones checked for this Unity version.");
+                        if (known == null)
+                            InteropGenerationDiagnostics.Log(LogLevel.Warning, $"No checked hash is known for {fileName}; using it as downloaded over https.", source: log);
+                        // Kept before the old folder's files are merged in, so a rejected archive can't take its place.
+                        File.Copy(downloadPath, cachePath, overwrite: false);
+                        archivePath = cachePath;
                     }
 
                     InteropGenerationDiagnostics.Log(LogLevel.Message, $"Extracting unity base libraries from {archivePath}", source: log);
@@ -65,8 +94,6 @@ namespace Modstoke.Preloader
                     ValidateAssemblies(staged.StagingPath);
                     if (Directory.Exists(destination))
                         CopyExistingDirectory(destination, staged.StagingPath, true);
-                    if (downloadPath != null)
-                        File.Copy(downloadPath, cachePath, overwrite: false);
 
                     RejectReparsePointAncestors(destination);
                     staged.Promote();
@@ -88,6 +115,12 @@ namespace Modstoke.Preloader
                     }
                 }
             }
+        }
+
+        private static bool IsKnown(string path, string hash)
+        {
+            using var stream = File.OpenRead(path);
+            return string.Equals(Convert.ToHexString(SHA256.HashData(stream)), hash, StringComparison.OrdinalIgnoreCase);
         }
 
         // A Unity managed-library set is tens of MB; these limits only stop runaway or hostile responses.
@@ -218,7 +251,7 @@ namespace Modstoke.Preloader
 
         private static string TrustedAncestor(string path)
         {
-            foreach (var root in new[] { BepInEx.Paths.GameRootPath, Path.GetTempPath() })
+            foreach (var root in new[] { BepInEx.Paths.GameRootPath, ModstokeHome.Directory, Path.GetTempPath() })
             {
                 if (string.IsNullOrEmpty(root))
                     continue;

@@ -40,7 +40,8 @@ public readonly record struct NpcBuildable(int Id, int Level, bool EnabledInGame
 /// </remarks>
 public static partial class NpcBuild
 {
-    private const float AwayMostMetres = 12f, FireAtMetres = 0.5f, PostApart = 0.45f, WarmHoldSeconds = 5f;
+    private const float AwayMostMetres = 12f, FireAtMetres = 0.5f, PostApart = 0.45f, WarmHoldSeconds = 5f, ShoreMetres = 0.3f;
+    private static int _waterMask = -1;
     private const int LightFrames = 2, MaximumHits = 64;
     // Where the warm builds, and its palisade beside the fire; a palisade runs along its own forward, here north.
     private static readonly UnityEngine.Vector3 WarmPlace = new(-1950f, 300f, -1950f), WarmPalisade = new(4f, 0f, 0f);
@@ -83,7 +84,9 @@ public static partial class NpcBuild
     /// <param name="clearMetres">The room needed above the ground, at most 6; 0 checks no room, only the ground.</param>
     /// <param name="awayMetres">Above 0 (at most 12), ground with anything built that near is refused too: walls, floors,
     /// blueprint builds and the rest, whoever built them, but not fires or effigies. The reason names the nearest.</param>
-    /// <remarks>The game's check takes the nearest ground its NPCs walk outside bases, up to 8 m from the place.</remarks>
+    /// <remarks>The game's check takes the nearest ground its NPCs walk outside bases, up to 8 m from the place. Ground
+    /// the sea washes over (less than 0.3 m above the game's sea level) or inside a lake's or river's water is refused:
+    /// the game's own check takes the sea floor.</remarks>
     public static bool TryPlace(Vector3 near, float clearMetres, out Vector3 ground, out string reason, float awayMetres = 0)
     {
         ground = default;
@@ -98,6 +101,7 @@ public static partial class NpcBuild
                 return false;
             }
             ground = new Vector3(found.x, found.y, found.z);
+            if (Wet(found, out reason)) return false;
             return awayMetres <= 0 || !TryFindBuilt(found, Math.Min(awayMetres, AwayMostMetres), out reason);
         }
         catch (Exception error)
@@ -706,6 +710,32 @@ public static partial class NpcBuild
         if (!Live(structure)) return "";
         var element = structure.transform.childCount > 0 ? structure.GetFirstElement() : null;
         return Plain(Live(element) ? element.gameObject.name : structure.gameObject.name);
+    }
+
+    // Ground under the sea or a lake: below the game's sea level and a little more for the waves, or in a water volume (the
+    // Water layer's triggers, as lakes and rivers are).
+    private static bool Wet(UnityEngine.Vector3 ground, out string reason)
+    {
+        reason = null;
+        var sea = global::Sons.Physics.WaterLevelSensor.GetOceanSeaLevel();
+        if (float.IsFinite(sea) && ground.y < sea + ShoreMetres)
+        {
+            reason = "the sea washes over it (ground " + ground.y.ToString("0.##", CultureInfo.InvariantCulture) + ", sea level "
+                + sea.ToString("0.##", CultureInfo.InvariantCulture) + ")";
+            return true;
+        }
+        if (_waterMask < 0)
+        {
+            var layer = LayerMask.NameToLayer("Water");
+            _waterMask = layer < 0 ? 0 : 1 << layer;
+        }
+        if (_waterMask != 0 && Physics.CheckBox(ground + UnityEngine.Vector3.up * 0.1f, new UnityEngine.Vector3(0.3f, 0.1f, 0.3f), Quaternion.identity,
+                _waterMask, QueryTriggerInteraction.Collide))
+        {
+            reason = "it is under water";
+            return true;
+        }
+        return false;
     }
 
     private static string Plain(string name)

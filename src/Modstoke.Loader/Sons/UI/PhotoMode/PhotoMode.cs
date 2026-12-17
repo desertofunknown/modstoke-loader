@@ -100,29 +100,37 @@ namespace Modstoke.Loader
             _checkedAt = -1;
         }
 
-        /// <summary>The photo mode key, from the world: opens the game's pause menu and photo mode straight over it.</summary>
+        /// <summary>The photo mode key, from the world.</summary>
         internal static void PollHotkey()
         {
             Subscribe();
-            if (PhotoSession.Current != null || !InputBindings.IsPressed(KeybindIds.PhotoMode)) return;
-            if (ConsoleOverlay.IsVisible || MenuController.IsVisible || !FrontEnd.Enabled) return;
+            if (PhotoSession.Current == null && InputBindings.IsPressed(KeybindIds.PhotoMode)) TryOpenFromWorld();
+        }
+
+        /// <summary>Opens the game's pause menu and photo mode straight over it, from the world; false when it can't now.</summary>
+        internal static bool TryOpenFromWorld()
+        {
+            Subscribe();
+            if (PhotoSession.Current != null || ConsoleOverlay.IsVisible || MenuController.IsVisible || !FrontEnd.Enabled) return false;
             var menu = PauseHost.Current;
-            if (menu == null) return;
+            if (menu == null) return false;
             try
             {
-                if (menu._isActive || menu._isPauseMenuBlocked) return;
+                if (menu._isActive || menu._isPauseMenuBlocked) return false;
                 if (!Check(false, out var key))
                 {
                     RuntimeEntryPoint.LogSource?.LogInfo("Photo mode did not open: " + FrontEnd.Text[key]);
-                    return;
+                    return false;
                 }
                 FrontEnd.OverPause(() => PhotoScreen.Open(fromWorld: true), alone: true);
                 // The game's own pause menu opening, named apart in captures from photo mode's own work.
                 using (Timings.MeasureCapture("Photo.PauseMenu")) menu.Open();
+                return true;
             }
             catch (Exception error)
             {
                 RuntimeEntryPoint.LogSource?.LogWarning("Photo mode could not open the pause menu: " + error.Message);
+                return false;
             }
         }
 

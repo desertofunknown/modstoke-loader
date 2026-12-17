@@ -86,6 +86,10 @@
     "refusedToast": "La sauvegarde de ce monde n’a pas pu être chargée. Revenez à l’écran titre pour restaurer une sauvegarde précédente.",
     "clientDamagedToast": "Votre sauvegarde sur ce serveur semble endommagée. Ses copies précédentes sont conservées.",
     "clientRefusedToast": "Votre sauvegarde sur ce serveur n’a pas pu être chargée. Ses copies précédentes sont conservées.",
+    "notSavedToast": "Ce monde n’a pas été sauvegardé : ses données Modstoke n’ont pas pu être lues, et sauvegarder par-dessus pourrait les perdre. Modstoke réessaiera à la prochaine sauvegarde.",
+    "playerNotSavedToast": "Votre personnage n’a pas été sauvegardé : Modstoke n’a pas pu sauvegarder ses données d’objets en toute sécurité. Les détails sont dans le journal.",
+    "savingPausedToast": "La sauvegarde est suspendue : les données Modstoke de ce monde n’ont pas pu être lues au chargement. Modstoke réessaie à chaque sauvegarde.",
+    "savingResumedToast": "Les données Modstoke de ce monde ont finalement pu être lues, la sauvegarde fonctionne à nouveau.",
     "checking": "Vérification de cette sauvegarde…",
     "noOther": "Aucune copie précédente ne diffère de cette sauvegarde. Choisissez de nouveau Continuer pour l’essayer telle quelle."
   },
@@ -210,6 +214,7 @@
       "narrationSpeed": { "name": "Vitesse de narration", "about": "La vitesse à laquelle la voix lit." },
       "narrationDetails": { "name": "Lire les descriptions", "about": "Après le nom et la valeur d'un réglage, la voix lit ce qu'il fait et sa valeur par défaut." },
       "narrationMessages": { "name": "Lire les messages du jeu", "about": "En jeu, la voix lit les messages et bannières du jeu dès qu'ils apparaissent : objets ramassés, conseils, objectifs et avertissements, avec la touche qu'un message indique." },
+      "narrationLook": { "name": "Lire ce que vous regardez", "about": "En jeu, dès que votre regard se pose sur quelque chose, la voix dit ce que ferait la touche d'interaction : le nom de ce qu'elle ramasserait, comme une corde ou un bâton, ou ce qu'elle ferait, comme ouvrir ou dormir." },
       "highContrast": { "name": "Contraste élevé", "about": "Les menus de Modstoke ont un fond plus sombre, un texte secondaire plus clair et des lignes et cadres plus marqués, et les messages, bannières et plaques d’état en jeu reposent sur des fonds plus sombres, pour mieux ressortir sur le monde." },
       "reduceMotion": { "name": "Réduire les animations des menus", "about": "Dans les menus de Modstoke, la sélection saute au lieu de glisser, le texte ne tressaute plus et ne clignote plus, les écrans apparaissent sans monter et les images de chargement restent immobiles." },
       "loadingScreen": { "name": "Écran de chargement", "about": "L’écran de chargement de Modstoke, avec des images de l’île et vos propres photos, ou celui du jeu." },
@@ -1115,6 +1120,14 @@
     "later": "Plus tard",
     "hungTitle": "DirectX 12 a cessé de répondre",
     "hungBody": "La carte graphique a cessé de répondre sous DirectX 12 la dernière fois et le jeu s’est fermé. Dès le prochain démarrage, le jeu utilise de nouveau DirectX 11, comme à sa sortie.",
+    "crashTitle": "Le jeu s'est fermé sur une erreur",
+    "crashBody": "La dernière fois, {mod} a arrêté le jeu sur une erreur. Si cela se reproduit, désactivez {mod} dans Mods.",
+    "openMods": "Ouvrir Mods",
+    "safeTitle": "Démarré sans certains mods",
+    "safeBody": "Le jeu s'est fermé avant que vous puissiez jouer les deux dernières fois, donc ce démarrage laisse de côté {mods}. Désactivez-les, ou gardez-les et ils se chargeront de nouveau au prochain démarrage.",
+    "safeAll": "tous les mods",
+    "safeMore": { "one": "{count} autre", "other": "{count} autres" },
+    "turnOff": "Désactiver",
     "quit": "Quitter"
   },
 
@@ -1200,6 +1213,7 @@
       "players": "Joueurs",
       "ping": "Ping",
       "pingValue": "{ping} ms",
+      "rules": "Règles : {preset}",
       "modstoke": "Modstoke",
       "full": "Complet"
     },
@@ -1241,7 +1255,8 @@
     "noModContent": "aucun contenu de mod",
     "title": {
       "modsDontMatch": "Les mods ne correspondent pas",
-      "couldNotJoin": "Connexion impossible"
+      "couldNotJoin": "Connexion impossible",
+      "networkBan": "Bannissement réseau"
     },
     "modsDiffer": "Vos mods ne correspondent pas à ceux de ce serveur.",
     "install": "Installez {mods}.",
@@ -1271,6 +1286,20 @@
     "checkNeedsMore": "La vérification de connexion Modstoke de ce serveur demande quelque chose que votre Modstoke ne propose pas.",
     "checkMismatch": "La vérification de connexion Modstoke de ce serveur ne correspond pas à la vôtre.",
     "checkBrokeOff": "La vérification de connexion Modstoke avec ce serveur s’est interrompue."
+  },
+
+  "bans": {
+    "refused": "Votre compte figure sur la liste de bannissement de Modstoke, que ce serveur applique : {category}, {ends}. Appel sur",
+    "until": "jusqu’au {date:g} UTC",
+    "permanent": "définitif",
+    "category": {
+      "movement": "triche de déplacement",
+      "damage": "triche aux dégâts",
+      "items": "triche aux objets",
+      "building": "triche de construction",
+      "evasion": "contournement de bannissement",
+      "other": "autre motif"
+    }
   },
 
   "content": {
@@ -1322,12 +1351,97 @@
       "all": "Toutes"
     }
   },
+  "water": {
+    "rule": {
+      "section": "Eau",
+      "name": "Plongée",
+      "about": "Comment ton corps tient sous l'eau. Vanilla, c'est le jeu tel quel : quand tu manques d'air, tu meurs aussitôt. Lutte te donne quelques secondes à te battre pour respirer, qui coûtent de la santé, le temps de remonter. Histoire, Survie et Réel te donnent un corps de plongeur : l'anneau d'air montre ton besoin de respirer tandis que l'oxygène derrière dure plus longtemps, l'eau froide te saisit et engourdit tes membres, et tes oreilles doivent être compensées en descendant. Histoire est indulgent et compense tes oreilles pour toi ; Réel utilise de vraies apnées et peut te faire perdre connaissance en remontant.",
+      "vanilla": "Vanilla",
+      "struggle": "Lutte",
+      "story": "Histoire",
+      "survival": "Survie",
+      "real": "Réel"
+    },
+    "rescue": {
+      "prompt": "Remonter {name}",
+      "someone": "quelqu'un"
+    },
+    "diver": {
+      "ears": "Oreilles",
+      "burst": "Tympan percé",
+      "cold": "Eau froide",
+      "numb": "Membres engourdis",
+      "equalizeHint": "Tes oreilles font mal : compense",
+      "locked": "Trop profond pour compenser : remonte un peu",
+      "tooFast": "Tu descends trop vite pour compenser",
+      "noseKey": "Équilibrer les oreilles, vider le masque",
+      "noseAbout": "Un appui équilibre les oreilles à la descente, comme un plongeur qui se pince le nez et souffle : tous les deux ou trois mètres, avant que ça fasse mal. Maintenu avec un masque inondé, il chasse l'eau du masque par le nez, ce qui coûte un peu de souffle.",
+      "flooded": "Ton masque est inondé : maintiens pour le vider"
+    }
+  },
   "hud": {
     "section": "ATH",
     "breakFree": "Maintenez pour vous libérer",
+    "pickupFull": "Plein",
+    "pages": {
+      "items": "Objets",
+      "gear": "Équipement",
+      "weapons": "Armes",
+      "weaponsNumbered": "Armes {page}",
+      "building": "Construction"
+    },
+    "prompt": {
+      "open": "Ouvrir",
+      "unlock": "Déverrouiller",
+      "climb": "Grimper",
+      "row": "Ramer",
+      "refill": "Recharger",
+      "fill": "Remplir",
+      "drink": "Boire",
+      "sleep": "Dormir",
+      "noSleep": "Impossible de dormir",
+      "save": "Sauvegarder",
+      "store": "Ranger",
+      "feed": "Nourrir",
+      "reload": "Réarmer",
+      "trigger": "Déclencher",
+      "take": "Prendre",
+      "push": "Pousser",
+      "ride": "Glisser",
+      "drive": "Conduire",
+      "getIn": "Monter",
+      "grab": "Saisir",
+      "carry": "Porter",
+      "kick": "Défoncer",
+      "revive": "Réanimer",
+      "helpUp": "Relever",
+      "tapShoulder": "Taper l'épaule",
+      "giveItem": "Donner un objet",
+      "orders": "Ordres",
+      "light": "Allumer le feu",
+      "cook": "Cuisiner",
+      "reset": "Retendre",
+      "breakFree": "Se libérer"
+    },
     "waitForSave": "Un instant : le joueur qui a lâché ceci sauvegarde encore.",
     "readKey": "{message}. Touche : {key}",
     "readButton": "{message}. Bouton : {key}",
+    "magazines": {
+      "filled": "{rounds} cartouches engagées : {full} chargeurs pleins sur {carried}.",
+      "full": "Vos chargeurs sont déjà pleins.",
+      "none": "Vous n'avez aucune cartouche en vrac qui convient.",
+      "remote": "Pour l'instant, les chargeurs ne se remplissent que dans votre propre monde."
+    },
+    "speedloaders": {
+      "filled": "{rounds} cartouches chargées : {full} chargeurs rapides pleins sur {carried}.",
+      "full": "Vos chargeurs rapides sont déjà pleins.",
+      "none": "Vous n'avez aucune cartouche en vrac qui convient.",
+      "remote": "Pour l'instant, les chargeurs rapides ne se remplissent que dans votre propre monde."
+    },
+    "brass": {
+      "gathered": "{count} douilles vides ramassées.",
+      "full": "Plus de place dans vos poches pour des douilles."
+    },
     "profile": {
       "name": "ATH",
       "about": "Ce que l'écran affiche. Immersif ne garde que les messages à l'écran et met le reste sur la montre ; Terrain montre ce qui compte tant que ça compte ; Complet montre tout en permanence.",
@@ -1342,5 +1456,32 @@
     "about": "Ce que reflètent le métal et les surfaces polies que vous tenez. Environnement montre autant de ciel qu’il vous en parvient, plus faible sous les arbres et sombre dans les grottes et les abris. Original garde partout l’unique reflet de forêt du jeu. Le métal sombre de certaines armes de Modstoke Armory y paraît presque noir.",
     "surroundings": "Environnement",
     "original": "Original"
+  },
+  "controller": {
+    "section": "Sensations de la manette",
+    "triggers": { "name": "Gâchettes adaptatives", "about": "La fermeté avec laquelle les gâchettes d’une DualSense résistent : le point de rupture de chaque arme, la tension d’une corde d’arc, une gâchette morte quand l’arme est vide. À 0 %, les gâchettes restent libres." },
+    "triggerRumble": { "name": "Vibration des gâchettes", "about": "La force du recul dans les gâchettes elles-mêmes quand vous tirez : les moteurs de gâchette d’une manette Xbox, un bourdonnement dans la gâchette d’une DualSense. À 0 %, seul le corps de la manette vibre." },
+    "textures": { "name": "Haptique HD", "about": "Avec quelle force une DualSense branchée en USB fait sentir dans ses poignées ce qui se passe : la culasse d’une arme, des pas sur le gravier, la pluie, le moteur d’une tronçonneuse. À 0 %, seules les vibrations restent." },
+    "world": { "name": "Le monde dans les poignées", "about": "Avec l’haptique HD, sentez chaque pas selon le sol (herbe, gravier, bois, métal, neige, eau), le poids d’une réception et la pluie qui tombe sur vous." },
+    "speaker": { "name": "Haut-parleur de la manette", "about": "Des sons depuis le haut-parleur d’une DualSense en USB : vos amis au talkie-walkie, le clic de votre radio, le clic d’une arme vide, les crans de la tourelle de la lunette. Un casque branché sur la manette les reçoit à la place. 0 le coupe." },
+    "light": { "name": "Lumière de la manette", "about": "La lumière d’une DualSense montre votre santé, du vert au rouge, et pulse quand vous êtes proche de la mort." },
+    "gyro": {
+      "section": "Visée gyroscopique",
+      "mode": { "name": "Visée gyroscopique", "about": "Tournez la vue en tournant une DualSense, pour une visée fine en plus du stick. En visant n’agit qu’avec une arme levée ; Toujours, dès que vous pouvez regarder autour de vous.", "off": "Désactivée", "aiming": "En visant", "always": "Toujours" },
+      "speed": { "name": "Vitesse du gyroscope", "about": "De combien la vue tourne pour chaque degré dont vous tournez la manette : à 1×, la vue tourne autant que la manette. Les lunettes la ralentissent comme le stick." },
+      "invert": { "name": "Inverser le gyroscope vertical", "about": "Incliner l’avant de la manette vers le haut tourne la vue vers le bas." },
+      "touch": { "name": "Le pavé tactile fige la visée", "about": "Tant qu’un doigt repose sur le pavé tactile, le gyroscope se met en pause : vous pouvez ramener la manette dans une position confortable sans bouger la vue." }
+    },
+    "touchpad": {
+      "section": "Gestes du pavé tactile",
+      "enabled": { "name": "Gestes du pavé tactile", "about": "Balayez le pavé tactile d’une DualSense vers le haut, le bas, la gauche ou la droite, ou touchez-le avec deux doigts, pour les actions ci-dessous. Un clic sur le pavé tactile fait toujours ce qu’il a toujours fait." },
+      "up": "Balayer vers le haut",
+      "down": "Balayer vers le bas",
+      "left": "Balayer vers la gauche",
+      "right": "Balayer vers la droite",
+      "tap": "Toucher à deux doigts",
+      "gesture": "Ce que fait ce geste dans le monde. Quand l’inventaire ou le livre est ouvert, son propre geste le ferme.",
+      "action": { "nothing": "Rien", "inventory": "Inventaire", "gps": "GPS", "book": "Livre de survie", "light": "Briquet ou lampe torche", "photo": "Mode photo" }
+    }
   }
 }

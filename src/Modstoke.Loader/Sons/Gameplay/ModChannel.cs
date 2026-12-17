@@ -8,8 +8,8 @@ namespace Modstoke.Sons.Gameplay;
 /// Values are fixed: new channels are appended, none is renumbered. Ratings, regen and tree damage go through
 /// <c>PlayerModifiers</c>, which also scales each swing's stamina cost and each lift's strength as the game passes them;
 /// <see cref="MeleeDamage"/> goes through <see cref="Combat.CombatMath"/> on both sides. The companion channels have no
-/// game field: the authority reads them with <c>Effects.Evaluate</c>. The speed channels are reserved until movement
-/// modifiers land.
+/// game field: the authority reads them with <c>Effects.Evaluate</c>. The speed channels are multipliers on the velocity
+/// the player's controller asks for (walking with crouching, running, swimming); JumpStaminaCost is reserved.
 /// </remarks>
 public enum ModChannel : ushort
 {
@@ -34,5 +34,10 @@ public enum ModChannel : ushort
     /// <summary>Extra queued Get orders Kelvin takes from the player; additive, base 0. No game field: the authority reads it.</summary>
     CompanionQueueSlots = 18,
     /// <summary>How much of a trust loss with Kelvin lands; a multiplier, base 1. No game field: the authority reads it.</summary>
-    CompanionTrustLoss = 19
+    CompanionTrustLoss = 19,
+    /// <summary>The ceiling stamina refills to, the game's vitality from hydration, fullness and rest; a multiplier, base 1.</summary>
+    StaminaCap = 20,
+    /// <summary>How much an aimed weapon sways; a multiplier, base 1. No game field: whoever holds the weapon handling
+    /// outputs reads it with <c>PlayerModifiers.Current</c> (Modstoke Combat's sway).</summary>
+    AimSway = 21
 }

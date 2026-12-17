@@ -125,8 +125,12 @@ OpenACAI relevance:
 - Mod inventory scans, config parsing, manifest parsing, resolver sorting,
   Harmony/interop metadata walks, and UI filtering all contain loops and generic
   collection work that can benefit from better JIT decisions.
-- ReadyToRun should be tested for startup improvements, but we should not enable
-  it blindly until crash logs and package size are acceptable.
+- ReadyToRun was measured on 2026-12-13 with crossgen2 11.0.0. With the Loader,
+  its libraries and the suite's mods precompiled, the Loader was ready 0.4 s
+  sooner and compiled half as many methods by then; a world load was no faster.
+  `build.ps1` now precompiles the package's assemblies (`-NoReadyToRun` skips
+  it). Each file keeps its IL, so code the runtime can't use is compiled as
+  before.
 
 ### Low-Level IO and Compression
 
@@ -247,7 +251,8 @@ and in-game testing prove it.
      entrypoint reached, earliest title/pause menu creation before the bridge
      sees it, and private admin F7 panel open/close.
 
-2. Test `.NET 11` with and without ReadyToRun once startup is stable.
+2. ReadyToRun is measured and on in `build.ps1`; precompile mods in their own
+   packaging with `tools/Invoke-ReadyToRun.ps1`.
 
 3. Keep `.NET 10` as the public release package until `.NET 11` survives
    repeated real game sessions with logs.

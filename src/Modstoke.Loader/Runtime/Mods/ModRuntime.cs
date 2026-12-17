@@ -4,6 +4,7 @@
 using System;
 using System.Collections.Generic;
 using System.Diagnostics;
+using System.Globalization;
 using System.IO;
 using System.Linq;
 using System.Reflection;
@@ -69,13 +70,16 @@ namespace Modstoke.Loader
                 Mods.Add(mod);
             }
 
+            var loadable = Mods.Count(mod => mod.Candidate.Enabled && !mod.Candidate.MetadataOnly);
+            var reached = 0;
+            var starts = new List<(string Name, double Milliseconds, double Loading)>();
             foreach (var mod in Mods)
             {
                 var candidate = mod.Candidate;
-                if (!candidate.Enabled || candidate.MetadataOnly)
+                if (!candidate.Enabled || candidate.MetadataOnly || HostRun.Holds(candidate.ModId))
                 {
                     mod.Status = "Skipped";
-                    mod.Detail = candidate.Detail;
+                    mod.Detail = candidate.Enabled && !candidate.MetadataOnly ? HostRun.HeldDetail : candidate.Detail;
                     RecordLoad(mod, "skipped", 0, mod.Detail);
                     continue;
                 }
@@ -88,7 +92,11 @@ namespace Modstoke.Loader
                     continue;
                 }
 
+                reached++;
+                RuntimeEntryPoint.ReportStartup("Loading mods  " + reached + " / " + loadable, candidate.DisplayName,
+                    0.7 + 0.28 * reached / loadable);
                 var timer = Stopwatch.StartNew();
+                var loading = 0.0;
                 string failure = null;
                 var phase = "startup validation";
                 try
@@ -102,6 +110,7 @@ namespace Modstoke.Loader
                     ModHost.RequireUnchangedManifest(candidate);
                     phase = "startup binding";
                     Bind(mod);
+                    loading = timer.Elapsed.TotalMilliseconds;
                     ModHost.RequireUnchangedManifest(candidate);
                     phase = mod.Constructor != null ? "startup constructor" : "startup entrypoint";
                     mod.EntrypointInvoked = true;
@@ -134,8 +143,10 @@ namespace Modstoke.Loader
                 }
                 timer.Stop();
                 RecordLoad(mod, failure == null ? "loaded" : "failed", timer.Elapsed.TotalMilliseconds, failure);
+                starts.Add((candidate.DisplayName, timer.Elapsed.TotalMilliseconds, loading));
             }
 
+            LogStarts(starts);
             _loadCompleted = true;
             Publish();
             if (_startRequested)
@@ -346,6 +357,21 @@ namespace Modstoke.Loader
                 error = invocation.InnerException;
             try { return error.Message ?? error.GetType().FullName; }
             catch { return error.GetType().FullName; }
+        }
+
+        // One line for how long the mods held the game's start, the longest named with the part that went to loading their
+        // assembly.
+        private static void LogStarts(List<(string Name, double Milliseconds, double Loading)> starts)
+        {
+            if (starts.Count == 0)
+                return;
+            var longest = starts.Where(start => start.Milliseconds >= 10).OrderByDescending(start => start.Milliseconds).Take(6)
+                .Select(start => start.Name + " " + start.Milliseconds.ToString("0", CultureInfo.InvariantCulture) + " ms (loading "
+                    + start.Loading.ToString("0", CultureInfo.InvariantCulture) + ")");
+            var named = string.Join(", ", longest);
+            RuntimeEntryPoint.LogSource?.LogInfo("Started " + starts.Count + " Modstoke mod(s) in "
+                + starts.Sum(start => start.Milliseconds).ToString("0", CultureInfo.InvariantCulture) + " ms"
+                + (named.Length > 0 ? "; the longest: " + named + "." : "."));
         }
 
         private static void RecordLoad(LoadedMod mod, string status, double loadMs, string error)

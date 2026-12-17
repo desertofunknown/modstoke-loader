@@ -5,6 +5,7 @@ using System;
 using System.Globalization;
 using Sons.StatSystem;
 using TheForest.Utils;
+using TheForest.Utils.Settings;
 
 namespace Modstoke.Sons.Gameplay;
 
@@ -19,12 +20,13 @@ public static partial class PlayerModifiers
     // damage change by the game's own adds and subtracts (clothing, armour, food, the crash intro, a chop-boost item), in
     // place on whatever the field holds, so a change seen since our last write is the game's delta. External wetness and
     // the rest multiplier are set outright by the game (rain and water, sleep), so a change seen there is the game's new
-    // value.
+    // value. Health regeneration is the game's survival setting for health a second, which the game reads only for the
+    // local player's vitals; it outlives the player, so ours comes out of it when the world closes.
     private static class NativeSinks
     {
         private const int AwakeSlot = 0, AsleepSlot = 1;
         private static readonly ModChannel[] Single = { ModChannel.ThermalRating, ModChannel.WaterResistRating, ModChannel.ComfortRating,
-            ModChannel.StealthRating, ModChannel.TreeCutDamage, ModChannel.StaminaRegen, ModChannel.ExternalWetness };
+            ModChannel.StealthRating, ModChannel.TreeCutDamage, ModChannel.StaminaRegen, ModChannel.ExternalWetness, ModChannel.HealthRegen };
         private static readonly Slot[] Fields = new Slot[(int)ModChannel.ExternalWetness + 1];
         private static readonly Slot[] Rest = { new(), new() };
         private static IntPtr _stats, _vitals;
@@ -53,6 +55,11 @@ public static partial class PlayerModifiers
                 Reset();
                 _stats = stats.Pointer;
             }
+            if (LocalVitals == IntPtr.Zero && IsActive(ModChannel.StaminaCap))
+            {
+                var vitals = stats._vitals;
+                if (Live(vitals)) LocalVitals = vitals.Pointer;
+            }
             foreach (var channel in Single)
                 if (IsActive(channel)) Sync(stats, channel, Fields[(int)channel]);
             if (IsActive(ModChannel.RestRegen) && FindRest(stats))
@@ -76,6 +83,11 @@ public static partial class PlayerModifiers
             }
             if (!Writes(channel)) return;
             var slot = Fields[(int)channel];
+            if (channel == ModChannel.HealthRegen)
+            {
+                ReturnSetting(slot);
+                return;
+            }
             if (live && slot.Held)
             {
                 var read = Read(stats, channel);
@@ -101,7 +113,7 @@ public static partial class PlayerModifiers
                 return true;
             }
             var stats = LocalPlayer._Stats_k__BackingField;
-            if (!Live(stats)) return false;
+            if (!Live(stats) && channel != ModChannel.HealthRegen) return false;
             own = Read(stats, channel);
             return true;
         }
@@ -128,11 +140,16 @@ public static partial class PlayerModifiers
         internal static void Reset()
         {
             ReturnRest();
+            ReturnSetting(Fields[(int)ModChannel.HealthRegen]);
             foreach (var slot in Fields)
                 if (slot != null) slot.Held = false;
-            _stats = _vitals = IntPtr.Zero;
+            _stats = _vitals = LocalVitals = IntPtr.Zero;
             _restAwake = _restAsleep = null;
         }
+
+        /// <summary>The local player's Vitals while StaminaCap is modified, found from PlayerStats.Update ahead of the
+        /// vitality it sets.</summary>
+        internal static IntPtr LocalVitals { get; private set; }
 
         private static void ReturnRest()
         {
@@ -157,8 +174,16 @@ public static partial class PlayerModifiers
 
         private static void Own(Slot slot, float read, ModChannel channel)
         {
-            if (channel == ModChannel.ExternalWetness) slot.Own = read;
+            if (channel is ModChannel.ExternalWetness or ModChannel.HealthRegen) slot.Own = read;
             else slot.Own += (double)read - slot.Written;
+        }
+
+        private static void ReturnSetting(Slot slot)
+        {
+            var survival = GameSettings.Survival;
+            if (slot.Held && survival is { WasCollected: false } && survival.HealthRegenPerSecond == slot.Written)
+                survival.HealthRegenPerSecond = (float)slot.Own;
+            slot.Held = false;
         }
 
         private static void SyncRest(StatOverride rest, Slot slot)
@@ -210,6 +235,7 @@ public static partial class PlayerModifiers
             ModChannel.TreeCutDamage => stats._treeCutDamageMultiplier,
             ModChannel.StaminaRegen => stats._staminaRecoverRate,
             ModChannel.ExternalWetness => stats._externalWetnessLevel,
+            ModChannel.HealthRegen => GameSettings.Survival is { WasCollected: false } survival ? survival.HealthRegenPerSecond : 0f,
             _ => 0f
         };
 
@@ -226,13 +252,16 @@ public static partial class PlayerModifiers
                 case ModChannel.TreeCutDamage: stats._treeCutDamageMultiplier = value; break;
                 case ModChannel.StaminaRegen: stats._staminaRecoverRate = value; break;
                 case ModChannel.ExternalWetness: stats._externalWetnessLevel = value; break;
+                case ModChannel.HealthRegen:
+                    if (GameSettings.Survival is { WasCollected: false } survival) survival.HealthRegenPerSecond = value;
+                    break;
             }
         }
 
         private static float Clamp(ModChannel channel, float value) => channel switch
         {
             ModChannel.ExternalWetness => Math.Clamp(value, 0f, 1f),
-            ModChannel.StaminaRegen or ModChannel.TreeCutDamage => Math.Max(0f, value),
+            ModChannel.StaminaRegen or ModChannel.TreeCutDamage or ModChannel.HealthRegen => Math.Max(0f, value),
             _ => value
         };
 
@@ -244,6 +273,7 @@ public static partial class PlayerModifiers
             ModChannel.StealthRating => "_stealthRating",
             ModChannel.TreeCutDamage => "_treeCutDamageMultiplier",
             ModChannel.StaminaRegen => "_staminaRecoverRate",
+            ModChannel.HealthRegen => "GameSettings.Survival.HealthRegenPerSecond",
             _ => "_externalWetnessLevel"
         };
 

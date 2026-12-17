@@ -25,6 +25,7 @@ namespace Modstoke.Sons
     {
         private const string FolderName = "History";
         private const string StagedFile = "restore.json";
+        private const string RestoringFile = "restoring.json";
         private const string StagedFolder = "staged";
         private const int GameSaveWaitMs = 2000;
         private const int GameSaveLimitMs = 30000;
@@ -73,8 +74,27 @@ namespace Modstoke.Sons
 
         private static string ModsRoot => SaveData.State.ModstokeModSaveDataDirectory;
         private static string StagedPath => Root == null ? null : Path.Combine(Root, StagedFile);
+        private static string RestoringPath => Root == null ? null : Path.Combine(Root, RestoringFile);
 
         internal static string HistoryOf(string slotDirectory) => SaveHistoryStore.HistoryDirectory(Root, slotDirectory);
+
+        /// <summary>
+        /// The mods' files Save History kept with the copy of the slot whose SaveData.zip has this hash, or null when it
+        /// kept no such copy, or kept one without them (one taken from the game's own backups).
+        /// </summary>
+        internal static string ModsKeptWith(string slotDirectory, string archiveHash)
+        {
+            var history = HistoryOf(slotDirectory);
+            if (history == null || string.IsNullOrEmpty(archiveHash))
+                return null;
+            foreach (var entry in SaveHistoryStore.Entries(history))
+            {
+                var mods = Path.Combine(entry.Directory, SaveHistoryStore.ModsFolder);
+                if (string.Equals(entry.Hash, archiveHash, StringComparison.OrdinalIgnoreCase) && Directory.Exists(mods))
+                    return mods;
+            }
+            return null;
+        }
 
         internal static void Initialize()
         {
@@ -83,6 +103,7 @@ namespace Modstoke.Sons
             _initialized = true;
             SaveLifecycle.Lifecycle += OnLifecycle;
             // Before any world loads, so the game reads the slot as it was restored.
+            FinishInterrupted();
             ApplyStaged();
             Background("Clearing history of deleted saves", () =>
             {
@@ -366,13 +387,61 @@ namespace Modstoke.Sons
             var slot = Path.GetFileName(staged.SlotDirectory);
             try
             {
-                RestoreNow(staged.SlotDirectory, staged.Entry);
-                File.Delete(StagedPath);
+                // The staged note goes once the restore's own journal is written, so a restore is never staged twice.
+                RestoreNow(staged.SlotDirectory, staged.Entry, () => File.Delete(StagedPath));
                 ClearStagedCopies(null);
             }
             catch (Exception error) when (error is IOException or UnauthorizedAccessException or InvalidDataException)
             {
-                RuntimeEntryPoint.LogSource?.LogWarning("The restore staged for save " + slot + " did not apply and stays staged: "
+                RuntimeEntryPoint.LogSource?.LogWarning(File.Exists(StagedPath)
+                    ? "The restore staged for save " + slot + " did not apply and stays staged: " + error.Message
+                    : "The restore staged for save " + slot + " stopped part-way and is finished at the next start: " + error.Message);
+            }
+        }
+
+        // A restore cut short by a crash or an error is finished: the slot still holds what it held before, or already
+        // the restored world with some files to go. A slot saved since then is left alone and the restore dropped.
+        private static void FinishInterrupted()
+        {
+            var path = RestoringPath;
+            if (path == null || !File.Exists(path))
+                return;
+            var slot = "?";
+            try
+            {
+                var json = JsonNode.Parse(File.ReadAllText(path)) as JsonObject;
+                var directory = (string)json?["slot"];
+                var from = (string)json?["from"] ?? "";
+                var entryDirectory = (string)json?["entry"];
+                var entry = entryDirectory == null ? null : SaveHistoryStore.Read(entryDirectory);
+                if (directory != null)
+                    slot = Path.GetFileName(directory);
+                if (directory == null || entry == null)
+                {
+                    File.Delete(path);
+                    RuntimeEntryPoint.LogSource?.LogWarning("A restore of save " + slot + " stopped part-way and its earlier save is gone, so it was not finished.");
+                    return;
+                }
+                var now = SaveHistoryStore.ArchiveHash(directory);
+                if (!string.Equals(now, from, StringComparison.OrdinalIgnoreCase) && !string.Equals(now, entry.Hash, StringComparison.OrdinalIgnoreCase))
+                {
+                    File.Delete(path);
+                    RuntimeEntryPoint.LogSource?.LogWarning("A restore of save " + slot + " stopped part-way, and the save has changed since, so it was not finished.");
+                    return;
+                }
+                lock (GateOf(directory))
+                    SaveHistoryStore.Restore(entry, directory, ModsRoot, DateTime.UtcNow);
+                File.Delete(path);
+                AfterRestore(directory, entry, "A restore of save " + slot + " had stopped part-way; it is finished now, back to its copy from ");
+            }
+            catch (InvalidDataException error)
+            {
+                File.Delete(path);
+                RuntimeEntryPoint.LogSource?.LogWarning("A restore of save " + slot + " stopped part-way and can't be finished: " + error.Message);
+            }
+            catch (Exception error) when (error is IOException or UnauthorizedAccessException or JsonException or FormatException)
+            {
+                RuntimeEntryPoint.LogSource?.LogWarning("A restore of save " + slot + " stopped part-way and is tried again at the next start: "
                     + error.Message);
             }
         }
@@ -387,7 +456,7 @@ namespace Modstoke.Sons
                     Directory.Delete(directory, true);
         }
 
-        private static void RestoreNow(string slotDirectory, SaveHistoryEntry entry)
+        private static void RestoreNow(string slotDirectory, SaveHistoryEntry entry, Action journaled = null)
         {
             var directory = SaveHistoryStore.Normalize(slotDirectory);
             // What the slot holds now becomes an earlier save first, so a restore can always be undone. That capture's
@@ -397,14 +466,49 @@ namespace Modstoke.Sons
             lock (Sync)
                 Checks.Remove(directory);
             lock (GateOf(directory))
-                SaveHistoryStore.Restore(entry, directory, ModsRoot, DateTime.UtcNow);
+            {
+                // Written before the first file is replaced and removed after the last, so the next start can finish a
+                // restore a crash cut short. It notes what the slot held, so a slot saved since is never restored twice.
+                var json = new JsonObject
+                {
+                    ["slot"] = directory,
+                    ["entry"] = entry.Directory,
+                    ["from"] = SaveHistoryStore.ArchiveHash(directory),
+                    ["started"] = DateTimeOffset.Now.ToString("O", CultureInfo.InvariantCulture)
+                };
+                var temporary = RestoringPath + ".tmp";
+                File.WriteAllText(temporary, json.ToJsonString());
+                File.Move(temporary, RestoringPath, true);
+                try
+                {
+                    journaled?.Invoke();
+                    SaveHistoryStore.Restore(entry, directory, ModsRoot, DateTime.UtcNow);
+                }
+                // Only the earlier save's own check throws this, before any file is touched.
+                catch (InvalidDataException)
+                {
+                    File.Delete(RestoringPath);
+                    throw;
+                }
+                catch (Exception) when (journaled != null && File.Exists(StagedPath))
+                {
+                    // The staged note couldn't go, so nothing was touched and the restore stays staged.
+                    File.Delete(RestoringPath);
+                    throw;
+                }
+                File.Delete(RestoringPath);
+            }
+            AfterRestore(directory, entry, "Save " + Path.GetFileName(directory) + " was restored to its copy from ");
+        }
+
+        private static void AfterRestore(string directory, SaveHistoryEntry entry, string message)
+        {
             lock (Sync)
             {
                 FailedLoads.Remove(directory);
                 Checks.Remove(directory);
             }
-            RuntimeEntryPoint.LogSource?.LogMessage("Save " + Path.GetFileName(directory) + " was restored to its copy from "
-                + entry.Saved.ToString("yyyy-MM-dd HH:mm zzz", CultureInfo.InvariantCulture) + ".");
+            RuntimeEntryPoint.LogSource?.LogMessage(message + entry.Saved.ToString("yyyy-MM-dd HH:mm zzz", CultureInfo.InvariantCulture) + ".");
             var evt = new SaveRestoredEvent(directory, entry);
             Host.Post(() => Modding.Dispatch("OpenACAISonsSaveHistory.Restored", Restored, evt));
         }

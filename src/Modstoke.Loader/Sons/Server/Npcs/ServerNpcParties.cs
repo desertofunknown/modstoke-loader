@@ -19,7 +19,12 @@ public static class ServerNpcParties
     private const float ReleaseAgeHours = 1.25f;
     private static NpcPartyState _state = new(NpcPartyHookStatus.NotAttempted,
         "NPC party scheduling hooks have not been installed.");
-    private static int _installationAttempted, _ownerThread;
+    private static int _prepared, _installationAttempted, _ownerThread;
+    private static HarmonySupportSnapshot _support;
+    private static Action<string> _warning;
+    private static readonly object HandlerSync = new();
+    private static Action<NpcPartyRequest> _considering;
+    private static Action<NpcPartyAttempt> _attempted;
     private static int _frame = -1, _candidates;
     [ThreadStatic] private static int _updateDepth, _directDepth, _runDepth;
     [ThreadStatic] private static UpdateScope _scope;
@@ -28,9 +33,35 @@ public static class ServerNpcParties
 
     public static NpcPartyState State => Volatile.Read(ref _state);
     /// <summary>Runs synchronously inside a supported queued scheduling call. Keep handlers bounded.</summary>
-    public static event Action<NpcPartyRequest> Considering;
+    /// <remarks>The hooks go on with the first handler of either event; add it on the game thread.</remarks>
+    public static event Action<NpcPartyRequest> Considering
+    {
+        add
+        {
+            lock (HandlerSync) _considering += value;
+            Patch();
+        }
+        remove
+        {
+            lock (HandlerSync) _considering -= value;
+        }
+    }
+
     /// <summary>Reports a native scheduling return, not a spawn or encounter-completion receipt.</summary>
-    public static event Action<NpcPartyAttempt> Attempted;
+    public static event Action<NpcPartyAttempt> Attempted
+    {
+        add
+        {
+            lock (HandlerSync) _attempted += value;
+            Patch();
+        }
+        remove
+        {
+            lock (HandlerSync) _attempted -= value;
+        }
+    }
+
+    private static bool Watched => Volatile.Read(ref _considering) != null || Volatile.Read(ref _attempted) != null;
 
     private sealed class UpdateScope
     {
@@ -56,13 +87,23 @@ public static class ServerNpcParties
 
     internal static void InstallHarmonyPatches(HarmonySupportSnapshot support, Action<string> addStartupWarning)
     {
-        if (Interlocked.Exchange(ref _installationAttempted, 1) != 0) return;
+        if (Interlocked.Exchange(ref _prepared, 1) != 0) return;
+        _support = support;
+        _warning = addStartupWarning;
+        _ownerThread = Environment.CurrentManagedThreadId;
+        SetState(NpcPartyHookStatus.NotAttempted, "NPC party scheduling hooks go on with the first Considering or Attempted handler.");
+        if (Watched) Patch();
+    }
+
+    private static void Patch()
+    {
+        if (Volatile.Read(ref _prepared) == 0 || Interlocked.Exchange(ref _installationAttempted, 1) != 0) return;
+        var support = _support;
         if (support == null || !support.SafeForHarmonyPatches)
         {
             SetState(NpcPartyHookStatus.Disabled, support?.Detail ?? "Harmony support is unavailable.");
             return;
         }
-        _ownerThread = Environment.CurrentManagedThreadId;
         SetState(NpcPartyHookStatus.Installing, "Registering queued NPC party scheduling hooks.");
         try
         {
@@ -89,7 +130,7 @@ public static class ServerNpcParties
         catch (Exception error)
         {
             SetState(NpcPartyHookStatus.Failed, "NPC party registration failed; partial hooks remain inactive.");
-            addStartupWarning?.Invoke("NPC party scheduling hook failed: " + error);
+            _warning?.Invoke("NPC party scheduling hook failed: " + error);
             return;
         }
         SetState(NpcPartyHookStatus.Installed,
@@ -99,7 +140,7 @@ public static class ServerNpcParties
     private static void BeforeUpdate(VailWorldEvents __instance, bool __runOriginal, out int __state)
     {
         __state = ++_updateDepth;
-        if (!__runOriginal || _publishing || (Considering == null && Attempted == null)
+        if (!__runOriginal || _publishing || !Watched
             || State.Status != NpcPartyHookStatus.Installed) return;
         try
         {
@@ -136,7 +177,7 @@ public static class ServerNpcParties
         _run = __state;
         if (!__runOriginal || _runDepth != 1 || _directDepth != 0 || _publishing
             || State.Status != NpcPartyHookStatus.Installed || !ReferenceEquals(__3, null)
-            || (Considering == null && Attempted == null)) return true;
+            || !Watched) return true;
         var current = __state;
         try
         {
@@ -157,7 +198,7 @@ public static class ServerNpcParties
             var request = new NpcPartyRequest(scope.World, __2, age);
             current.Request = request;
             _publishing = true;
-            var handlers = Considering;
+            var handlers = Volatile.Read(ref _considering);
             if (handlers != null)
                 foreach (var handler in Delegate.EnumerateInvocationList(handlers))
                 {
@@ -187,7 +228,7 @@ public static class ServerNpcParties
         try
         {
             if (!Current(__state.Update)) return;
-            var handlers = Attempted;
+            var handlers = Volatile.Read(ref _attempted);
             if (handlers == null) return;
             var observation = new NpcPartyAttempt(__state.Request, __result);
             _publishing = true;

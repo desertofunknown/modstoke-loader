@@ -70,6 +70,18 @@ namespace Modstoke.Loader
             (GamepadButton.DpadRight, "Move", Array.Empty<string>()), (GamepadButton.Start, "Pause", Array.Empty<string>())
         };
 
+        // The game's default controller map in the inventory; the bumpers, North, West, South and three of the d-pad are
+        // idle there.
+        private static readonly (GamepadButton Button, string Action, string[] GameActions)[] InventoryPad =
+        {
+            (GamepadButton.LeftTrigger, "Use item", new[] { "InteractWithItem" }),
+            (GamepadButton.RightTrigger, "Crafting mat and quick select",
+                new[] { "AlternateInteractWithItem", "AddItemToMat", "RemoveItemFromMat", "ToggleQuickSelect" }),
+            (GamepadButton.East, "Drop item and clear the mat", new[] { "DropItemFromInventory", "ClearCraftingMat" }),
+            (GamepadButton.DpadDown, "Close inventory", new[] { "Inventory" }),
+            (GamepadButton.Select, "Toggle mode", new[] { "ToggleInventoryMode" })
+        };
+
         // The maps the game turns on in the world on foot (Sons.Input.InputSystem.Apply); its others (menus, inventory,
         // grab bag) are on only while IsInWorld is false.
         private static readonly string[] WorldMaps = { "default", "Construction", "ItemHotkey", "Vehicle" };
@@ -92,8 +104,10 @@ namespace Modstoke.Loader
             Aiming = 64,
             Building = 128,
             Riding = 256,
+            // The inventory open in the world: the game's inventory map and item hotkeys are on, its world maps off.
+            Inventory = 512,
             OnFoot = Walking | Aiming | Building | Riding,
-            All = Title | Loading | GameOutsideWorld | OnFoot | Held | OtherScene,
+            All = Title | Loading | GameOutsideWorld | OnFoot | Held | OtherScene | Inventory,
             Menus = Title | GameOutsideWorld | OtherScene
         }
 
@@ -129,6 +143,8 @@ namespace Modstoke.Loader
                     AddGamePad(conflicts, WorldPad, gameMask, keybind);
                 if ((moments & Moments.Menus) != 0)
                     AddGamePad(conflicts, MenuPad, gameMask, keybind);
+                if ((moments & Moments.Inventory) != 0)
+                    AddGamePad(conflicts, InventoryPad, gameMask, keybind);
                 AddAllocations(conflicts, keybind, mask, moments);
             }
 
@@ -256,10 +272,11 @@ namespace Modstoke.Loader
         {
             var moments = (Moments)0;
             foreach (var map in maps)
-                // The game turns the item hotkeys on with the inventory too, out of the world (GameBindings.Together).
-                // Its Construction map is read while building and placing, its Vehicle map while driving.
+                // The game turns the item hotkeys on with the inventory too (GameBindings.Together). Its Construction map
+                // is read while building and placing, its Vehicle map while driving.
                 moments |= string.Equals(map, "ItemHotkey", StringComparison.OrdinalIgnoreCase)
-                    ? Moments.OnFoot | Moments.GameOutsideWorld
+                    ? Moments.OnFoot | Moments.Inventory
+                    : string.Equals(map, "Inventory", StringComparison.OrdinalIgnoreCase) ? Moments.Inventory
                     : string.Equals(map, "Construction", StringComparison.OrdinalIgnoreCase) ? Moments.Building
                     : string.Equals(map, "Vehicle", StringComparison.OrdinalIgnoreCase) ? Moments.Riding
                     : Array.Exists(WorldMaps, world => string.Equals(world, map, StringComparison.OrdinalIgnoreCase))
@@ -277,14 +294,15 @@ namespace Modstoke.Loader
         {
             InputContexts.Title => Moments.Title,
             InputContexts.Loading => Moments.Loading,
-            InputContexts.GameScene => Moments.GameOutsideWorld | Moments.OnFoot | Moments.Held,
-            InputContexts.InWorld => Moments.OnFoot | Moments.Held,
+            InputContexts.GameScene => Moments.GameOutsideWorld | Moments.OnFoot | Moments.Held | Moments.Inventory,
+            InputContexts.InWorld => Moments.OnFoot | Moments.Held | Moments.Inventory,
             InputContexts.NotInWorld => Moments.Title | Moments.Loading | Moments.GameOutsideWorld | Moments.OtherScene,
-            InputContexts.GameControlsOn => Moments.OnFoot,
+            InputContexts.GameControlsOn => Moments.OnFoot | Moments.Inventory,
             InputContexts.GameControlsOff => Moments.Held,
             InputContexts.OnFoot => Moments.Walking,
             InputContexts.Aiming => Moments.Aiming,
             InputContexts.Construction => Moments.Building,
+            InputContexts.Inventory => Moments.Inventory,
             _ => Moments.All
         };
     }

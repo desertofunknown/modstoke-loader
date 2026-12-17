@@ -68,7 +68,7 @@ namespace Modstoke.Preloader
                     string detail;
                     try
                     {
-                        ConsoleHost.Start(Paths.GameRootPath);
+                        ConsoleHost.Start(ModstokeHome.Directory);
                         if (ConsoleHost.TryOpenDesktop(out detail))
                         {
                             _ownedConsoleOutput = new ConsoleLogging.OutputWriter();

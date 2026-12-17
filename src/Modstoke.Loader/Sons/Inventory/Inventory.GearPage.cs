@@ -100,6 +100,8 @@ namespace Modstoke.Sons
         private static bool _gearFailureLogged, _gearFullLogged, _gearArrangePending;
         // The page the open inventory shows: 0 the game's own, 1 mod gear, 2 and up the weapons pages.
         private static int _matPage;
+        // The page the inventory last closed on, which it opens on again.
+        private static int _keptPage;
 
         /// <summary>Creates an inactive counted inventory group on the mod gear page, in a place the SDK picks.</summary>
         /// <remarks>
@@ -362,7 +364,7 @@ namespace Modstoke.Sons
         // The game keeps the building page in the player's saved state and reopens on it without asking whether
         // creative mode is still on, where its own mode key no longer acts. Forget the page before it is read.
         // The roll-out also switches the game's own items back on, so a mod page left showing would show beside
-        // them: the inventory always opens on the game's page.
+        // them: the roll-out starts on the game's page, and TickGearPage turns to the kept page once it is open.
         private static void BeforeInventoryOpens(InventoryCutscene __instance)
         {
             try
@@ -455,7 +457,7 @@ namespace Modstoke.Sons
 
         private static bool CarriesGear(PlayerInventory inventory) => NextMatPage(inventory, 0, 1) > 0;
 
-        /// <summary>Opens the inventory on the game's page each time and keeps the mode key's prompt honest.</summary>
+        /// <summary>Opens the inventory on the page it closed on and keeps the mode key's prompt and the page strip honest.</summary>
         private static void TickGearPage()
         {
             if (GearPages.Count == 0) return;
@@ -468,29 +470,38 @@ namespace Modstoke.Sons
                 }
                 if (!TryGetCurrentInventory(out var inventory, out _) || !GearPages.TryGetValue(inventory.Pointer, out var page))
                 {
-                    _matPage = 0;
+                    _matPage = _keptPage = 0;
                     _gearOpen = false;
+                    ShowPageStrip(inventory, null);
                     return;
                 }
                 if (!InventoryLayout.Live(page.Root) || !InventoryLayout.Live(page.Container) || !InventoryLayout.Live(page.Cutscene))
                 {
                     page.Destroy();
                     GearPages.Remove(inventory.Pointer);
-                    _matPage = 0;
+                    _matPage = _keptPage = 0;
                     _gearOpen = false;
+                    ShowPageStrip(inventory, null);
                     return;
                 }
                 if (inventory._currentView != PlayerInventory.PlayerViews.Inventory)
                 {
                     if (!_gearOpen) return;
                     _gearOpen = false;
+                    _keptPage = _matPage;
                     if (_matPage != 0) ShowMatPage(page, 0);
                     SetModePrompt(false);
-                    CountModePages(inventory, null);
+                    ShowPageStrip(inventory, null);
                     return;
                 }
-                // The game opens on its own page; a page turned to while the inventory was shut would show with it.
-                if (!_gearOpen && _matPage != 0) ShowMatPage(page, 0);
+                // The game opens on its own page (BeforeInventoryOpens). Turn to the kept page, or the nearest before it
+                // the player still carries something of, unless the game reopened on its building page.
+                if (!_gearOpen)
+                {
+                    var kept = _keptPage < MatPageCount && !page.Cutscene._inConstructionMaterialMode ? _keptPage : 0;
+                    if (kept != 0 && !CarriesOnPage(inventory, kept)) kept = NextMatPage(inventory, kept, -1);
+                    if (kept != _matPage) ShowMatPage(page, kept);
+                }
                 _gearOpen = true;
                 var cutscene = page.Cutscene;
                 if (!_gearHookInstalled)
@@ -505,7 +516,7 @@ namespace Modstoke.Sons
                         && (_matPage != 0 || cutscene._inConstructionMaterialMode || CarriesGear(inventory)));
                 if (!cutscene._inConstructionMaterialMode) KeepPageShown(page);
                 TickPageKeys(inventory, page);
-                CountModePages(inventory, page);
+                ShowPageStrip(inventory, page);
                 // The Armory dresses a weapon's mat model once its page shows, which changes how large it lies.
                 if (_matPage >= 2 && _matPage - 2 < page.Weapons.Count && InventoryLayout.Live(page.Weapons[_matPage - 2]))
                     WeaponItems.ReseatShown(page.Weapons[_matPage - 2].transform);

@@ -23,11 +23,14 @@ param(
     [string]$PackageDownloadUrl = $env:OPENACAI_LOADER_PACKAGE_URL,
     [string]$ManifestDownloadUrl = $env:OPENACAI_LOADER_MANIFEST_URL,
     [switch]$UpdatePrebuilt,
-    [switch]$NoUpdatePrebuilt
+    [switch]$NoUpdatePrebuilt,
+    [switch]$NoReadyToRun,
+    [string]$Crossgen2Path
 )
 
 $ErrorActionPreference = "Stop"
 . (Join-Path $PSScriptRoot "dependencies\Modstoke.Dependencies.ps1")
+. (Join-Path $PSScriptRoot "tools\Invoke-ReadyToRun.ps1")
 
 $ModstokeDependencyRoot = $ExecutionContext.SessionState.Path.GetUnresolvedProviderPathFromPSPath($ModstokeDependencyRoot)
 $dependencyInventory = Read-ModstokeDependencyInventory -DependencyRoot $ModstokeDependencyRoot -IncludeAllNativeRuntimeAssets:$IncludeAllNativeRuntimeAssets
@@ -594,7 +597,7 @@ function Get-LoaderSignableFiles {
     }
 
     $modstokeRuntimeRoot = Join-Path $Root "Modstoke\Runtime"
-    foreach ($runtimeFile in @("Modstoke.Bootstrap.dll", "Modstoke.Preloader.dll", "Modstoke.Loader.dll", "Modstoke.Console.dll", "Modstoke.Console.exe")) {
+    foreach ($runtimeFile in @("Modstoke.Bootstrap.dll", "Modstoke.Preloader.dll", "Modstoke.Loader.dll", "Modstoke.Console.dll", "Modstoke.Console.exe", "modstoke-run.exe")) {
         $runtimePath = Join-Path $modstokeRuntimeRoot $runtimeFile
         if (Test-Path -LiteralPath $runtimePath) {
             $paths.Add($runtimePath)
@@ -666,6 +669,9 @@ $nativeHostCargoManifest = Join-Path $nativeHostProjectRoot "Cargo.toml"
 $nativeHostExportDefinition = Join-Path $nativeHostProjectRoot "native_host_exports.def"
 $nativeHostCargoProfile = if ($Configuration -eq "Debug") { "debug" } else { "release" }
 $nativeHostOutput = Join-Path $nativeHostProjectRoot "target\$nativeHostCargoProfile\modstoke_native_host.dll"
+# modstoke-run starts the game from a Modstoke home and moves an install out of the game folder into one.
+$runnerProjectRoot = Join-Path $suiteRoot "src\Modstoke.Runner"
+$runnerOutput = Join-Path $runnerProjectRoot "target\$nativeHostCargoProfile\modstoke-run.exe"
 $compatProject = Join-Path $suiteRoot "src\Modstoke.Loader\Modstoke.Loader.csproj"
 $compatOutput = Join-Path $suiteRoot "src\Modstoke.Loader\bin\$Configuration\Modstoke.Loader.dll"
 # Compatibility facades retain Debug conditional behavior independently of the host configuration.
@@ -756,9 +762,20 @@ if ($UseHostFxrLayout) {
             Write-Host "Reusing existing UnityDoorstop output. Pass -RebuildExternalRuntime to rebuild it."
         }
     } else {
+        # Panic messages name the source files of the standard library and of generated code, which would ship this
+        # machine's folders and user name in the binaries.
+        $cargoHome = if ($env:CARGO_HOME) { $env:CARGO_HOME } else { Join-Path $env:USERPROFILE ".cargo" }
+        $remapRustFlags = @(
+            "--remap-path-prefix=$(rustc --print sysroot)=/rust"
+            "--remap-path-prefix=$cargoHome=/cargo"
+            "--remap-path-prefix=$suiteRoot=/modstoke"
+        ) -join [char]31
+        $callerRustFlags = $env:CARGO_ENCODED_RUSTFLAGS
+
         Write-Host "Building Modstoke Native Host."
         Push-Location $nativeHostProjectRoot
         try {
+            $env:CARGO_ENCODED_RUSTFLAGS = $remapRustFlags
             if ($nativeHostCargoProfile -eq "debug") {
                 cargo build
             } else {
@@ -769,11 +786,33 @@ if ($UseHostFxrLayout) {
             }
         }
         finally {
+            $env:CARGO_ENCODED_RUSTFLAGS = $callerRustFlags
             Pop-Location
         }
 
         if (-not (Test-Path -LiteralPath $nativeHostOutput)) {
             throw "Modstoke Native Host build did not produce: $nativeHostOutput"
+        }
+
+        Write-Host "Building modstoke-run."
+        Push-Location $runnerProjectRoot
+        try {
+            $env:CARGO_ENCODED_RUSTFLAGS = $remapRustFlags
+            if ($nativeHostCargoProfile -eq "debug") {
+                cargo build
+            } else {
+                cargo build --release
+            }
+            if ($LASTEXITCODE -ne 0) {
+                throw "cargo build failed for modstoke-run: $runnerProjectRoot"
+            }
+        }
+        finally {
+            $env:CARGO_ENCODED_RUSTFLAGS = $callerRustFlags
+            Pop-Location
+        }
+        if (-not (Test-Path -LiteralPath $runnerOutput)) {
+            throw "modstoke-run build did not produce: $runnerOutput"
         }
     }
 }
@@ -822,6 +861,7 @@ if ($UseHostFxrLayout) {
         $packagedNativeHostPath = Join-Path $packageRoot "winhttp.dll"
         Copy-RequiredFile $nativeHostOutput $packagedNativeHostPath
         $nativeHostExportValidation = Assert-NativeHostExports -DllPath $packagedNativeHostPath -DefinitionPath $nativeHostExportDefinition
+        Copy-RequiredFile $runnerOutput (Join-Path $modstokeRuntimeDestination "modstoke-run.exe")
     }
 } else {
     Copy-RequiredFile (Join-Path $GameRoot ".doorstop_version") (Join-Path $packageRoot ".doorstop_version")
@@ -937,6 +977,37 @@ Copy-RequiredFile (Join-Path $suiteRoot "THIRD_PARTY_NOTICES.md") (Join-Path $pa
 Copy-Directory (Join-Path $suiteRoot "LICENSES") (Join-Path $packageRoot "LICENSES")
 Copy-RequiredFile (Join-Path $suiteRoot "dependencies\inventory.json") (Join-Path $modstokeRuntimeDestination "dependency-inventory.json")
 
+# Precompile before the file manifest hashes the files and before signing.
+if (-not $NoReadyToRun) {
+    $crossgen2 = Find-ModstokeCrossgen2 -RuntimeVersion $dotnetRuntime.version -Crossgen2Path $Crossgen2Path
+    if ($crossgen2) {
+        $readyToRunFiles = @(
+            @("Modstoke.Bootstrap.dll", "Modstoke.Preloader.dll", "Modstoke.Loader.dll", "Modstoke.Console.dll") | ForEach-Object { Join-Path $modstokeRuntimeDestination $_ }
+            @("RedLoader.dll", "SonsSdk.dll") | ForEach-Object { Join-Path $modstokeCompatibilityDestination $_ }
+            Get-ChildItem -LiteralPath (Join-Path $packageRoot "BepInEx\core") -Filter "BepInEx*.dll" -File | ForEach-Object FullName
+            # The libraries every start runs; the interop generator's stay IL, as they run only after a game update.
+            @("0Harmony.dll", "Il2CppInterop.Common.dll", "Il2CppInterop.Runtime.dll", "Il2CppInterop.HarmonySupport.dll",
+                "Mono.Cecil.dll", "Mono.Cecil.Rocks.dll", "MonoMod.Backports.dll", "MonoMod.Core.dll", "MonoMod.ILHelpers.dll",
+                "MonoMod.Iced.dll", "MonoMod.RuntimeDetour.dll", "MonoMod.Utils.dll", "Microsoft.Extensions.Logging.dll",
+                "SemanticVersioning.dll") | ForEach-Object { Join-Path $packageRoot "BepInEx\core\$_" }
+        ) | Where-Object { Test-Path -LiteralPath $_ }
+        $readyToRun = Invoke-ModstokeReadyToRun -Crossgen2 $crossgen2 -Files $readyToRunFiles -ReferenceRoots @(
+            (Join-Path $packageRoot $dotnetRuntime.corlibRelativePath.Replace("/", "\")),
+            $modstokeRuntimeDestination,
+            $modstokeCompatibilityDestination,
+            (Join-Path $packageRoot "BepInEx\core"),
+            $bepInExCoreReferenceRoot,
+            $GameInteropRoot)
+        foreach ($mirrored in @("Modstoke.Loader.dll", "RedLoader.dll", "SonsSdk.dll")) {
+            $mirrorSource = if ($mirrored -eq "Modstoke.Loader.dll") { $modstokeRuntimeDestination } else { $modstokeCompatibilityDestination }
+            Copy-RequiredFile (Join-Path $mirrorSource $mirrored) (Join-Path $bootstrapMirrorDestination $mirrored)
+        }
+        Write-Host ("Precompiled {0} assemblies with {1} ({2:N1} MB of IL became {3:N1} MB)." -f $readyToRun.files, $crossgen2, ($readyToRun.ilBytes / 1MB), ($readyToRun.readyToRunBytes / 1MB))
+    } else {
+        Write-Warning "crossgen2 $($dotnetRuntime.version) was not found in the NuGet cache; the package's assemblies stay IL only. Pass -Crossgen2Path to precompile them."
+    }
+}
+
 if ($SignArtifacts) {
     Invoke-AzureCodeSigning -Files (Get-LoaderSignableFiles -Root $packageRoot) -Description "Modstoke Loader by OpenACAI"
 }
@@ -960,6 +1031,12 @@ $sourceTrail = [pscustomobject]@{
         output = if ($UseDoorstopForkNativeHost) { $null } else { "winhttp.dll" }
         cargoTarget = "x86_64-pc-windows-msvc"
         exportValidation = $nativeHostExportValidation
+    }
+    modstokeRunner = [pscustomobject]@{
+        language = "Rust"
+        project = "src/Modstoke.Runner"
+        packaged = -not [bool]$UseDoorstopForkNativeHost
+        output = if ($UseDoorstopForkNativeHost) { $null } else { "Modstoke/Runtime/modstoke-run.exe" }
     }
     modstokeUnityMetadata = [pscustomobject]@{
         project = "src/Modstoke.Compatibility.BepInEx.Unity.Common"

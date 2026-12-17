@@ -129,7 +129,7 @@ namespace Modstoke.Bootstrap
             _gameRoot = string.IsNullOrWhiteSpace(gameRoot) ? Environment.CurrentDirectory : gameRoot;
             _runtimeDirectory = runtimeDirectory ?? RootLayout.RuntimeDirectory(_gameRoot);
             _compatibilityDirectory = compatibilityDirectory ?? Path.Combine(_runtimeDirectory, "Compatibility");
-            _bepInExCoreDirectory = bepInExCoreDirectory ?? Path.Combine(_gameRoot, "BepInEx", "core");
+            _bepInExCoreDirectory = bepInExCoreDirectory ?? Path.Combine(RootLayout.Home(_gameRoot), "BepInEx", "core");
             _bridgePath = bridgePath ?? Path.Combine(_bepInExCoreDirectory, "BepInEx.Unity.IL2CPP.dll");
             _enteredUtc = enteredUtc ?? DateTimeOffset.UtcNow.ToString("O");
             _mode = mode ?? "openacai-native";
@@ -518,7 +518,7 @@ namespace Modstoke.Bootstrap
                 AppendProperty(json, "initializeReturned", JsonBool(_initializeReturned), false);
                 AppendProperty(json, "compatibilityChainloaderType", _compatibilityChainloaderTypeName, true);
                 AppendProperty(json, "compatibilityBridgeAssembly", _bridgePath, true);
-                AppendProperty(json, "runtimeInvokeHookStateFile", Path.Combine(_gameRoot, "BepInEx", "plugins", "OpenACAILoader", "openacai-il2cpp-hook-state.json"), true);
+                AppendProperty(json, "runtimeInvokeHookStateFile", Path.Combine(RootLayout.Home(_gameRoot), "BepInEx", "plugins", "OpenACAILoader", "openacai-il2cpp-hook-state.json"), true);
                 AppendProperty(json, "runtimeDirectory", _runtimeDirectory, true);
                 AppendProperty(json, "compatibilityDirectory", _compatibilityDirectory, true);
                 AppendProperty(json, "bepInExCoreDirectory", _bepInExCoreDirectory, true);

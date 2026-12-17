@@ -728,41 +728,8 @@ namespace Modstoke.Sons
             var steps = new List<string>();
             foreach (var (written, count) in spec.Ingredients)
             {
-                var itemId = WeaponItems.SessionIdOf(written);
-                Inventory.TryGetItemCount(itemId, out var have, out _);
-                if (have < count) return "Item " + itemId + " is short (" + have + " of " + count + "); run crafting stock first.";
-                // Mod items lie on the gear page, mod weapons on the weapons pages, the game's own on its page; the
-                // page that holds the item is shown.
-                InventoryLayoutItemGroup group = null;
-                for (var page = 0; page < Inventory.MatPageCount; page++)
-                {
-                    Inventory.TrySetMatPage(page);
-                    foreach (var candidate in inventory.GetComponentsInChildren<InventoryLayoutItemGroup>(true))
-                        if (candidate != null && candidate._itemId == itemId && candidate.isActiveAndEnabled) { group = candidate; break; }
-                    if (group != null) break;
-                }
-                if (group == null) return "Item " + itemId + " has no place in the inventory.";
-                for (var laid = 0; laid < count; laid++)
-                {
-                    InventoryLayoutItem source = null;
-                    int rows = 0, active = 0, initialized = 0, valid = 0;
-                    foreach (var row in group._layoutItems)
-                    {
-                        if (row == null) continue;
-                        rows++;
-                        if (!row.isActiveAndEnabled) continue;
-                        active++;
-                        if (row._isInitialized) initialized++;
-                        if (row._isValidCraftingIngredient) valid++;
-                        if (row._isInitialized && row._isValidCraftingIngredient) source ??= row;
-                    }
-                    if (source == null)
-                        return "Item " + itemId + " has no item on the inventory mat to lay down (group " + group.name + ": " + rows
-                            + " rows, " + active + " active, " + initialized + " initialized, " + valid + " valid ingredients).";
-                    Crafting.TryStageIngredient(group, source, out var moved);
-                    steps.Add(itemId + ": " + (moved?.Outcome.ToString() ?? "none"));
-                    if (moved == null || !moved.Completed) return "Laying item " + itemId + " on the mat failed: " + moved?.Detail;
-                }
+                var error = Lay(inventory, WeaponItems.SessionIdOf(written), count, steps);
+                if (error != null) return error;
             }
             Inventory.TrySetGearPage(false);
             var system = CraftingSystem._Instance_k__BackingField;
@@ -777,6 +744,167 @@ namespace Modstoke.Sons
             return name + ": laid " + string.Join(", ", steps) + "; mat " + mat + "; room for " + spec.ResultItemId + " " + room
                 + " (carried " + amount + ", counted " + before + "); cog " + (begun ? "accepted" : "refused") + " (" + status
                 + "); recipe " + state.RecipeName + ", " + state.Outcome + "; counted after " + after + ".";
+        }
+
+        /// <summary>
+        /// "crafting lay|try &lt;item id&gt; ...": lays carried items on the mat by id, as a click does, and for try turns
+        /// the cog. Weapon attachments combine this way: the weapon and the attachment.
+        /// </summary>
+        internal static string TryCraftItems(IReadOnlyList<int> itemIds, bool turnCog)
+        {
+            var inventory = LocalPlayer.Inventory;
+            if (inventory == null || inventory._currentView != PlayerInventory.PlayerViews.Inventory)
+                return "Open the inventory first.";
+            var steps = new List<string>();
+            foreach (var written in itemIds)
+            {
+                var error = Lay(inventory, WeaponItems.SessionIdOf(written), 1, steps);
+                if (error != null) return error;
+            }
+            Inventory.TrySetGearPage(false);
+            var laid = "laid " + string.Join(", ", steps) + "; mat " + MatState();
+            return turnCog ? laid + "; " + Cog() : laid + "; " + Offered() + ".";
+        }
+
+        /// <summary>"crafting cog": turns the cog on what lies on the mat and says what the mat offered and made.</summary>
+        internal static string Cog()
+        {
+            var system = CraftingSystem._Instance_k__BackingField;
+            if (system == null || system.WasCollected) return "The crafting mat is not loaded.";
+            var offered = Offered();
+            var begun = Crafting.TryBeginCurrentCraft(out var execution, out var status);
+            var state = execution.ReadState();
+            return offered + "; cog " + (begun ? "accepted" : "refused") + " (" + status + "); recipe " + state.RecipeName + ", "
+                + state.Outcome + ".";
+        }
+
+        // The recipes the mat offers whose every ingredient lies on it; the rest are only counted.
+        private static string Offered()
+        {
+            var system = CraftingSystem._Instance_k__BackingField;
+            var laid = new HashSet<int>();
+            var current = system?._CurrentIngredients_k__BackingField;
+            if (current != null && !current.WasCollected)
+                foreach (var ingredient in current)
+                    if (ingredient != null) laid.Add(ingredient.ItemId);
+            var complete = new List<string>();
+            var others = 0;
+            var available = system?._availableRecipes;
+            if (available != null && !available.WasCollected)
+                foreach (var recipe in available)
+                {
+                    if (recipe == null) continue;
+                    var all = recipe._ingredients != null && recipe._ingredients.Count > 0;
+                    if (all)
+                        foreach (var ingredient in recipe._ingredients)
+                            if (ingredient == null || !laid.Contains(ingredient.ItemId)) { all = false; break; }
+                    if (all) complete.Add(recipe.name + " (" + recipe._recipeType + ")");
+                    else others++;
+                }
+            return "the mat offers " + (complete.Count == 0 ? "nothing it holds every ingredient of" : string.Join(", ", complete))
+                + " and " + others + " recipe(s) that need more";
+        }
+
+        private static InventoryLayoutItem _hovered;
+
+        /// <summary>
+        /// "crafting hover &lt;item id&gt;|info|off" on the desktop console: hovers one of an item's rows as the pointer would,
+        /// reads the item panel the game shows for it, or ends the hover.
+        /// </summary>
+        internal static string Hover(string argument)
+        {
+            var inventory = LocalPlayer._Inventory_k__BackingField;
+            if (inventory == null || !inventory || inventory._currentView != PlayerInventory.PlayerViews.Inventory)
+                return "Open the inventory first.";
+            if (argument == "info")
+            {
+                var view = HudGui._instance != null ? HudGui._instance._inventoryItemInfoView : null;
+                if (view == null || view._root == null || !view._root.activeInHierarchy) return "No item panel is shown.";
+                return "Panel: title '" + view._title?.text + "', effect '" + view._effect?.text + "', description '"
+                    + view._description?.text + "' (" + (view._description?.text?.Length ?? 0) + " characters). Layout: "
+                    + Layout(view._title) + "; " + Layout(view._effect) + "; " + Layout(view._description) + "; "
+                    + Layout(view._hotkeyGroup != null ? view._hotkeyGroup.transform : null) + "; " + Layout(view._leftClickText) + ".";
+            }
+            if (_hovered != null && !_hovered.WasCollected && _hovered) _hovered.OnMouseExit();
+            _hovered = null;
+            if (argument == "off") return "Hover ended.";
+            if (!int.TryParse(argument, out var itemId)) return "Usage: crafting hover <item id>|info|off";
+            for (var page = 0; page < Inventory.MatPageCount; page++)
+            {
+                Inventory.TrySetMatPage(page);
+                foreach (var group in inventory.GetComponentsInChildren<InventoryLayoutItemGroup>(true))
+                {
+                    if (group == null || group._itemId != itemId || !group.isActiveAndEnabled) continue;
+                    foreach (var row in group._layoutItems)
+                    {
+                        if (row == null || !row.isActiveAndEnabled) continue;
+                        row.OnMouseEnter();
+                        _hovered = row;
+                        return "Hovering item " + itemId + " on page " + page + ".";
+                    }
+                }
+            }
+            return "Item " + itemId + " has no row in the inventory.";
+        }
+
+        // Where a panel part sits under its parent, how big it is, and what lays it out, for "crafting hover info".
+        private static string Layout(Component part)
+        {
+            if (part == null || !part) return "none";
+            var rect = part.GetComponent<RectTransform>();
+            var parent = part.transform.parent;
+            var text = part.TryCast<TMPro.TMP_Text>();
+            return part.name + (part.gameObject.activeInHierarchy ? "" : " (off)") + " in " + (parent != null ? parent.name : "-")
+                + " at " + rect.anchoredPosition.ToString("F0") + " size " + rect.rect.size.ToString("F0") + " anchors "
+                + rect.anchorMin.ToString("F2") + "-" + rect.anchorMax.ToString("F2") + " pivot " + rect.pivot.ToString("F2")
+                + (text != null ? ", font " + text.fontSize.ToString("F0") + (text.enableAutoSizing ? " auto" : "") + ", wrap "
+                    + text.enableWordWrapping + ", overflow " + text.overflowMode + ", " + text.textInfo.lineCount + " lines" : "")
+                + (parent != null && parent.GetComponent<UnityEngine.UI.LayoutGroup>() != null ? ", parent laid out by "
+                    + parent.GetComponent<UnityEngine.UI.LayoutGroup>().GetIl2CppType().Name : "")
+                + (part.GetComponent<UnityEngine.UI.LayoutElement>() != null ? ", has LayoutElement" : "")
+                + (part.GetComponent<UnityEngine.UI.ContentSizeFitter>() != null ? ", has ContentSizeFitter" : "");
+        }
+
+        // Mod items lie on the gear page, mod weapons on the weapons pages, the game's own on its page; the page that
+        // holds the item is shown and one of it is laid on the mat per count. Null when every one was laid.
+        private static string Lay(PlayerInventory inventory, int itemId, int count, List<string> steps)
+        {
+            Inventory.TryGetItemCount(itemId, out var have, out _);
+            if (have < count) return "Item " + itemId + " is short (" + have + " of " + count + "); give or stock it first.";
+            InventoryLayoutItemGroup group = null;
+            for (var page = 0; page < Inventory.MatPageCount; page++)
+            {
+                Inventory.TrySetMatPage(page);
+                foreach (var candidate in inventory.GetComponentsInChildren<InventoryLayoutItemGroup>(true))
+                    if (candidate != null && candidate._itemId == itemId && candidate.isActiveAndEnabled) { group = candidate; break; }
+                if (group != null) break;
+            }
+            if (group == null) return "Item " + itemId + " has no place in the inventory.";
+            for (var laid = 0; laid < count; laid++)
+            {
+                InventoryLayoutItem source = null;
+                int rows = 0, active = 0, initialized = 0, instances = 0, valid = 0;
+                foreach (var row in group._layoutItems)
+                {
+                    if (row == null) continue;
+                    rows++;
+                    if (!row.isActiveAndEnabled) continue;
+                    active++;
+                    if (row._isInitialized) initialized++;
+                    if (row.ItemInstance != null) instances++;
+                    if (row._isValidCraftingIngredient) valid++;
+                    if (row._isInitialized && row._isValidCraftingIngredient) source ??= row;
+                }
+                // The game checks a row against the mat only when it holds an instance; one without stays refused.
+                if (source == null)
+                    return "Item " + itemId + " has no item on the inventory mat to lay down (group " + group.name + ": " + rows
+                        + " rows, " + active + " active, " + initialized + " initialized, " + instances + " with an instance, " + valid
+                        + " valid ingredients; " + (group._isOneToOneCollection ? "keeps" : "does not keep") + " instances).";
+                Crafting.TryStageIngredient(group, source, out var moved);
+                steps.Add(itemId + ": " + (moved?.Outcome.ToString() ?? "none"));
+                if (moved == null || !moved.Completed) return "Laying item " + itemId + " on the mat failed: " + moved?.Detail;
+            }
+            return null;
         }
 
         // A copy of one of the game's craft-new-item recipes, for its sounds and settings. It keeps the craft animation

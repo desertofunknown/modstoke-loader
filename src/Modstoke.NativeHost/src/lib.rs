@@ -6,7 +6,7 @@ mod dxbc;
 
 use std::arch::{global_asm, naked_asm};
 use std::cell::Cell;
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::ffi::{CStr, c_char, c_int, c_void};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
@@ -34,6 +34,9 @@ const IMAGE_FILE_MACHINE_AMD64: u16 = 0x8664;
 const HDT_LOAD_ASSEMBLY_AND_GET_FUNCTION_POINTER: i32 = 5;
 const UNSET_HOSTFXR_RESULT: i32 = i32::MIN;
 const NATIVE_HOST_LOG_NAME: &str = "openacai-native-host.log";
+// The log appends every start; past this size it starts again, keeping the last one beside it.
+const NATIVE_HOST_LOG_LIMIT: u64 = 1 << 20;
+const NATIVE_HOST_PREVIOUS_LOG_NAME: &str = "openacai-native-host.previous.log";
 const LOADER_SETTINGS_NAME: &str = "openacai-loader.settings.cfg";
 const GRAPHICS_API_KEY: &str = "graphicsApi";
 // Written before a start with a forced graphics API and removed by the Loader once the menus draw, so a start that
@@ -179,6 +182,9 @@ unsafe extern "system" {
 
 struct HostState {
     game_dir: OnceLock<PathBuf>,
+    // The folder that holds Modstoke's own Modstoke\ and BepInEx\ folders: the game folder for an installed copy, or
+    // the Modstoke home the runner started the game from.
+    home_dir: OnceLock<PathBuf>,
     log_path: OnceLock<PathBuf>,
     state_path: OnceLock<PathBuf>,
     config: OnceLock<NativeHostConfig>,
@@ -212,6 +218,7 @@ impl HostState {
     const fn new() -> Self {
         Self {
             game_dir: OnceLock::new(),
+            home_dir: OnceLock::new(),
             log_path: OnceLock::new(),
             state_path: OnceLock::new(),
             config: OnceLock::new(),
@@ -331,6 +338,7 @@ struct NativeHostConfig {
     corlib_dir: Option<PathBuf>,
     hostfxr_path: PathBuf,
     runtime_config_path: PathBuf,
+    boot_config_override: Option<PathBuf>,
 }
 
 #[link(name = "kernel32")]
@@ -345,6 +353,15 @@ unsafe extern "system" {
     fn GetSystemDirectoryW(buffer: *mut u16, size: Dword) -> Dword;
     fn SetCurrentDirectoryW(path_name: *const u16) -> Bool;
     fn SetEnvironmentVariableW(name: *const u16, value: *const u16) -> Bool;
+    fn CreateFileW(
+        file_name: *const u16,
+        access: Dword,
+        share: Dword,
+        security: *mut c_void,
+        disposition: Dword,
+        flags: Dword,
+        template: *mut c_void,
+    ) -> *mut c_void;
     fn VirtualProtect(
         address: *mut c_void,
         size: usize,
@@ -394,32 +411,51 @@ unsafe fn process_attach(hinst_dll: Hinstance) -> Result<(), BootstrapError> {
         .to_path_buf();
     let _ = STATE.game_dir.set(game_dir.clone());
 
+    // The config sits beside this DLL. Installed in the game folder that is the game folder; started by Modstoke's
+    // runner from a folder of its own (the runner's DLL directory), the game folder holds nothing of ours, and relative
+    // config paths resolve against this DLL's folder instead.
+    let self_path = module_path(hinst_dll)?;
+    let config_dir = self_path.parent().map(Path::to_path_buf).unwrap_or_else(|| game_dir.clone());
+    let in_game_folder = same_dir(&config_dir, &game_dir);
+
     // The log and state files live next to the configured bootstrap so they follow whichever runtime folder is in use.
-    let config_path = game_dir.join("doorstop_config.ini");
-    let config = load_config(&config_path, &game_dir);
+    let config_path = config_dir.join("doorstop_config.ini");
+    let config = load_config(&config_path, &config_dir);
     let runtime_dir = config
         .as_ref()
         .ok()
         .and_then(|config| config.target_assembly.parent())
         .filter(|dir| dir.is_dir())
         .map(Path::to_path_buf)
-        .unwrap_or_else(|| default_runtime_dir(&game_dir));
-    let _ = STATE.log_path.set(runtime_dir.join(NATIVE_HOST_LOG_NAME));
+        .unwrap_or_else(|| default_runtime_dir(&config_dir));
+    let home_dir = home_of_runtime(&runtime_dir).unwrap_or_else(|| game_dir.clone());
+    let _ = STATE.home_dir.set(home_dir.clone());
+    let log_path = runtime_dir.join(NATIVE_HOST_LOG_NAME);
+    if fs::metadata(&log_path).is_ok_and(|meta| meta.len() > NATIVE_HOST_LOG_LIMIT) {
+        let _ = fs::rename(&log_path, runtime_dir.join(NATIVE_HOST_PREVIOUS_LOG_NAME));
+    }
+    let _ = STATE.log_path.set(log_path);
     let _ = STATE.state_path.set(runtime_dir.join("openacai-native-host-state.json"));
 
     log_line("Modstoke Native Host attached");
     log_line(&format!("Executable path: {}", game_exe.display()));
     log_line(&format!("Game directory: {}", game_dir.display()));
     log_line(&format!("Runtime directory: {}", runtime_dir.display()));
+    if !in_game_folder {
+        log_line(&format!(
+            "Started from outside the game folder: config read from {}; Modstoke home {}",
+            config_dir.display(),
+            home_dir.display()
+        ));
+    }
 
     let cwd_w = wide_path(&game_dir);
     SetCurrentDirectoryW(cwd_w.as_ptr());
 
-    let self_path = module_path(hinst_dll)?;
     let _ = STATE.native_host_path.set(self_path.clone());
     log_line(&format!("Native host path: {}", self_path.display()));
     load_proxy_exports(null_mut());
-    load_proxy(&self_path, &game_dir);
+    load_proxy(&self_path, &config_dir);
 
     let config = config?;
     log_line(&format!("Config loaded from {}", config_path.display()));
@@ -464,15 +500,20 @@ unsafe fn process_attach(hinst_dll: Hinstance) -> Result<(), BootstrapError> {
     }
 
     validate_bootstrap_config(&config)?;
+    let boot_config = config.boot_config_override.clone().unwrap_or_else(|| config_dir.join("boot.config"));
     let _ = STATE.config.set(config);
 
-    apply_graphics_api(&game_exe, &game_dir);
+    apply_graphics_api(&game_exe, &home_dir);
     let command_line = match COMMAND_LINE_W.get() {
         Some(line) => String::from_utf16_lossy(&line[..line.len().saturating_sub(1)]),
         None => String::from_utf16_lossy(wide_slice(GetCommandLineW())),
     };
     DRED_WANTED.store(command_line.to_ascii_lowercase().contains("-force-d3d12"), Ordering::SeqCst);
-    apply_graphics_jobs(&game_exe, &game_dir, DRED_WANTED.load(Ordering::SeqCst));
+    if in_game_folder {
+        apply_graphics_jobs(&game_exe, &game_dir, DRED_WANTED.load(Ordering::SeqCst));
+    } else {
+        redirect_boot_config(&game_exe, &boot_config, DRED_WANTED.load(Ordering::SeqCst));
+    }
     HARDEN_SHADERS.store(
         DRED_WANTED.load(Ordering::SeqCst) && std::env::var_os(STOCK_SHADERS_ENV).is_none_or(|value| value != "1"),
         Ordering::SeqCst,
@@ -490,8 +531,8 @@ unsafe fn process_attach(hinst_dll: Hinstance) -> Result<(), BootstrapError> {
 /// Adds the graphics API chosen in Modstoke's options to the command line Unity reads. Unity picks its graphics
 /// device from -force-d3d11 or -force-d3d12 on the command line only, before any managed code runs, so the choice
 /// is applied here, at the next start after it was made.
-unsafe fn apply_graphics_api(game_exe: &Path, game_dir: &Path) {
-    let user_data = user_data_dir(game_dir);
+unsafe fn apply_graphics_api(game_exe: &Path, home_dir: &Path) {
+    let user_data = user_data_dir(home_dir);
     let Some(choice) = read_setting(&user_data.join(LOADER_SETTINGS_NAME), GRAPHICS_API_KEY) else {
         return;
     };
@@ -607,7 +648,10 @@ fn apply_graphics_jobs(game_exe: &Path, game_dir: &Path, dx12: bool) {
             if text.ends_with('\n') {
                 updated.push_str(newline);
             }
-            if fs::write(&path, updated).is_err() {
+            // Written beside it and moved over it, so a start that ends part-way never leaves the engine a cut-off file.
+            let staged = path.with_extension("config.modstoke-tmp");
+            if fs::write(&staged, updated).and_then(|()| fs::rename(&staged, &path)).is_err() {
+                let _ = fs::remove_file(&staged);
                 log_line("Graphics jobs: boot.config could not be written; the engine keeps its setting");
                 return;
             }
@@ -623,6 +667,110 @@ fn apply_graphics_jobs(game_exe: &Path, game_dir: &Path, dx12: bool) {
     } else {
         let _ = fs::remove_file(&marker);
     }
+}
+
+struct BootConfigRedirect {
+    // `\<stem>_Data\boot.config`, lower case: how the end of the path Unity opens is recognised.
+    tail: Vec<u16>,
+    target: Vec<u16>,
+}
+
+static BOOT_CONFIG: OnceLock<BootConfigRedirect> = OnceLock::new();
+static BOOT_CONFIG_OPENED: AtomicBool = AtomicBool::new(false);
+
+/// Started from outside the game folder, the game's boot.config is never written. Unity reads a copy instead, made
+/// from the game's at every start so a game update reaches it. It keeps settings the Loader added to the copy on an
+/// earlier start (keys the game's file doesn't have) and gets legacy graphics jobs on a DirectX 12 start, for that
+/// start alone. Unity opens the file through UnityPlayer.dll's CreateFileW import, which is pointed at the copy, as
+/// UnityDoorstop's boot_config_override does.
+unsafe fn redirect_boot_config(game_exe: &Path, target: &Path, dx12: bool) {
+    const JOBS: &str = "gfx-enable-native-gfx-jobs=";
+    let Some(stem) = game_exe.file_stem().and_then(|stem| stem.to_str()) else { return };
+    let source = game_exe.with_file_name(format!("{stem}_Data")).join("boot.config");
+    let Ok(text) = fs::read_to_string(&source) else {
+        log_line(&format!("boot.config: {} could not be read; Unity reads it as it is", source.display()));
+        return;
+    };
+    let newline = if text.contains("\r\n") { "\r\n" } else { "\n" };
+    let key_of = |line: &str| line.split_once('=').map(|(key, _)| key.trim().to_ascii_lowercase());
+    let shipped: HashSet<String> = text.lines().filter_map(key_of).collect();
+    let keep_native = std::env::var_os(NATIVE_GFX_JOBS_ENV).is_some_and(|value| value == "1");
+    let legacy_jobs = dx12 && !keep_native && !stem.to_ascii_lowercase().ends_with("ds");
+    let mut lines: Vec<String> = text
+        .lines()
+        .map(|line| if legacy_jobs && line.starts_with(JOBS) { format!("{JOBS}0") } else { line.to_string() })
+        .collect();
+    if let Ok(previous) = fs::read_to_string(target) {
+        lines.extend(
+            previous
+                .lines()
+                .filter(|line| key_of(line).is_some_and(|key| !shipped.contains(&key)))
+                .map(str::to_string),
+        );
+    }
+    let mut copy = lines.join(newline);
+    copy.push_str(newline);
+    if let Some(parent) = target.parent() {
+        let _ = fs::create_dir_all(parent);
+    }
+    // Written beside it and moved over it, so a start that ends part-way never leaves the engine a cut-off file.
+    let staged = target.with_extension("config.modstoke-tmp");
+    if fs::write(&staged, copy).and_then(|()| fs::rename(&staged, target)).is_err() {
+        let _ = fs::remove_file(&staged);
+        log_line(&format!("boot.config: {} could not be written; Unity reads the game's", target.display()));
+        return;
+    }
+
+    let tail = format!("\\{stem}_Data\\boot.config").to_ascii_lowercase().encode_utf16().collect();
+    let _ = BOOT_CONFIG.set(BootConfigRedirect { tail, target: wide_path(target) });
+    let unity = GetModuleHandleW(wide_null("UnityPlayer.dll").as_ptr());
+    let detour = create_file_w_detour as *mut c_void;
+    // The import may be bound to kernel32's export or, through an API set, to kernelbase's.
+    let hooked = !unity.is_null()
+        && ["kernel32.dll", "kernelbase.dll"].iter().any(|dll| {
+            let module = GetModuleHandleW(wide_null(dll).as_ptr());
+            let original = if module.is_null() { null_mut() } else { GetProcAddress(module, b"CreateFileW\0".as_ptr().cast()) };
+            !original.is_null() && iat_hook(unity, None, original, detour)
+        });
+    if !hooked {
+        log_line("boot.config: Unity's file opening could not be hooked; it reads the game's");
+        return;
+    }
+    set_env_path("MODSTOKE_BOOT_CONFIG", target);
+    log_line(&format!(
+        "boot.config: Unity reads {}; the game's is left as it is{}",
+        target.display(),
+        if legacy_jobs { "; legacy graphics jobs for this DirectX 12 start" } else { "" }
+    ));
+}
+
+unsafe extern "system" fn create_file_w_detour(
+    file_name: *const u16,
+    access: Dword,
+    share: Dword,
+    security: *mut c_void,
+    disposition: Dword,
+    flags: Dword,
+    template: *mut c_void,
+) -> *mut c_void {
+    let mut name = file_name;
+    if let (false, Some(redirect)) = (file_name.is_null(), BOOT_CONFIG.get()) {
+        let path = wide_slice(file_name);
+        let fold = |unit: u16| match unit {
+            0x2F => 0x5C,
+            0x41..=0x5A => unit + 0x20,
+            _ => unit,
+        };
+        if path.len() >= redirect.tail.len()
+            && path[path.len() - redirect.tail.len()..].iter().zip(&redirect.tail).all(|(&unit, &want)| fold(unit) == want)
+        {
+            name = redirect.target.as_ptr();
+            if !BOOT_CONFIG_OPENED.swap(true, Ordering::SeqCst) {
+                log_line("boot.config: Unity opened the copy");
+            }
+        }
+    }
+    CreateFileW(name, access, share, security, disposition, flags, template)
 }
 
 unsafe extern "system" fn get_command_line_w_detour() -> *const u16 {
@@ -641,9 +789,9 @@ unsafe fn wide_slice<'a>(text: *const u16) -> &'a [u16] {
     std::slice::from_raw_parts(text, length)
 }
 
-fn user_data_dir(game_dir: &Path) -> PathBuf {
-    let user_data = game_dir.join("Modstoke").join("UserData");
-    let legacy = game_dir.join("OpenACAI").join("UserData");
+fn user_data_dir(home_dir: &Path) -> PathBuf {
+    let user_data = home_dir.join("Modstoke").join("UserData");
+    let legacy = home_dir.join("OpenACAI").join("UserData");
     if !user_data.is_dir() && legacy.is_dir() { legacy } else { user_data }
 }
 
@@ -1375,10 +1523,10 @@ unsafe fn dump_shader(shader: &ShaderRef, checksum: &str) -> Option<String> {
     {
         return None;
     }
-    let game_dir = STATE.game_dir.get()?;
+    let home = STATE.home_dir.get().or(STATE.game_dir.get())?;
     let name = format!("dx12-shader-{}-{checksum}.dxbc", shader.stage);
     let bytes = std::slice::from_raw_parts(shader.address as *const u8, shader.size);
-    fs::write(user_data_dir(game_dir).join(&name), bytes).ok()?;
+    fs::write(user_data_dir(home).join(&name), bytes).ok()?;
     Some(name)
 }
 
@@ -1550,13 +1698,13 @@ fn breadcrumb_op_name(op: u32) -> &'static str {
 }
 
 unsafe fn write_report(report: &str) {
-    let Some(game_dir) = STATE.game_dir.get() else {
+    let Some(home) = STATE.home_dir.get().or(STATE.game_dir.get()) else {
         return;
     };
     let stamp = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .map_or(0, |elapsed| elapsed.as_secs());
-    let path = user_data_dir(game_dir).join(format!("{DEVICE_REMOVED_REPORT_PREFIX}{stamp}.txt"));
+    let path = user_data_dir(home).join(format!("{DEVICE_REMOVED_REPORT_PREFIX}{stamp}.txt"));
     match fs::write(&path, report) {
         Ok(()) => log_line(&format!("DRED: device removed; report written to {}", path.display())),
         Err(error) => log_line(&format!("DRED: device removed; the report could not be written: {error}")),
@@ -1843,6 +1991,7 @@ fn load_config(config_path: &Path, game_dir: &Path) -> Result<NativeHostConfig, 
     let mut corlib_dir: Option<PathBuf> = None;
     let mut hostfxr_path: Option<PathBuf> = None;
     let mut runtime_config_path: Option<PathBuf> = None;
+    let mut boot_config_override: Option<PathBuf> = None;
 
     for raw_line in text.lines() {
         let line = raw_line.trim();
@@ -1872,6 +2021,9 @@ fn load_config(config_path: &Path, game_dir: &Path) -> Result<NativeHostConfig, 
             ("general", "target_assembly") if !value.is_empty() => {
                 target_assembly = Some(resolve_path(game_dir, value))
             }
+            ("general", "boot_config_override") if !value.is_empty() => {
+                boot_config_override = Some(resolve_path(game_dir, value))
+            }
             ("il2cpp", "coreclr_path") if !value.is_empty() => {
                 coreclr_path = Some(resolve_path(game_dir, value))
             }
@@ -1898,6 +2050,7 @@ fn load_config(config_path: &Path, game_dir: &Path) -> Result<NativeHostConfig, 
         hostfxr_path: hostfxr_path.ok_or_else(|| BootstrapError::Generic("Il2Cpp.hostfxr_path is missing.".to_string()))?,
         runtime_config_path: runtime_config_path
             .ok_or_else(|| BootstrapError::Generic("Il2Cpp.runtime_config_path is missing.".to_string()))?,
+        boot_config_override,
     })
 }
 
@@ -2130,6 +2283,11 @@ macro_rules! proxy_export {
 
 include!(concat!(env!("OUT_DIR"), "/proxy_exports.rs"));
 
+fn same_dir(a: &Path, b: &Path) -> bool {
+    let (a, b) = (a.to_string_lossy(), b.to_string_lossy());
+    a.trim_end_matches('\\').eq_ignore_ascii_case(b.trim_end_matches('\\'))
+}
+
 fn default_runtime_dir(game_dir: &Path) -> PathBuf {
     let runtime_dir = game_dir.join("Modstoke").join("Runtime");
     let legacy_dir = game_dir.join("OpenACAI").join("Runtime");
@@ -2142,11 +2300,30 @@ fn default_runtime_dir(game_dir: &Path) -> PathBuf {
 
 fn resolve_path(game_dir: &Path, value: &str) -> PathBuf {
     let path = PathBuf::from(value.replace('/', "\\"));
-    if path.is_absolute() {
-        path
-    } else {
-        game_dir.join(path)
+    let joined = if path.is_absolute() { path } else { game_dir.join(path) };
+    // Without the ".." steps a home config's "..\Modstoke\Runtime" would reach hostfxr and the runtime as written.
+    let mut clean = PathBuf::new();
+    for part in joined.components() {
+        match part {
+            std::path::Component::ParentDir => {
+                clean.pop();
+            }
+            std::path::Component::CurDir => {}
+            other => clean.push(other.as_os_str()),
+        }
     }
+    clean
+}
+
+/// The folder above Modstoke\Runtime (or the old OpenACAI\Runtime), where Modstoke keeps its own folders.
+fn home_of_runtime(runtime_dir: &Path) -> Option<PathBuf> {
+    let runtime = runtime_dir.file_name()?.to_str()?;
+    let root = runtime_dir.parent()?;
+    let root_name = root.file_name()?.to_str()?;
+    (runtime.eq_ignore_ascii_case("Runtime")
+        && (root_name.eq_ignore_ascii_case("Modstoke") || root_name.eq_ignore_ascii_case("OpenACAI")))
+    .then(|| root.parent().map(Path::to_path_buf))
+    .flatten()
 }
 
 fn parse_bool(value: &str, default: bool) -> bool {
@@ -2261,8 +2438,9 @@ fn clear_env(name: &str) {
 fn log_line(message: &str) {
     let path = STATE.log_path.get().cloned().or_else(|| {
         STATE
-            .game_dir
+            .home_dir
             .get()
+            .or(STATE.game_dir.get())
             .map(|root| default_runtime_dir(root).join(NATIVE_HOST_LOG_NAME))
     });
     let Some(path) = path else {

@@ -184,17 +184,17 @@ public static partial class ItemCondition
 
     internal static void Tick(float now)
     {
-        if (_records == null) return;
         using (Timings.MeasureCapture("Gameplay.Condition"))
         {
             // The plate is courtesy; whatever breaks it must never stop the ledger or the foundations ticking after it.
+            // It also carries mod items' descriptions, so it runs without a keeping mod too.
             try { ConditionPlate.Tick(); }
             catch (Exception error)
             {
                 ConditionPlate.Stop();
                 GameplayRuntime.ReportHandler("item condition plate", error);
             }
-            if (now < _nextServe) return;
+            if (_records == null || now < _nextServe) return;
             _nextServe = now + ServeSeconds;
             Serve(now);
         }

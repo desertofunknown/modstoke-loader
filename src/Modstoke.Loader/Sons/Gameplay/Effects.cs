@@ -384,7 +384,7 @@ public static class Effects
                 if (!double.IsFinite(stacked) || Math.Abs(stacked) > float.MaxValue) continue;
                 Applied.Add(PlayerModifiers.Add(change.Channel, change.Op, (float)stacked, "effect:" + effect.Effect));
             }
-        if (Mirror.Exists(effect => effect.Shown)) EffectRow.Ensure();
+        if (Mirror.Exists(effect => effect.Shown)) StatusBadges.Ensure();
         if (GameplayAuthority.TryGetLocalKey(out var local) && !GameplayAuthority.IsAuthority) Raise(local);
     }
 

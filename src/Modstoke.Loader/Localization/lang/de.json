@@ -86,6 +86,10 @@
     "refusedToast": "Der Spielstand dieser Welt konnte nicht geladen werden. Geh zurück zum Titel, um einen früheren wiederherzustellen.",
     "clientDamagedToast": "Dein Spielstand auf diesem Server scheint beschädigt. Frühere Kopien davon sind aufbewahrt.",
     "clientRefusedToast": "Dein Spielstand auf diesem Server konnte nicht geladen werden. Frühere Kopien davon sind aufbewahrt.",
+    "notSavedToast": "Diese Welt wurde nicht gespeichert: Ihre Modstoke-Daten ließen sich nicht lesen, und Speichern könnte sie überschreiben. Modstoke versucht es beim nächsten Speichern erneut.",
+    "playerNotSavedToast": "Dein Charakter wurde nicht gespeichert: Modstoke konnte seine Gegenstandsdaten nicht sicher speichern. Details stehen im Log.",
+    "savingPausedToast": "Speichern ist pausiert: Die Modstoke-Daten dieser Welt ließen sich beim Laden nicht lesen. Modstoke versucht es bei jedem Speichern erneut.",
+    "savingResumedToast": "Die Modstoke-Daten dieser Welt ließen sich doch lesen, Speichern funktioniert wieder.",
     "checking": "Dieser Spielstand wird geprüft …",
     "noOther": "Keine frühere Kopie unterscheidet sich von diesem Spielstand. Wähle erneut Fortsetzen, um ihn so zu versuchen."
   },
@@ -210,6 +214,7 @@
       "narrationSpeed": { "name": "Lesegeschwindigkeit", "about": "Wie schnell die Stimme liest." },
       "narrationDetails": { "name": "Beschreibungen vorlesen", "about": "Nach Name und Wert einer Einstellung liest die Stimme vor, was sie bewirkt und was ihr Standard ist." },
       "narrationMessages": { "name": "Spielmeldungen vorlesen", "about": "Im Spiel liest die Stimme die Meldungen und Banner des Spiels vor, sobald sie erscheinen: Funde, Hinweise, Ziele und Warnungen, mit der Taste, die eine Meldung nennt." },
+      "narrationLook": { "name": "Vorlesen, was du ansiehst", "about": "Im Spiel sagt die Stimme, sobald dein Blick auf etwas ruht, was die Interaktionstaste tun würde: den Namen dessen, was sie aufheben würde, etwa ein Seil oder einen Stock, oder was sie täte, etwa öffnen oder schlafen." },
       "highContrast": { "name": "Hoher Kontrast", "about": "Die Menüs von Modstoke bekommen einen dunkleren Hintergrund, helleren Nebentext und kräftigere Linien und Flächen, und Meldungen, Banner und Statusschilder im Spiel liegen auf dunkleren Flächen, damit sie sich deutlicher von der Welt abheben." },
       "reduceMotion": { "name": "Menübewegung reduzieren", "about": "In den Menüs von Modstoke springt die Auswahl, statt zu gleiten, Text ruckt und flackert nicht mehr, Bildschirme blenden ohne Aufsteigen ein und Ladebilder stehen still." },
       "loadingScreen": { "name": "Ladebildschirm", "about": "Der Ladebildschirm von Modstoke mit Bildern der Insel und deinen eigenen Fotos, oder der spieleigene." },
@@ -1115,6 +1120,14 @@
     "later": "Später",
     "hungTitle": "DirectX 12 hat nicht mehr reagiert",
     "hungBody": "Die Grafikkarte hat beim letzten Mal unter DirectX 12 nicht mehr reagiert, und das Spiel wurde beendet. Ab dem nächsten Start läuft das Spiel wieder mit DirectX 11, wie ausgeliefert.",
+    "crashTitle": "Das Spiel wurde mit einem Fehler beendet",
+    "crashBody": "Beim letzten Mal hat {mod} das Spiel mit einem Fehler beendet. Passiert es wieder, schalte {mod} unter Mods aus.",
+    "openMods": "Mods öffnen",
+    "safeTitle": "Ohne einige Mods gestartet",
+    "safeBody": "Das Spiel wurde die letzten beiden Male beendet, bevor du spielen konntest, deshalb lässt dieser Start {mods} weg. Schalte sie aus, oder behalte sie, dann werden sie beim nächsten Start wieder geladen.",
+    "safeAll": "alle Mods",
+    "safeMore": { "one": "{count} weiterer", "other": "{count} weitere" },
+    "turnOff": "Ausschalten",
     "quit": "Beenden"
   },
 
@@ -1200,6 +1213,7 @@
       "players": "Spieler",
       "ping": "Ping",
       "pingValue": "{ping} ms",
+      "rules": "Regeln: {preset}",
       "modstoke": "Modstoke",
       "full": "Voll"
     },
@@ -1241,7 +1255,8 @@
     "noModContent": "keine Mod-Inhalte",
     "title": {
       "modsDontMatch": "Mods passen nicht",
-      "couldNotJoin": "Beitritt nicht möglich"
+      "couldNotJoin": "Beitritt nicht möglich",
+      "networkBan": "Netzwerksperre"
     },
     "modsDiffer": "Deine Mods passen nicht zu denen dieses Servers.",
     "install": "Installiere {mods}.",
@@ -1271,6 +1286,20 @@
     "checkNeedsMore": "Die Modstoke-Beitrittsprüfung dieses Servers braucht etwas, das dein Modstoke nicht bietet.",
     "checkMismatch": "Die Modstoke-Beitrittsprüfung dieses Servers passt nicht zu deiner.",
     "checkBrokeOff": "Die Modstoke-Beitrittsprüfung mit diesem Server wurde abgebrochen."
+  },
+
+  "bans": {
+    "refused": "Dein Konto steht auf der Sperrliste von Modstoke, der dieser Server folgt: {category}, {ends}. Einspruch unter",
+    "until": "bis {date:g} UTC",
+    "permanent": "dauerhaft",
+    "category": {
+      "movement": "Bewegungscheats",
+      "damage": "Schadenscheats",
+      "items": "Gegenstandscheats",
+      "building": "Baucheats",
+      "evasion": "Umgehen einer Sperre",
+      "other": "ein anderer Grund"
+    }
   },
 
   "content": {
@@ -1322,12 +1351,97 @@
       "all": "Alle"
     }
   },
+  "water": {
+    "rule": {
+      "section": "Wasser",
+      "name": "Tauchen",
+      "about": "Wie dein Körper unter Wasser durchhält. Vanilla ist das Spiel selbst: Geht dir die Luft aus, stirbst du sofort. Kampf um Luft gibt dir ein paar Sekunden Ringen nach Atem, die Gesundheit kosten, bis du auftauchst. Story, Überleben und Echt geben dir den Körper eines Tauchers: Der Luftring zeigt deinen Atemdrang, während der Sauerstoff dahinter länger reicht, kaltes Wasser schockt dich und macht deine Glieder taub, und auf dem Weg nach unten musst du deine Ohren ausgleichen. Story ist nachsichtig und gleicht deine Ohren für dich aus; Echt nutzt echte Atemanhaltezeiten und kann dich beim Auftauchen bewusstlos werden lassen.",
+      "vanilla": "Vanilla",
+      "struggle": "Kampf um Luft",
+      "story": "Story",
+      "survival": "Überleben",
+      "real": "Echt"
+    },
+    "rescue": {
+      "prompt": "{name} nach oben ziehen",
+      "someone": "jemanden"
+    },
+    "diver": {
+      "ears": "Ohren",
+      "burst": "Geplatztes Trommelfell",
+      "cold": "Kaltes Wasser",
+      "numb": "Taube Glieder",
+      "equalizeHint": "Deine Ohren schmerzen: Druckausgleich",
+      "locked": "Zu tief zum Ausgleichen: steig etwas auf",
+      "tooFast": "Zu schnell abwärts zum Ausgleichen",
+      "noseKey": "Druckausgleich, Maske ausblasen",
+      "noseAbout": "Ein Druck gleicht beim Abtauchen die Ohren aus, wie ein Taucher die Nase zuhält und bläst: alle paar Meter, bevor es schmerzt. Gehalten bei gefluteter Maske, bläst er das Wasser durch die Nase aus der Maske, was etwas Atem kostet.",
+      "flooded": "Deine Maske ist geflutet: halten zum Ausblasen"
+    }
+  },
   "hud": {
     "section": "HUD",
     "breakFree": "Halten, um dich zu befreien",
+    "pickupFull": "Voll",
+    "pages": {
+      "items": "Gegenstände",
+      "gear": "Ausrüstung",
+      "weapons": "Waffen",
+      "weaponsNumbered": "Waffen {page}",
+      "building": "Bauen"
+    },
+    "prompt": {
+      "open": "Öffnen",
+      "unlock": "Aufschließen",
+      "climb": "Klettern",
+      "row": "Rudern",
+      "refill": "Nachfüllen",
+      "fill": "Füllen",
+      "drink": "Trinken",
+      "sleep": "Schlafen",
+      "noSleep": "Schlafen nicht möglich",
+      "save": "Speichern",
+      "store": "Einlagern",
+      "feed": "Füttern",
+      "reload": "Nachladen",
+      "trigger": "Auslösen",
+      "take": "Nehmen",
+      "push": "Schieben",
+      "ride": "Fahren",
+      "drive": "Fahren",
+      "getIn": "Einsteigen",
+      "grab": "Greifen",
+      "carry": "Tragen",
+      "kick": "Eintreten",
+      "revive": "Wiederbeleben",
+      "helpUp": "Aufhelfen",
+      "tapShoulder": "Antippen",
+      "giveItem": "Gegenstand geben",
+      "orders": "Befehle",
+      "light": "Feuer anzünden",
+      "cook": "Kochen",
+      "reset": "Neu spannen",
+      "breakFree": "Befreien"
+    },
     "waitForSave": "Einen Moment: Wer das fallen gelassen hat, speichert noch.",
     "readKey": "{message}. Taste: {key}",
     "readButton": "{message}. Taste: {key}",
+    "magazines": {
+      "filled": "{rounds} Patronen eingedrückt: {full} von {carried} Magazinen sind voll.",
+      "full": "Deine Magazine sind schon voll.",
+      "none": "Du hast keine losen Patronen, die passen.",
+      "remote": "Magazine lassen sich vorerst nur in deiner eigenen Welt füllen."
+    },
+    "speedloaders": {
+      "filled": "{rounds} Patronen eingesetzt: {full} von {carried} Schnellladern sind voll.",
+      "full": "Deine Schnelllader sind schon voll.",
+      "none": "Du hast keine losen Patronen, die passen.",
+      "remote": "Schnelllader lassen sich vorerst nur in deiner eigenen Welt füllen."
+    },
+    "brass": {
+      "gathered": "{count} leere Hülsen aufgehoben.",
+      "full": "In deinen Taschen ist kein Platz mehr für Hülsen."
+    },
     "profile": {
       "name": "HUD",
       "about": "Wie viel der Bildschirm zeigt. Immersiv lässt nur Meldungen auf dem Bildschirm und legt den Rest auf die Uhr; Feld zeigt, was zählt, solange es zählt; Voll zeigt immer alles.",
@@ -1342,5 +1456,32 @@
     "about": "Was Metall und glatte Oberflächen in deinen Händen spiegeln. Umgebung zeigt so viel Himmel, wie dich erreicht, schwächer unter Bäumen und dunkel in Höhlen und Unterständen. Original behält überall die eine Waldspiegelung des Spiels. Darin wirkt das dunkle Metall mancher Waffen aus Modstoke Armory fast schwarz.",
     "surroundings": "Umgebung",
     "original": "Original"
+  },
+  "controller": {
+    "section": "Controller-Gefühl",
+    "triggers": { "name": "Adaptive Trigger", "about": "Wie fest die Trigger eines DualSense dagegenhalten: der Druckpunkt jeder Waffe, das Gewicht einer Bogensehne, ein toter Abzug bei leerer Waffe. Bei 0 % bleiben die Trigger frei." },
+    "triggerRumble": { "name": "Trigger-Vibration", "about": "Wie stark die Trigger selbst beim Schießen ausschlagen: die Triggermotoren eines Xbox-Controllers, ein Surren im Trigger eines DualSense. Bei 0 % vibriert nur das Gehäuse des Controllers." },
+    "textures": { "name": "HD-Haptik", "about": "Wie stark ein DualSense am USB-Kabel das Gefühl des Geschehens über seine Griffe wiedergibt: den Verschluss einer Waffe, Schritte auf Kies, Regen, den Motor einer Kettensäge. Bei 0 % bleibt nur das Rumpeln." },
+    "world": { "name": "Welt in den Griffen", "about": "Mit HD-Haptik spürst du jeden Schritt je nach Untergrund (Gras, Kies, Holz, Metall, Schnee, Wasser), das Gewicht einer Landung und Regen, der auf dich fällt." },
+    "speaker": { "name": "Controller-Lautsprecher", "about": "Klänge aus dem Lautsprecher eines DualSense über USB: Freunde am Funkgerät, das Klicken deines Funkgeräts, das Klicken einer leeren Waffe, die Rasten des Zielfernrohrs. Ein Headset in der Buchse des Controllers übernimmt sie stattdessen. 0 schaltet ihn aus." },
+    "light": { "name": "Controller-Licht", "about": "Das Licht eines DualSense zeigt deine Gesundheit von Grün bis Rot und pulsiert, wenn du dem Tod nahe bist." },
+    "gyro": {
+      "section": "Gyro-Zielen",
+      "mode": { "name": "Gyro-Zielen", "about": "Dreh die Ansicht, indem du einen DualSense drehst, für feines Zielen zusätzlich zum Stick. Beim Zielen wirkt es nur mit erhobener Waffe, Immer, wann immer du dich umsehen kannst.", "off": "Aus", "aiming": "Beim Zielen", "always": "Immer" },
+      "speed": { "name": "Gyro-Empfindlichkeit", "about": "Wie weit sich die Ansicht für jedes Grad dreht, um das du den Controller drehst: bei 1× dreht sie sich genauso weit wie der Controller. Zielfernrohre verlangsamen sie wie den Stick." },
+      "invert": { "name": "Gyro vertikal umkehren", "about": "Kippst du die Vorderseite des Controllers nach oben, schaut die Ansicht nach unten." },
+      "touch": { "name": "Touchpad hält das Ziel", "about": "Solange ein Finger auf dem Touchpad liegt, pausiert der Gyro, damit du den Controller in eine bequeme Lage zurückbringen kannst, ohne die Ansicht zu bewegen." }
+    },
+    "touchpad": {
+      "section": "Touchpad-Gesten",
+      "enabled": { "name": "Touchpad-Gesten", "about": "Wische auf dem Touchpad eines DualSense nach oben, unten, links oder rechts oder tippe mit zwei Fingern darauf, für die Aktionen unten. Ein Klick auf das Touchpad macht weiterhin, was er immer getan hat." },
+      "up": "Nach oben wischen",
+      "down": "Nach unten wischen",
+      "left": "Nach links wischen",
+      "right": "Nach rechts wischen",
+      "tap": "Mit zwei Fingern tippen",
+      "gesture": "Was diese Geste in der Welt tut. Ist das Inventar oder das Buch offen, schließt ihre eigene Geste sie.",
+      "action": { "nothing": "Nichts", "inventory": "Inventar", "gps": "GPS", "book": "Überlebensbuch", "light": "Feuerzeug oder Taschenlampe", "photo": "Fotomodus" }
+    }
   }
 }

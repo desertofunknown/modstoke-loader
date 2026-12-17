@@ -56,12 +56,17 @@ namespace Modstoke.Sons
                 harmony.Patch(AccessTools.Method(inventory, nameof(PlayerInventory.TryEquip),
                         new[] { typeof(int), typeof(bool), typeof(bool), typeof(bool) }),
                     prefix: First(nameof(BeforeItemId)));
+                // A reload takes its rounds out by the id the gun was loaded with.
+                harmony.Patch(AccessTools.Method(inventory, nameof(PlayerInventory.RemoveItem),
+                        new[] { typeof(int), typeof(int), typeof(bool), typeof(bool), typeof(bool), typeof(ItemInstance), typeof(bool) }),
+                    prefix: First(nameof(BeforeItemId)));
                 harmony.Patch(AccessTools.Method(inventory, nameof(PlayerInventory.SanityCheckItems), new[] { typeof(ItemInstanceManager) }),
                     prefix: new HarmonyMethod(typeof(WeaponItems), nameof(BeforeSanityCheck)),
                     postfix: new HarmonyMethod(typeof(WeaponItems), nameof(AfterSanityCheck)));
                 harmony.Patch(AccessTools.Method(typeof(ItemPlatingStructure), "Awake", Type.EmptyTypes),
                     prefix: new HarmonyMethod(typeof(WeaponItems), nameof(BeforePlatingAwake)));
                 PatchSaves(harmony);
+                PatchRounds(harmony);
             }
             catch (Exception error)
             {
@@ -142,13 +147,13 @@ namespace Modstoke.Sons
             {
                 for (var index = 0; __state != null && index < __state.Count; index++)
                     __0.RemoveItems(__state[index], 1, true);
-                // Whatever the check itself added under a donor's id is the replacement's.
+                // Whatever the check itself added under a donor's id is the replacement's; rounds add to the rounds carried.
                 foreach (var entry in _byDonor.Values)
                 {
                     var count = __0.GetItemCount(entry.DonorId);
                     if (count < 1) continue;
                     __0.RemoveAll(entry.DonorId, true);
-                    if (!Carries(__0, entry)) __0.TryAddItems(entry.ItemId, count, false);
+                    if (entry.Weapon.Ammunition || !Carries(__0, entry)) __0.TryAddItems(entry.ItemId, count, false);
                 }
             }
             catch (Exception error)
@@ -199,11 +204,12 @@ namespace Modstoke.Sons
                 foreach (var station in Resources.FindObjectsOfTypeAll<ItemPlatingStructure>())
                     if (station != null && Rekey(station, standing)) stations++;
                 var stored = RekeyPlaces(standing);
+                var rounds = RekeyRounds(standing);
                 RuntimeEntryPoint.LogSource?.LogInfo((standing ? "Weapon replacements took their donors' places: "
                         : "Weapon replacements stand back in a network session, where the game's weapons stay themselves; given back: ")
                     + places + " mat and crafting mat group(s), " + recipes + " recipe entr(ies), " + quickSelect
                     + " quick-select entr(ies), " + listed + " vital item(s), " + stations + " plating station(s), "
-                    + stored + " place(s) in racks and storage.");
+                    + stored + " place(s) in racks and storage, " + rounds + " round(s) on guns' lists.");
             }
             catch (Exception error)
             {

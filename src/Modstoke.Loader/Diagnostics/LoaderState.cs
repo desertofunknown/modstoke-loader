@@ -85,7 +85,7 @@ namespace Modstoke.Loader
                     // Named parts for performance captures; the rest of a refresh is the snapshot below.
                     IL2CPPHookStateSnapshot il2CppNativeHooks;
                     using (Timings.MeasureCapture("LoaderState.Hooks"))
-                        il2CppNativeHooks = IL2CPPHookState.Load(Paths.PluginPath, Paths.GameRootPath);
+                        il2CppNativeHooks = IL2CPPHookState.Load(Paths.PluginPath, LoaderPaths.HomeDirectory);
                     ModInventoryState modInventory;
                     using (Timings.MeasureCapture("LoaderState.Inventory"))
                         modInventory = CaptureModInventory(refreshDiscovery);
@@ -404,7 +404,7 @@ namespace Modstoke.Loader
                     return _modInventory;
             }
 
-            var inventory = ModInventoryScanner.Create(Paths.GameRootPath, Paths.PluginPath, _hostedRedLoaderMods);
+            var inventory = ModInventoryScanner.Create(LoaderPaths.HomeDirectory, Paths.PluginPath, _hostedRedLoaderMods);
             MenuController.SetInventory(inventory);
             Modding.PublishModInventory(inventory);
             lock (RefreshSync)

@@ -34,6 +34,7 @@ namespace Modstoke.Preloader
         private readonly ConfigEntry<bool> _writeUnityLog;
         private readonly ConfigEntry<bool> _writeUnityDiagnostics;
         private readonly ConfigEntry<int> _fileLimit;
+        private readonly ConfigEntry<int> _maxSize;
         private ConsoleListener _console;
         private DiskLogListener _disk;
         private string _mode = "not-started";
@@ -55,6 +56,11 @@ namespace Modstoke.Preloader
                 "Flush each received log entry immediately. This costs performance but helps diagnose crashes.");
             _fileLimit = config.Bind("Logging.Disk", "ConcurrentFileLimit", 5,
                 "Maximum number of concurrently open game log files.");
+            _maxSize = config.Bind("Logging.Disk", "MaxFileSizeMB", 64,
+                "When a log file reaches this size it moves to LogOutput.earlier.log, replacing the one before, and " +
+                "starts again. A fresh start moves that file to LogOutput.previous.earlier.log. 0 turns the cap off. " +
+                "Apart from Unity's, a warning or error repeated word for word is written ten times, then at 100, " +
+                "1000 and so on with its count.");
             _writeUnityLog = config.Bind("Logging.Disk", "WriteUnityLog", false,
                 "Include unity log messages in log file output.");
             _writeUnityDiagnostics = config.Bind("Logging.Disk", "WriteUnityDiagnostics", true,
@@ -145,7 +151,7 @@ namespace Modstoke.Preloader
                 if (_diskEnabled.Value)
                     _disk = DiskLogListener.TryCreate(Paths.BepInExRootPath, _diskLevels.Value,
                         _appendLog.Value, _instantFlushing.Value, _fileLimit.Value,
-                        _writeUnityLog.Value, _writeUnityDiagnostics.Value, out _diskOpenError);
+                        _writeUnityLog.Value, _writeUnityDiagnostics.Value, _maxSize.Value, out _diskOpenError);
 
                 var entries = _buffer;
                 _buffer = null;

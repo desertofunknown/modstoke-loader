@@ -35,7 +35,7 @@ namespace Modstoke.Loader
         // The speech thread's reports, written to the log from the game's thread.
         private static readonly ConcurrentQueue<string> Reports = new();
         private static float _changedUntil = -1;
-        private static bool _speaking, _rebuilt;
+        private static bool _speaking, _rebuilt, _looked;
 
         static Narration() => Speech.Log = Reports.Enqueue;
 
@@ -159,10 +159,29 @@ namespace Modstoke.Loader
             Say(line, MessageTimes.Count > FloodCount);
         }
 
+        /// <summary>
+        /// What the player looks at in play changed. It is read at once: it cuts off an earlier look, which is out of date,
+        /// but waits for a message still being read.
+        /// </summary>
+        internal static void Look(string text)
+        {
+            if (!On || !Access.NarrateLook || _speaking) return;
+            var line = Clean(text);
+            if (!line.Any(char.IsLetterOrDigit)) return;
+            Speech.Configure(Languages.Current, Access.NarrationRate);
+            var interrupt = _looked;
+            Say(line, interrupt);
+            _looked = true;
+        }
+
         /// <summary>The console's "narration" command: what is set, the voice, and the last lines read; "say" reads a line.</summary>
         internal static string RunCommand(string arguments)
         {
             var text = (arguments ?? "").Trim();
+            if (text.Equals("look", StringComparison.OrdinalIgnoreCase)) return LookNarration.Dump();
+            if (text.Equals("marks", StringComparison.OrdinalIgnoreCase)) return LookNarration.Kinds(false);
+            if (text.Equals("marks all", StringComparison.OrdinalIgnoreCase)) return LookNarration.Kinds(true);
+            if (text.StartsWith("marks all ", StringComparison.OrdinalIgnoreCase)) return LookNarration.Kinds(true, text.Substring(10).Trim());
             if (text.StartsWith("say ", StringComparison.OrdinalIgnoreCase))
             {
                 Speech.Configure(Languages.Current, Access.NarrationRate);
@@ -171,7 +190,7 @@ namespace Modstoke.Loader
             }
             return "Narration " + (Access.Narration ? "on" : "off") + (Speech.Failed ? " (stopped: no voice)" : "")
                 + ", rate " + Access.NarrationRate + ", descriptions " + (Access.NarrateDetails ? "on" : "off")
-                + ", game messages " + (Access.NarrateMessages ? "on" : "off")
+                + ", game messages " + (Access.NarrateMessages ? "on" : "off") + ", looking " + (Access.NarrateLook ? "on" : "off")
                 + ", voice " + (Speech.VoiceName ?? "not chosen yet") + ", " + Speech.Spoken + " lines handed to Windows."
                 + (Recent.Count == 0 ? "" : "\nLast read:\n" + string.Join("\n", Recent));
         }
@@ -179,6 +198,7 @@ namespace Modstoke.Loader
         private static void Say(string line, bool interrupt)
         {
             Speech.Say(line, interrupt);
+            _looked = false;
             Recent.Add((interrupt ? "| " : "+ ") + line);
             if (Recent.Count > Kept) Recent.RemoveAt(0);
         }

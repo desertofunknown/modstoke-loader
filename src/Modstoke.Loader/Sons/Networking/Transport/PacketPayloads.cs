@@ -2,6 +2,7 @@
 // Copyright (C) 2026 Alex Cooper
 
 using System;
+using System.IO;
 using Il2CppInterop.Runtime.InteropTypes.Arrays;
 using UdpKit;
 
@@ -28,10 +29,16 @@ namespace Modstoke.Sons
         }
 
         /// <summary>Fills <paramref name="into"/> from the packet's current position, as ReadByte would one by one.</summary>
+        /// <exception cref="EndOfStreamException">The packet holds fewer bytes than that past its position.</exception>
         public static void Read(UdpPacket packet, Span<byte> into)
         {
             ArgumentNullException.ThrowIfNull(packet);
             if (into.IsEmpty) return;
+            // Past its size a packet's buffer still holds whatever an earlier packet left there.
+            var data = packet.Data;
+            if (data == null || data.WasCollected || packet.Size > data.Length * 8L || packet.Ptr < 0
+                || (long)packet.Ptr + into.Length * 8L > packet.Size)
+                throw new EndOfStreamException("The packet holds fewer than " + into.Length + " bytes past its position.");
             var native = Buffer(into.Length);
             packet.ReadByteArray(native, into.Length);
             native.AsSpan()[..into.Length].CopyTo(into);

@@ -28,8 +28,8 @@ public readonly record struct AppliedChannel(ModChannel Channel, float Base, flo
 /// <remarks>
 /// Game thread only. Mods never write those fields themselves. A rating channel (the ratings, TreeCutDamage,
 /// CompanionQueueSlots) is (base + adds) x muls; a multiplier channel (RestRegen, StaminaRegen, HealthRegen, MeleeDamage,
-/// SwingStaminaCost, LiftStrengthGain, CompanionTrustLoss) is base x (1 + adds) x muls. The broker keeps what the
-/// game itself puts in each field (clothing, armour, a save's equip replay, food) as that field's own base, so the game's
+/// SwingStaminaCost, LiftStrengthGain, CompanionTrustLoss, StaminaCap, AimSway and the speeds) is base x (1 + adds) x
+/// muls. The broker keeps what the game itself puts in each field (clothing, armour, a save's equip replay, food) as that field's own base, so the game's
 /// changes are kept and never stacked on top of ours; when the last modifier goes, the field holds the game's own value
 /// again: exactly when the game changed nothing meanwhile, else within one float step, since the game's own adds are only
 /// seen as the difference they made. A provided base replaces the game's own (Survival's layered clothing). What the server granted is applied
@@ -107,6 +107,19 @@ public static partial class PlayerModifiers
         return true;
     }
 
+    /// <summary>A channel no game field holds, as this machine's player has it now: its base with every modifier, or the
+    /// neutral value (1 for a multiplier, 0 for a rating) while nothing modifies it. Costs no allocation, so it can be
+    /// read every frame (AimSway in a sway update).</summary>
+    public static float Current(ModChannel channel)
+    {
+        var found = Find(channel);
+        var neutral = found.Multiplier ? 1f : 0f;
+        if (!found.Active) return neutral;
+        var (baseValue, _) = Base(found, neutral);
+        Compose(found, out var added, out var multiplier);
+        return Final(found, baseValue, added, multiplier);
+    }
+
     /// <summary>Whether any channel is modified now; the game fields are visited only then.</summary>
     internal static bool Active => _active > 0;
 
@@ -135,14 +148,19 @@ public static partial class PlayerModifiers
                 + (channel.Multiplier ? " x (1 + " + F(applied.Added) + ")" : " + " + F(applied.Added))
                 + " x " + F(applied.Multiplier) + " = " + F(applied.Final);
             if (NativeSinks.TryDescribe(channel.Id, out var native)) line += "; " + native;
-            else if (TryDescribeScalar(channel.Id, out var scalar)) line += "; " + scalar;
+            else if (TryDescribeScalar(channel.Id, out var scalar) || TryDescribeMovement(channel.Id, out scalar)) line += "; " + scalar;
             else if (!applied.Native) line += "; read by other systems, no game field";
             yield return line;
             foreach (var provider in channel.Bases)
                 yield return "  base " + provider.Source + " priority " + provider.Priority + (provider.Failed ? " failed" : " = " + F(Safe(provider)));
             foreach (var modifier in channel.Modifiers) yield return "  " + modifier.Op + " " + F(modifier.Value) + " from " + modifier.Source;
         }
-        if (!any) yield return "no channel is modified on this machine's player";
+        foreach (var refusal in RefusalLines())
+        {
+            any = true;
+            yield return refusal;
+        }
+        if (!any) yield return "no channel is modified and no act refused on this machine's player";
     }
 
     private static Channel[] CreateChannels()
@@ -155,7 +173,8 @@ public static partial class PlayerModifiers
         {
             var id = (ModChannel)i;
             channels[i] = new Channel(id, id is ModChannel.RestRegen or ModChannel.StaminaRegen or ModChannel.HealthRegen
-                or ModChannel.MeleeDamage or ModChannel.SwingStaminaCost or ModChannel.LiftStrengthGain or ModChannel.CompanionTrustLoss);
+                or ModChannel.MeleeDamage or ModChannel.SwingStaminaCost or ModChannel.LiftStrengthGain or ModChannel.CompanionTrustLoss
+                or ModChannel.WalkSpeed or ModChannel.RunSpeed or ModChannel.SwimSpeed or ModChannel.StaminaCap or ModChannel.AimSway);
         }
         return channels;
     }
@@ -207,8 +226,7 @@ public static partial class PlayerModifiers
         _active = 0;
         foreach (var channel in Channels)
             if (channel.Active) _active++;
-        if (_active == 0) return;
-        ThermalProviders.EnsureHooks();
+        if (_active > 0) ThermalProviders.EnsureHooks();
         EnsureScalarHooks();
     }
 

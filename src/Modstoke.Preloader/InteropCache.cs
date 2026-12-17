@@ -6,9 +6,12 @@ using System.Collections.Generic;
 using System.IO;
 using System.Linq;
 using System.Reflection;
+using System.Runtime.ExceptionServices;
 using System.Security.Cryptography;
 using System.Text;
 using System.Text.Json;
+using System.Threading;
+using System.Threading.Tasks;
 using BepInEx;
 using BepInEx.Logging;
 
@@ -25,6 +28,14 @@ namespace Modstoke.Preloader
 
         internal static string ComputeInputHash(InteropSettings settings)
         {
+            // The files are read side by side up front; the hash still takes them in this fixed order.
+            var inputs = new List<string> { settings.GameAssemblyPath, settings.MetadataPath };
+            if (File.Exists(settings.RenameMapPath))
+                inputs.Add(settings.RenameMapPath);
+            if (Directory.Exists(settings.BaseLibraryDirectory))
+                inputs.AddRange(Directory.EnumerateFiles(settings.BaseLibraryDirectory, "*.dll"));
+            var fileHashes = HashFiles(inputs);
+
             using var hash = IncrementalHash.CreateHash(HashAlgorithmName.SHA256);
             Add("policy", "openacai-interop-v3");
             Add("openacai-conversion-build", typeof(InteropConversion).Assembly.ManifestModule.ModuleVersionId.ToString());
@@ -63,7 +74,7 @@ namespace Modstoke.Preloader
             }
             return Convert.ToHexString(hash.GetHashAndReset());
 
-            void AddFile(string label, string path) => Add(label, HashFile(path));
+            void AddFile(string label, string path) => Add(label, fileHashes.TryGetValue(path, out var known) ? known : HashFile(path));
             void Add(string label, string value)
             {
                 // JSON pairs keep adjacent labels and values unambiguous in the hash input.
@@ -140,10 +151,33 @@ namespace Modstoke.Preloader
             if (manifest.Files.Any(file => string.IsNullOrEmpty(file?.Name)) || manifest.Files.Length != files.Length
                 || !new HashSet<string>(manifest.Files.Select(file => file.Name), StringComparer.Ordinal).SetEquals(files))
                 throw new InvalidDataException("The interop DLL/database set differs from its cache manifest.");
+            // Every one of these DLLs becomes game code, so each is checked on every start: on several cores, not one
+            // file at a time (that took about 0.2 s).
+            var hashes = HashFiles(manifest.Files.Select(file => Path.Combine(directory, file.Name)));
             foreach (var file in manifest.Files)
-                if (!string.Equals(file.Sha256, HashFile(Path.Combine(directory, file.Name)), StringComparison.Ordinal))
+                if (!string.Equals(file.Sha256, hashes[Path.Combine(directory, file.Name)], StringComparison.Ordinal))
                     throw new InvalidDataException("Interop cache content changed: " + file.Name);
             return manifest;
+        }
+
+        // A read that fails throws its own exception, as reading the files one by one did.
+        private static Dictionary<string, string> HashFiles(IEnumerable<string> paths)
+        {
+            var list = paths.Distinct(StringComparer.OrdinalIgnoreCase).ToArray();
+            var results = new string[list.Length];
+            try
+            {
+                Parallel.For(0, list.Length, new ParallelOptions { MaxDegreeOfParallelism = Math.Clamp(Environment.ProcessorCount - 1, 1, 8) },
+                    i => results[i] = HashFile(list[i]));
+            }
+            catch (AggregateException error)
+            {
+                ExceptionDispatchInfo.Capture(error.Flatten().InnerExceptions[0]).Throw();
+            }
+            var hashes = new Dictionary<string, string>(list.Length, StringComparer.OrdinalIgnoreCase);
+            for (var i = 0; i < list.Length; i++)
+                hashes[list[i]] = results[i];
+            return hashes;
         }
 
         internal static void Write(string directory, string inputHash)

@@ -114,6 +114,16 @@ namespace Modstoke.Loader
             return aiming;
         }
 
+        // The roll bag open, with no menu or dialog over it; not the grab bag or a loot view, which the HUD counts with it.
+        private static bool InventoryNow(out string blockedReason)
+        {
+            var inventory = HudComposer.PlayContext == HudContext.Inventory ? TheForest.Utils.LocalPlayer._Inventory_k__BackingField : null;
+            var open = inventory != null && inventory
+                && inventory._currentView == TheForest.Items.Inventory.PlayerInventory.PlayerViews.Inventory;
+            blockedReason = open ? "" : "The inventory is not open.";
+            return open;
+        }
+
         // The game's blueprint and structure-crafting input, or the two other readers of Rotate.
         private static bool Building(out string what)
         {
@@ -155,10 +165,11 @@ namespace Modstoke.Loader
                     lines.Add("  " + id + " (" + Keybinds[id].Pad + ") waits for " + string.Join(", ", partners.Select(p => p.Keybind.Id
                         + " (" + p.Keybind.Pad + ", " + p.Keybind.Context + ")")));
             }
-            foreach (var context in new[] { InputContexts.OnFoot, InputContexts.Aiming, InputContexts.Construction })
+            foreach (var context in new[] { InputContexts.OnFoot, InputContexts.Aiming, InputContexts.Construction, InputContexts.Inventory })
             {
                 var allowed = context == InputContexts.OnFoot ? OnFootNow(out var reason)
-                    : context == InputContexts.Aiming ? AimingNow(out reason) : ConstructionNow(out reason);
+                    : context == InputContexts.Aiming ? AimingNow(out reason)
+                    : context == InputContexts.Construction ? ConstructionNow(out reason) : InventoryNow(out reason);
                 lines.Add("context " + context + ": " + (allowed ? "now" : "not now, " + reason));
             }
             lines.Add("hud " + Hud.Context + ", device " + CurrentDevice);

@@ -23,7 +23,7 @@ internal static partial class AiCommands
     {
         ServerHosting.RegisterCommand("ai.inspect", "ai.inspect [n]: awareness, concealment and cost now, with the n NPCs nearest each "
             + "player (default 6).", request => Inspect(request.Arguments));
-        ServerHosting.RegisterCommand("ai.act", "ai.act <flee|withdraw|stepback|home|frighten|enrage|calm|stash|unstash|approach|watch|rearm|torch|notorch|light|nolight|search|throw|throwat|cover|sight|run|borrow|bash|climb|prayspot|pray|mourn|ignite|fire|ring|party> [nearest|<npc id>|family <id>] [...]: "
+        ServerHosting.RegisterCommand("ai.act", "ai.act <flee|withdraw|stepback|home|frighten|enrage|calm|stash|unstash|approach|watch|rearm|torch|notorch|light|nolight|search|throw|throwat|cover|sight|surround|run|borrow|bash|climb|prayspot|pray|mourn|ignite|fire|ring|party> [nearest|<npc id>|family <id>] [...]: "
             + "asks an NPC action of the nearest cannibal to you, one NPC or one family, and prints the answer. search goes to where "
             + "you stand or to x y z; throw takes a reach in metres, then aim degrees, degrees per metre, spread and pitch; throwat takes the "
             + "target NPC's id, then a reach and the same aim; both end with load <name> <damage> <speed> [drag] to throw with those numbers; cover sends it to the nearest place within metres (12 unless given) where your eyes do not reach it; sight says how much of it your eyes reach; light takes metres; run takes a group "
@@ -54,6 +54,9 @@ internal static partial class AiCommands
         ServerHosting.RegisterCommand("ai.families", "ai.families [family]: whose each village is now, and the families keyed so far with the key "
             + "each keeps across world loads (its number and its newest member then); with a number, that family's key and village.",
             request => Families(request.Arguments));
+        ServerHosting.RegisterCommand("ai.spawn", "ai.spawn <type>[,<type>...] [count] [metres]: for tests, spawns that many actors of the "
+            + "game's types (such as Danny or HeavyMale, taken in turn; none named lists the cannibal types) in a ring that far round this "
+            + "machine's player (on a dedicated server, the first player in the world), as a family of their own.", request => Spawn(request.Arguments));
         RegisterBuild();
         RegisterRig();
         RegisterAnim();
@@ -302,6 +305,19 @@ internal static partial class AiCommands
                     result = NpcActions.TakeCover(scope.Id, shooter, args.Length > at && TryNumber(args[at], out var coverMetres) ? coverMetres : NpcActions.CoverMetres);
                     if (result.Ok || result.Status == NpcActionStatus.NoBehaviour) return ServerHostReply.Ok(null, "cover " + scope + " -> " + result + "\n" + NpcActions.CoverNote);
                     break;
+                case "surround":
+                    if (!scope.IsNpc) return ServerHostReply.Fail("invalid-arguments", "surround takes one NPC");
+                    if (!GameplayAuthority.TryGetLocalKey(out var ringed)) return ServerHostReply.Fail("unavailable", "surround goes round the local player; there is none here.");
+                    // Behind the player unless a bearing is given.
+                    var round = NpcActions.TryReadFacing(ringed, out var faces) ? faces + 180f : 0f;
+                    if (args.Length > at && TryNumber(args[at], out var bearing))
+                    {
+                        round = bearing;
+                        at++;
+                    }
+                    result = NpcActions.Surround(scope.Id, ringed, round, out var unseen, args.Length > at && TryNumber(args[at], out var ring) ? ring : NpcActions.SurroundMetres);
+                    if (result.Ok) result = result with { Detail = result.Detail + (unseen ? ", out of your sight" : ", in your sight") };
+                    break;
                 case "home": result = NpcActions.ReturnHome(scope); break;
                 case "frighten":
                     result = NpcActions.Frighten(scope, args.Length > at && TryNumber(args[at], out var fear) ? fear : 95);
@@ -375,6 +391,56 @@ internal static partial class AiCommands
         var lines = new List<string>();
         NpcFamilies.Describe(lines, int.TryParse(arguments.Trim(), NumberStyles.Integer, CultureInfo.InvariantCulture, out var family) ? family : 0);
         return ServerHostReply.Ok(null, string.Join("\n", lines));
+    }
+
+    // As the game's own spawner does it for one actor: a prefab from the pools, placed on the nav graph of the area the
+    // player is in, made a full actor at once.
+    private static ServerHostReply Spawn(string arguments)
+    {
+        if (!GameplayAuthority.IsAuthority || !GameRuntime.IsWorldLoaded) return ServerHostReply.Ok(null, "spawning runs on the authority, in a world");
+        var words = arguments.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+        var types = new List<VailActorTypeId>();
+        foreach (var name in words.Length > 0 ? words[0].Split(',', StringSplitOptions.RemoveEmptyEntries) : Array.Empty<string>())
+        {
+            if (int.TryParse(name, out _) || !Enum.TryParse<VailActorTypeId>(name, true, out var named)) { types.Clear(); break; }
+            types.Add(named);
+        }
+        if (types.Count == 0)
+            return ServerHostReply.Ok(null, "ai.spawn <type>[,<type>...] [count] [metres]; cannibal types: " + string.Join(", ", Enum.GetValues<VailActorTypeId>()
+                .Where(t => VailTypes.GetActorClass(t) == VailActorClassId.Cannibal)));
+        var count = words.Length > 1 && int.TryParse(words[1], NumberStyles.None, CultureInfo.InvariantCulture, out var n) ? Math.Clamp(n, 1, 12)
+            : types.Count;
+        var metres = words.Length > 2 && float.TryParse(words[2], NumberStyles.Float, CultureInfo.InvariantCulture, out var m) ? Math.Clamp(m, 2f, 60f) : 12f;
+        // Round this machine's player, or on a dedicated server round the first player in the world.
+        var player = TheForest.Utils.LocalPlayer.Transform;
+        Vector3 centre;
+        if (player is not null && !player.WasCollected && player) centre = player.position;
+        else if (AiPlayers.All.FirstOrDefault() is { } joined) centre = joined.Position;
+        else return ServerHostReply.Ok(null, "no player to spawn round");
+        if (!VailWorldSimulation.TryGetInstance(out var simulation)) return ServerHostReply.Ok(null, "no world simulation");
+        foreach (var type in types)
+        {
+            var prefab = simulation._actorPools.GetPrefab(type);
+            if (prefab is null || !prefab) return ServerHostReply.Ok(null, "the game has no prefab for " + type);
+        }
+        var family = VailWorldSimulation.NewFamily();
+        var area = global::Sons.Areas.CaveEntranceManager.CurrentAreaMask;
+        var ids = new List<int>();
+        for (var i = 0; i < count; i++)
+        {
+            var angle = i * 2 * Mathf.PI / count;
+            var at = centre + new Vector3(Mathf.Cos(angle) * metres, 1f, Mathf.Sin(angle) * metres);
+            var prefab = simulation._actorPools.GetPrefab(types[i % types.Count]);
+            var placed = simulation.SpawnActor(prefab, at, Pathfinding.GraphMask.everything, null, State.None, family, 0);
+            if (placed == null) continue;
+            placed.SetKeepAboveTerrain(true);
+            placed.SetAreaMask(area);
+            placed.SetGraphMask(simulation.GetNavGraphMaskForArea(area));
+            var actor = simulation.ConvertToRealActor(placed, prefab);
+            if (actor != null && actor) ids.Add(actor._worldSimUniqueId);
+        }
+        return ServerHostReply.Ok(null, "spawned " + ids.Count + " of " + count + " " + string.Join(",", types) + " " + metres.ToString("0.#", CultureInfo.InvariantCulture)
+            + " m round the player as family " + family + (ids.Count > 0 ? ": npc " + string.Join(", ", ids) : ""));
     }
 
     private static ServerHostReply Truce(string arguments)

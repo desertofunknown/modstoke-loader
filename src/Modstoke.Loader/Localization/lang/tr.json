@@ -86,6 +86,10 @@
     "refusedToast": "Bu dünyanın kaydı yüklenemedi. Önceki bir kaydı geri yüklemek için giriş menüsüne dönün.",
     "clientDamagedToast": "Bu sunucudaki kaydınız hasarlı görünüyor. Önceki kopyaları saklanıyor.",
     "clientRefusedToast": "Bu sunucudaki kaydınız yüklenemedi. Önceki kopyaları saklanıyor.",
+    "notSavedToast": "Bu dünya kaydedilmedi: Modstoke verileri okunamadı ve üzerine kaydetmek onları kaybettirebilirdi. Modstoke bir sonraki kayıtta yeniden dener.",
+    "playerNotSavedToast": "Karakterin kaydedilmedi: Modstoke eşya verilerini güvenle kaydedemedi. Ayrıntılar günlükte.",
+    "savingPausedToast": "Kayıt duraklatıldı: bu dünyanın Modstoke verileri yüklenirken okunamadı. Modstoke her kayıtta yeniden dener.",
+    "savingResumedToast": "Bu dünyanın Modstoke verileri sonunda okundu, kayıt yeniden çalışıyor.",
     "checking": "Bu kayıt denetleniyor…",
     "noOther": "Önceki kopyaların hiçbiri bu kayıttan farklı değil. Olduğu gibi denemek için Devam et’i yeniden seçin."
   },
@@ -210,6 +214,7 @@
       "narrationSpeed": { "name": "Okuma hızı", "about": "Sesin ne kadar hızlı okuduğu." },
       "narrationDetails": { "name": "Açıklamaları oku", "about": "Bir ayarın adı ve değerinden sonra ses, ayarın ne yaptığını ve varsayılan değerini okur." },
       "narrationMessages": { "name": "Oyun mesajlarını oku", "about": "Oyun sırasında ses, oyunun mesajlarını ve afişlerini göründükleri anda okur: toplanan eşyalar, ipuçları, hedefler ve uyarılar, mesajın belirttiği tuşla birlikte." },
+      "narrationLook": { "name": "Baktığın şeyi oku", "about": "Oyunda, bakışın bir şeyin üzerinde durduğunda, ses etkileşim tuşunun ne yapacağını söyler: alacağı şeyin adını (ip ya da çubuk gibi) ya da yapacağı işi (açmak ya da uyumak gibi)." },
       "highContrast": { "name": "Yüksek kontrast", "about": "Modstoke menüleri daha koyu bir arka plan, daha parlak ikincil metin ve daha belirgin çizgiler ve kutular alır; oyundaki mesajlar, afişler ve durum levhaları da daha koyu zeminlere oturur, böylece dünyanın üzerinde daha iyi seçilir." },
       "reduceMotion": { "name": "Menü hareketini azalt", "about": "Modstoke menülerinde seçim kaymak yerine atlar, metin artık sarsılmaz veya titremez, ekranlar yükselmeden belirir ve yükleme görselleri sabit kalır." },
       "loadingScreen": { "name": "Yükleme ekranı", "about": "Ada görüntüleri ve kendi fotoğraflarınızla Modstoke yükleme ekranı ya da oyunun kendi ekranı." },
@@ -1115,6 +1120,14 @@
     "later": "Sonra",
     "hungTitle": "DirectX 12 yanıt vermeyi durdurdu",
     "hungBody": "Ekran kartı geçen sefer DirectX 12’de yanıt vermeyi durdurdu ve oyun kapandı. Bir sonraki açılıştan itibaren oyun, çıktığı gibi yeniden DirectX 11 kullanır.",
+    "crashTitle": "Oyun bir hatayla kapandı",
+    "crashBody": "Geçen sefer {mod} oyunu bir hatayla durdurdu. Yeniden olursa {mod} modunu Modlar menüsünden kapatın.",
+    "openMods": "Modları aç",
+    "safeTitle": "Bazı modlar olmadan başlatıldı",
+    "safeBody": "Oyun son iki seferde oynayamadan kapandı, bu yüzden bu başlatma {mods} olmadan açıldı. Onları kapatın ya da tutun; bir sonraki başlatmada yeniden yüklenirler.",
+    "safeAll": "tüm modlar",
+    "safeMore": { "one": "{count} tane daha", "other": "{count} tane daha" },
+    "turnOff": "Kapat",
     "quit": "Çık"
   },
 
@@ -1200,6 +1213,7 @@
       "players": "Oyuncular",
       "ping": "Ping",
       "pingValue": "{ping} ms",
+      "rules": "Kurallar: {preset}",
       "modstoke": "Modstoke",
       "full": "Dolu"
     },
@@ -1241,7 +1255,8 @@
     "noModContent": "mod içeriği yok",
     "title": {
       "modsDontMatch": "Modlar uyuşmuyor",
-      "couldNotJoin": "Katılınamadı"
+      "couldNotJoin": "Katılınamadı",
+      "networkBan": "Ağ yasağı"
     },
     "modsDiffer": "Modlarınız bu sunucununkilerle uyuşmuyor.",
     "install": "Şunları yükleyin: {mods}.",
@@ -1271,6 +1286,20 @@
     "checkNeedsMore": "Bu sunucunun Modstoke katılım denetimi, Modstoke’unuzun sunmadığı bir şeye ihtiyaç duyuyor.",
     "checkMismatch": "Bu sunucunun Modstoke katılım denetimi sizinkiyle uyuşmuyor.",
     "checkBrokeOff": "Bu sunucuyla Modstoke katılım denetimi yarıda kesildi."
+  },
+
+  "bans": {
+    "refused": "Hesabınız, bu sunucunun uyguladığı Modstoke yasak listesinde: {category}, {ends}. İtiraz için:",
+    "until": "{date:g} UTC tarihine kadar",
+    "permanent": "kalıcı",
+    "category": {
+      "movement": "hareket hilesi",
+      "damage": "hasar hilesi",
+      "items": "eşya hilesi",
+      "building": "inşa hilesi",
+      "evasion": "yasaktan kaçma",
+      "other": "başka bir neden"
+    }
   },
 
   "content": {
@@ -1322,12 +1351,97 @@
       "all": "Tümü"
     }
   },
+  "water": {
+    "rule": {
+      "section": "Su",
+      "name": "Dalış",
+      "about": "Vücudunun su altında nasıl dayandığı. Vanilla oyunun kendisidir: havan bitince anında ölürsün. Çırpınma, yüzeye çıkman için can kaybettiren birkaç saniyelik hava mücadelesi verir. Hikâye, Hayatta kalma ve Gerçekçi sana bir dalgıcın vücudunu verir: hava halkası nefes alma isteğini gösterir, arkasındaki oksijen ise daha uzun dayanır; soğuk su şok yaratır ve kollarını bacaklarını uyuşturur, inerken kulaklarını dengelemen gerekir. Hikâye hoşgörülüdür ve kulaklarını senin yerine dengeler; Gerçekçi gerçek nefes tutma sürelerini kullanır ve çıkarken bayılmana yol açabilir.",
+      "vanilla": "Vanilla",
+      "struggle": "Çırpınma",
+      "story": "Hikâye",
+      "survival": "Hayatta kalma",
+      "real": "Gerçekçi"
+    },
+    "rescue": {
+      "prompt": "{name} adlı oyuncuyu yukarı çek",
+      "someone": "birini"
+    },
+    "diver": {
+      "ears": "Kulaklar",
+      "burst": "Patlamış kulak zarı",
+      "cold": "Soğuk su",
+      "numb": "Uyuşmuş uzuvlar",
+      "equalizeHint": "Kulakların ağrıyor: dengele",
+      "locked": "Dengelemek için çok derin: biraz yüksel",
+      "tooFast": "Dengelemek için çok hızlı iniyorsun",
+      "noseKey": "Kulak dengele, maske boşalt",
+      "noseAbout": "Basınca inerken kulakları dengeler, dalgıcın burnunu sıkıp üflemesi gibi: birkaç metrede bir, acımadan önce. Su dolmuş maskeyle basılı tutulunca suyu burundan üfleyerek maskeden çıkarır, bu da biraz nefes harcar.",
+      "flooded": "Maskene su doldu: boşaltmak için basılı tut"
+    }
+  },
   "hud": {
     "section": "HUD",
     "breakFree": "Kurtulmak için basılı tutun",
+    "pickupFull": "Dolu",
+    "pages": {
+      "items": "Eşyalar",
+      "gear": "Teçhizat",
+      "weapons": "Silahlar",
+      "weaponsNumbered": "Silahlar {page}",
+      "building": "İnşa"
+    },
+    "prompt": {
+      "open": "Aç",
+      "unlock": "Kilidi aç",
+      "climb": "Tırman",
+      "row": "Kürek çek",
+      "refill": "Yeniden doldur",
+      "fill": "Doldur",
+      "drink": "İç",
+      "sleep": "Uyu",
+      "noSleep": "Şimdi uyuyamazsın",
+      "save": "Kaydet",
+      "store": "Depola",
+      "feed": "Besle",
+      "reload": "Yükle",
+      "trigger": "Tetikle",
+      "take": "Al",
+      "push": "İt",
+      "ride": "Kay",
+      "drive": "Sür",
+      "getIn": "Bin",
+      "grab": "Tut",
+      "carry": "Taşı",
+      "kick": "Tekmele",
+      "revive": "Canlandır",
+      "helpUp": "Ayağa kaldır",
+      "tapShoulder": "Omzuna dokun",
+      "giveItem": "Eşya ver",
+      "orders": "Emirler",
+      "light": "Ateşi yak",
+      "cook": "Pişir",
+      "reset": "Yeniden kur",
+      "breakFree": "Kurtul"
+    },
     "waitForSave": "Bir saniye: bunu düşüren oyuncu hâlâ kaydediyor.",
     "readKey": "{message}. Tuş: {key}",
     "readButton": "{message}. Düğme: {key}",
+    "magazines": {
+      "filled": "{rounds} fişek sürüldü: {carried} şarjörden {full} tanesi dolu.",
+      "full": "Şarjörleriniz zaten dolu.",
+      "none": "Uyan dökme fişeğiniz yok.",
+      "remote": "Şimdilik şarjörler yalnızca kendi dünyanızda doldurulabilir."
+    },
+    "speedloaders": {
+      "filled": "{rounds} fişek yüklendi: {carried} hızlı doldurucudan {full} tanesi dolu.",
+      "full": "Hızlı doldurucularınız zaten dolu.",
+      "none": "Uyan dökme fişeğiniz yok.",
+      "remote": "Şimdilik hızlı doldurucular yalnızca kendi dünyanızda doldurulabilir."
+    },
+    "brass": {
+      "gathered": "{count} boş kovan toplandı.",
+      "full": "Ceplerinizde daha fazla kovana yer yok."
+    },
     "profile": {
       "name": "HUD",
       "about": "Ekranın ne kadar gösterdiği. Sürükleyici ekranda yalnızca mesajları bırakır, gerisini saate taşır; Saha önemli olanı önemli olduğu sürece gösterir; Tam her şeyi her zaman gösterir.",
@@ -1342,5 +1456,32 @@
     "about": "Elinizdeki metal ve parlak yüzeylerin yansıttıkları. Çevre, gökyüzünü size ulaştığı kadar gösterir; ağaçların altında daha zayıf, mağaralarda ve barınaklarda karanlıktır. Orijinal her yerde oyunun tek orman yansımasını korur. Bu durumda Modstoke Armory silahlarının bazılarında koyu metal neredeyse siyah görünür.",
     "surroundings": "Çevre",
     "original": "Orijinal"
+  },
+  "controller": {
+    "section": "Kumanda hissi",
+    "triggers": { "name": "Uyarlanabilir tetikler", "about": "Bir DualSense'in tetiklerinin ne kadar sert direndiği: her silahın tetik kırılma noktası, bir yay kirişinin ağırlığı, boş silahta ölü bir tetik. %0'da tetikler serbest kalır." },
+    "triggerRumble": { "name": "Tetik titreşimi", "about": "Ateş ettiğinde tetiklerin kendisinin ne kadar güçlü teptiği: bir Xbox kumandasının tetik motorları, bir DualSense'in tetiğinde bir vızıltı. %0'da yalnızca kumandanın gövdesi titrer." },
+    "textures": { "name": "HD dokunsal geri bildirim", "about": "USB kablosuyla bağlı bir DualSense'in olup biteni tutamaklarından ne kadar güçlü hissettirdiği: bir silahın sürgüsü, çakıl üzerinde adımlar, yağmur, bir motorlu testerenin motoru. %0'da yalnızca titreşim kalır." },
+    "world": { "name": "Tutamaklarda dünya", "about": "HD dokunsal geri bildirimle her adımı ayağının altındaki zemine göre (çimen, çakıl, ahşap, metal, kar, su), bir inişin ağırlığını ve üstüne yağan yağmuru hissedersin." },
+    "speaker": { "name": "Kumanda hoparlörü", "about": "USB ile bağlı DualSense'in hoparlöründen sesler: telsizdeki arkadaşlar, telsizinin tıklaması, boş silahın tıklaması, dürbün taretinin tıkırtıları. Kumandanın girişine takılı kulaklık bunları onun yerine alır. 0 kapatır." },
+    "light": { "name": "Kumanda ışığı", "about": "Bir DualSense'in ışığı sağlığını yeşilden kırmızıya gösterir ve ölüme yaklaştığında nabız gibi atar." },
+    "gyro": {
+      "section": "Jiroskopla nişan",
+      "mode": { "name": "Jiroskopla nişan", "about": "Görüşü bir DualSense'i çevirerek döndür, analog çubuğa ek olarak hassas nişan için. Nişan alırken yalnızca silah kaldırılmışken, Her zaman ise etrafa bakabildiğin her an çalışır.", "off": "Kapalı", "aiming": "Nişan alırken", "always": "Her zaman" },
+      "speed": { "name": "Jiroskop hızı", "about": "Kumandayı her bir derece çevirdiğinde görüşün ne kadar döndüğü: 1× görüşü kumanda kadar döndürür. Dürbünler onu analog çubuk gibi yavaşlatır." },
+      "invert": { "name": "Jiroskopu dikeyde ters çevir", "about": "Kumandanın önünü yukarı eğmek görüşü aşağı çevirir." },
+      "touch": { "name": "Dokunmatik yüzey nişanı tutar", "about": "Parmağın dokunmatik yüzeyde durduğu sürece jiroskop duraklar; böylece görüşü oynatmadan kumandayı rahat bir konuma geri getirebilirsin." }
+    },
+    "touchpad": {
+      "section": "Dokunmatik yüzey hareketleri",
+      "enabled": { "name": "Dokunmatik yüzey hareketleri", "about": "Aşağıdaki eylemler için DualSense'in dokunmatik yüzeyini yukarı, aşağı, sola veya sağa kaydırın ya da iki parmakla dokunun. Dokunmatik yüzeye basmak her zaman yaptığını yapmaya devam eder." },
+      "up": "Yukarı kaydır",
+      "down": "Aşağı kaydır",
+      "left": "Sola kaydır",
+      "right": "Sağa kaydır",
+      "tap": "İki parmakla dokun",
+      "gesture": "Bu hareketin dünyada yaptığı şey. Envanter veya kitap açıkken kendi hareketleri onları kapatır.",
+      "action": { "nothing": "Hiçbir şey", "inventory": "Envanter", "gps": "GPS", "book": "Hayatta kalma kitabı", "light": "Çakmak veya el feneri", "photo": "Fotoğraf modu" }
+    }
   }
 }

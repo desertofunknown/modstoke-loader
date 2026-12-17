@@ -26,8 +26,10 @@ namespace Modstoke.Loader
         private const int SortingOrder = 110;
         // The reads that call into the game, as the HUD canvas and the inventory view, are refreshed this often.
         private const float SlowSeconds = 0.1f, DialogSeconds = 0.25f, MeasureSeconds = 0.5f, FadeInSeconds = 0.15f;
+        // The toasts' foot in the opposite corner, and the weapon corner's room from the dial, in design units.
+        private const float ToastFoot = 112f, WeaponGap = 28f;
         private static readonly List<Slot> Slots = new();
-        private static readonly RectTransform[] Regions = new RectTransform[(int)HudRegion.StatusRow + 1];
+        private static readonly RectTransform[] Regions = new RectTransform[(int)HudRegion.Weapon + 1];
         private static GameObject _canvas;
         private static RectTransform _root;
         private static CanvasGroup _fade;
@@ -37,6 +39,8 @@ namespace Modstoke.Loader
         private static bool _playHidden = true;
         private static float _unit, _last, _nextSlow, _nextDialog, _nextMeasure;
         private static int _width, _height;
+        private static Vector2 _statusRow = new(float.NaN, 0f);
+        private static float _weaponRow = float.NaN;
         private static bool _hidden = true, _cutscene, _inventory, _vehicle, _dialog, _menuList, _failed, _contrast;
         private static string _hiddenBy = "no world";
 
@@ -93,6 +97,7 @@ namespace Modstoke.Loader
             var slot = Find(id);
             if (slot == null) return false;
             Slots.Remove(slot);
+            HudVitals.Release(id);
             Destroy(slot);
             return true;
         }
@@ -100,12 +105,15 @@ namespace Modstoke.Loader
         /// <summary>Runs every frame; returns at once while no widget is registered.</summary>
         internal static void Tick()
         {
+            HudVitals.Apply();
             if (Slots.Count == 0 || _failed) return;
             try { Step(); }
             catch (Exception error)
             {
-                // Reading the game's state or laying out the canvas failed, which no widget can fix: the HUD stops here.
+                // Reading the game's state or laying out the canvas failed, which no widget can fix: the HUD stops here,
+                // and the game's dial comes back for any widget that drew the vitals in its place.
                 _failed = true;
+                HudVitals.ReleaseAll();
                 if (_canvas != null && _canvas) Object.Destroy(_canvas);
                 RuntimeEntryPoint.LogSource?.LogWarning("HUD: mods' widgets stopped: " + error);
             }
@@ -186,6 +194,7 @@ namespace Modstoke.Loader
         private static void Fault(Slot slot, Exception error)
         {
             Slots.Remove(slot);
+            HudVitals.Release(slot.Id);
             Destroy(slot);
             RuntimeEntryPoint.LogSource?.LogWarning("HUD: the widget \"" + slot.Id + "\" failed and was taken off the HUD: " + error);
         }
@@ -227,6 +236,8 @@ namespace Modstoke.Loader
             // Asleep, dead or between views the screen belongs to the game.
             var playBlock = (gate & GateReason.Loading) != 0 ? "loading"
                 : !GameRuntime.IsWorldLoaded ? "no world"
+                // From the first frame of dying: the player view stays World through the fade to black.
+                : (gate & GateReason.Dead) != 0 ? "dying or dead"
                 : !HudShowing() ? "the game has no HUD"
                 : view is not (PlayerInventory.PlayerViews.World or PlayerInventory.PlayerViews.PlayerList) && !_inventory ? "player view " + view
                 : null;
@@ -275,7 +286,12 @@ namespace Modstoke.Loader
             // front end option.
             var unit = FrontEnd.Enabled ? FrontEnd.S : Mathf.Max(0.25f, height / FrontEnd.DesignHeight);
             var contrast = MenuKit.Contrast;
-            if (unit == _unit && width == _width && height == _height && contrast == _contrast) return;
+            if (unit == _unit && width == _width && height == _height && contrast == _contrast)
+            {
+                StatusRow();
+                WeaponRow();
+                return;
+            }
             (_unit, _width, _height, _contrast) = (unit, width, height, contrast);
             Region(HudRegion.TopCenter, 0.5f, 1f, 0f, -48f, 960f, 200f);
             Region(HudRegion.Center, 0.5f, 0.5f, 0f, 0f, 640f, 400f);
@@ -285,7 +301,12 @@ namespace Modstoke.Loader
             Region(HudRegion.BottomCenter, 0.5f, 0f, 0f, 150f, 960f, 200f);
             // Above the toasts, which stack up from 112 in the same corner.
             Region(HudRegion.BottomLeft, 0f, 0f, 34f, 372f, 460f, 240f);
-            Region(HudRegion.StatusRow, 1f, 0f, -40f, 200f, 560f, 48f);
+            _statusRow = new Vector2(float.NaN, 0f);
+            Region(HudRegion.StatusRow, 1f, 0f, -40f, 0f, 560f, 48f);
+            StatusRow();
+            _weaponRow = float.NaN;
+            Region(HudRegion.Weapon, 1f, 0f, -400f, ToastFoot, 440f, 200f);
+            WeaponRow();
             // A copy, since a widget's Build may add or remove widgets, and one that throws leaves the rest standing.
             foreach (var slot in Slots.ToArray())
             {
@@ -296,6 +317,25 @@ namespace Modstoke.Loader
                 try { Build(slot); }
                 catch (Exception error) { Fault(slot, error); }
             }
+        }
+
+        // The status row stands on the game's vitals dial, above its highest icon, wherever the dial is drawn.
+        private static void StatusRow()
+        {
+            var dial = VitalsDial.Current;
+            var row = new Vector2(-40f * _unit, Mathf.Round(dial.Centre.y + dial.Orbit + dial.Badge + 12f * _unit));
+            if (row == _statusRow) return;
+            _statusRow = row;
+            Regions[(int)HudRegion.StatusRow].anchoredPosition = row;
+        }
+
+        // The weapon corner stands left of the dial and of a widget drawing the vitals in its place, at the toasts' foot.
+        private static void WeaponRow()
+        {
+            var right = Mathf.Round(HudVitals.Left() - Screen.width - WeaponGap * _unit);
+            if (right == _weaponRow) return;
+            _weaponRow = right;
+            Regions[(int)HudRegion.Weapon].anchoredPosition = new Vector2(Mathf.Min(right, -40f * _unit), ToastFoot * _unit);
         }
 
         // A box of design size at an anchor, its pivot on the same point, offset in design units.
@@ -339,8 +379,9 @@ namespace Modstoke.Loader
         internal static int Count => Slots.Count;
 
         /// <summary>
-        /// <c>gameplay.hud</c> lists the context, profile and widgets; <c>gameplay.hud profile &lt;name&gt;</c> sets the
-        /// profile for this session, for testing widgets until the profile is an option.
+        /// <c>gameplay.hud</c> lists the context, profile and widgets, where the game's vitals dial stands, the status badges
+        /// and the toasts; <c>gameplay.hud profile &lt;name&gt;</c> sets the profile for this session, for testing widgets
+        /// until the profile is an option.
         /// </summary>
         internal static ServerHostReply Command(string[] args)
         {
@@ -349,9 +390,47 @@ namespace Modstoke.Loader
                 return Hud.Banner(new BannerSpec(string.Join(" ", args, 1, args.Length - 1), LocalizationStartup.Text["objectives.bannerTest"], Key: "test"))
                     ? ServerHostReply.Ok(null, "Banner queued: " + HudBanner.Describe() + ".")
                     : ServerHostReply.Fail("unavailable", "No HUD to show a banner on.");
+            // gameplay.hud toast <text> posts a line as a mod would, for checking where mods' lines go.
+            if (args.Length > 1 && args[0] == "toast")
+            {
+                var posted = Hud.Toast(new ToastSpec(string.Join(" ", args, 1, args.Length - 1), 5f, "modstoke.test"));
+                var toasts = new List<string> { posted ? "Toast posted." : "No toast could show." };
+                HudToasts.Describe(toasts);
+                return ServerHostReply.Ok(null, string.Join("\n", toasts));
+            }
+            // gameplay.hud back presses Back on the page in front, for test runs that can't send keys to the game.
+            if (args.Length == 1 && args[0] == "back")
+            {
+                if (FrontEnd.Top is not PageScreen page) return ServerHostReply.Fail("unavailable", "No page is in front.");
+                if (!page.OnBack()) FrontEnd.Pop();
+                return ServerHostReply.Ok(null, "Back on " + page.PageId + ".");
+            }
+            if (args.Length is 1 or 2 && args[0] == "prompts") return ServerHostReply.Ok(null, PromptLabel.Describe(args.Length == 2 && args[1] == "all"));
+            // gameplay.hud device pad|keys|auto holds the game's prompts on one device's glyphs, through the game's own
+            // force flags, for test runs that can't send a controller's input to a game in the background.
+            if (args.Length is 1 or 2 && args[0] == "device")
+            {
+                if (!global::Sons.Input.InputManager.TryGetInstance(out var input) || input == null || !input)
+                    return ServerHostReply.Fail("unavailable", "The game's input manager isn't up.");
+                if (args.Length == 2)
+                {
+                    if (args[1] is not ("pad" or "keys" or "auto")) return ServerHostReply.Fail("invalid-arguments", "gameplay.hud device [pad | keys | auto]");
+                    input._forceGamePadActive = args[1] == "pad";
+                    input._forceKeyboardActive = args[1] == "keys";
+                }
+                return ServerHostReply.Ok(null, "Prompts on " + (input._isGamepadActive ? "the pad" : "keys") + (input._forceGamePadActive ? ", held on the pad"
+                    : input._forceKeyboardActive ? ", held on keys" : ", following the last device used") + ".");
+            }
+            if (args.Length == 1 && args[0] == "vitals")
+            {
+                var vitals = new List<string>();
+                HudVitals.Describe(vitals);
+                return ServerHostReply.Ok(null, string.Join("\n", vitals));
+            }
             if (args.Length == 2 && args[0] == "profile" && Enum.TryParse<HudProfile>(args[1], true, out var profile))
                 Profile = profile;
-            else if (args.Length > 0) return ServerHostReply.Fail("invalid-arguments", "gameplay.hud [profile <Immersive|Field|Full> | banner <text>]");
+            else if (args.Length > 0)
+                return ServerHostReply.Fail("invalid-arguments", "gameplay.hud [profile <Immersive|Field|Full> | banner <text> | toast <text> | vitals | prompts [all] | device [pad | keys | auto] | back]");
             var lines = new List<string>
             {
                 "context " + Context + (_hidden && _hiddenBy != null ? " (" + _hiddenBy + ")" : "") + ", profile " + Profile + ", unit "
@@ -360,6 +439,9 @@ namespace Modstoke.Loader
             foreach (var slot in Slots)
                 lines.Add("  " + slot.Id + " " + slot.Region + " order " + slot.Order
                     + (slot.Root == null ? ", not built" : slot.Shown ? ", showing" : ", hidden"));
+            VitalsDial.Describe(lines);
+            StatusBadges.Describe(lines);
+            HudToasts.Describe(lines);
             return ServerHostReply.Ok(null, string.Join("\n", lines));
         }
     }

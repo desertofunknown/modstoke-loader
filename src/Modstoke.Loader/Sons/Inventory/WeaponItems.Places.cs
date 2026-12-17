@@ -12,6 +12,7 @@ using global::Sons.Inventory;
 using global::Sons.Items.Core;
 using TheForest.Items.Inventory;
 using UnityEngine;
+using UnityEngine.Animations;
 using AnchorOffset = global::Sons.Gameplay.ItemAnchorLocalOffsetData.ItemAnchorLocalOffsetDataElement;
 using Object = UnityEngine.Object;
 using Types = global::Sons.Items.Core.Types;
@@ -112,7 +113,7 @@ namespace Modstoke.Sons
             {
                 var covered = WorldReveal.Covered;
                 foreach (var entry in known.Values)
-                    while (!entry.Weapon.ReplacesDonor && GiveNextPlace(inventory, entry))
+                    while (!entry.Weapon.ReplacesDonor && entry.Weapon.Box == null && GiveNextPlace(inventory, entry))
                         if (!covered) return;
                 if (!PlaceInStorage(covered)) return;
             }
@@ -253,7 +254,14 @@ namespace Modstoke.Sons
                 // A group with this set switches itself off as it wakes, and the game switches its own back on by
                 // reference; nothing would do that for a copy.
                 group._startDisabled = false;
-                if (onGear) return;
+                if (onGear)
+                {
+                    // The game ties its bolts and arrows to their case with a constraint, which would hold the copy
+                    // where the game's own lies whatever the seat under it does.
+                    foreach (var constraint in copy.GetComponents<ParentConstraint>())
+                        if (constraint != null) constraint.enabled = false;
+                    return;
+                }
                 var pose = copy.transform;
                 var beside = donor.transform;
                 pose.localPosition = beside.localPosition + beside.localRotation * (entry.Weapon.MatOffset ?? Vector3.zero);
@@ -373,6 +381,13 @@ namespace Modstoke.Sons
             if (place.Seated && !DrawnBounds(place.Holder, place.Model, out _)) return;
             Straighten(place, place.Model);
             if (!DrawnBounds(place.Holder, place.Model, out var bounds)) bounds = ItemModelCopies.LocalBounds(place.Holder, place.Model);
+            // A model drawn again a quarter turn from how it was seated (a dressing that lays its art along another of
+            // the donor's parts) turns back onto its place: a new place would turn the page under it and start again.
+            if (place.Seated && Quartered(bounds.size, place.Footprint))
+            {
+                place.Seat.localRotation = Quaternion.Euler(0, 90, 0) * place.Seat.localRotation;
+                if (!DrawnBounds(place.Holder, place.Model, out bounds)) bounds = ItemModelCopies.LocalBounds(place.Holder, place.Model);
+            }
             var longest = Math.Max(bounds.size.x, bounds.size.z);
             if (!(longest > 0) || !(place.SeatScale.x != 0)) return;
             var drawnAt = place.Seat.localScale.x / place.SeatScale.x;
@@ -398,6 +413,13 @@ namespace Modstoke.Sons
             RuntimeEntryPoint.LogSource?.LogInfo("Item " + itemId + " lies " + (footprint.x * 1000).ToString("F0") + " by "
                 + (footprint.y * 1000).ToString("F0") + " mm on the mat and " + (first ? "gets" : "moves to") + " a place on a weapons page."
                 + (shrink < 1 ? " It is drawn at " + (shrink * 100).ToString("F0") + "% to fit." : ""));
+        }
+
+        private static bool Quartered(Vector3 size, Vector2 footprint)
+        {
+            const float slack = ReseatSlack * 3;
+            return Math.Abs(size.x - footprint.y) <= slack && Math.Abs(size.z - footprint.x) <= slack
+                && Math.Abs(footprint.x - footprint.y) > slack * 2;
         }
 
         private static bool DrawnBounds(Transform space, GameObject model, out Bounds bounds)

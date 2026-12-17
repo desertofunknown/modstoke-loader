@@ -411,6 +411,7 @@ internal static class ModuleStoragePersistence
         {
             if (__state != null) __state.Refused = true;
             Warn("Native player save refused to protect module inventory", error);
+            RefusedSaves.Player();
             return false;
         }
     }

@@ -105,7 +105,7 @@ namespace Modstoke.Bootstrap
         {
             try
             {
-                var configPath = Path.Combine(gameRoot ?? "", "BepInEx", "config", "BepInEx.cfg");
+                var configPath = Path.Combine(RootLayout.Home(gameRoot), "BepInEx", "config", "BepInEx.cfg");
                 if (!File.Exists(configPath))
                 {
                     return null;
@@ -198,7 +198,7 @@ namespace Modstoke.Bootstrap
                 runtimeDirectory,
                 compatibilityDirectory,
                 bepInExCoreDirectory,
-                Path.Combine(gameRoot ?? "", "BepInEx", "plugins", "OpenACAILoader"));
+                Path.Combine(RootLayout.Home(gameRoot), "BepInEx", "plugins", "OpenACAILoader"));
             if (monoModCore == null)
             {
                 state.MonoModCorePresent = false;

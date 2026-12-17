@@ -59,6 +59,8 @@ namespace Modstoke.Sons
         private static readonly Dictionary<(int Weapon, WeaponAttachmentSlot Slot), WeaponSlotSpec> AddedSlots = new();
         private static readonly HashSet<(int Weapon, WeaponAttachmentSlot Slot)> AddedSlotsLogged = new();
         private static readonly HashSet<int> HostsLogged = new();
+        private static readonly List<WeaponMods> StandIns = new();
+        private static readonly HashSet<int> StandInsRetired = new();
 
         /// <summary>
         /// Gives a weapon item's model a slot it lacks. Each copy of the model (held, other players', on the crafting
@@ -168,11 +170,16 @@ namespace Modstoke.Sons
                         spec = pair.Value;
                         break;
                     }
-                if (spec == null || __1.GetComponentsInChildren<WeaponMods>(true).Length != 0) return;
+                if (spec == null) return;
+                var found = __1.GetComponentsInChildren<WeaponMods>(true);
+                if (found.Length > 1) RetireStandIn(__0._itemID, __1, found);
+                if (found.Length != 0) return;
                 var host = SlotHost(__1.transform, spec);
                 if (host == null) return;
                 var mods = host.gameObject.AddComponent<WeaponMods>();
                 mods._modLocations ??= new Il2CppSystem.Collections.Generic.List<WeaponMods.ModLink>();
+                StandIns.RemoveAll(standIn => !Alive(standIn));
+                StandIns.Add(mods);
                 if (HostsLogged.Add(__0._itemID))
                     RuntimeEntryPoint.LogSource?.LogInfo("Item " + __0._itemID + "'s model '" + __1.name + "' has no slots of its own; its "
                         + "added slots go on '" + host.name + "'.");
@@ -180,6 +187,27 @@ namespace Modstoke.Sons
             catch (Exception error)
             {
                 RuntimeEntryPoint.LogSource?.LogWarning("Giving a weapon model its added slots failed: " + error.Message);
+            }
+        }
+
+        // A held weapon's rig, which carries the game's own component, can load after the model's first refresh. The game
+        // looks for the component from its weapon down and keeps the first it finds, which can be the stand-in on the
+        // root, and then the rig's slots (the rifle's rail among them) take nothing. The stand-in goes, with the locators
+        // it added and what sits on them, and the refresh puts every attachment on the rig's own, adding the slot there.
+        private static void RetireStandIn(int itemId, GameObject model, IEnumerable<WeaponMods> found)
+        {
+            foreach (var mods in found)
+            {
+                if (!StandIns.Exists(standIn => Alive(standIn) && standIn.Pointer == mods.Pointer)) continue;
+                var links = mods._modLocations;
+                if (links != null && !links.WasCollected)
+                    foreach (var link in links)
+                        if (link != null && Alive(link.Location)) UnityEngine.Object.DestroyImmediate(link.Location.gameObject);
+                StandIns.RemoveAll(standIn => !Alive(standIn) || standIn.Pointer == mods.Pointer);
+                if (StandInsRetired.Add(itemId))
+                    RuntimeEntryPoint.LogSource?.LogInfo("Item " + itemId + "'s model '" + model.name + "' has its own slots once its rig "
+                        + "loads; the stand-in on '" + mods.name + "' goes then.");
+                UnityEngine.Object.DestroyImmediate(mods);
             }
         }
 

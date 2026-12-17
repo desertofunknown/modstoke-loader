@@ -144,7 +144,15 @@ namespace Modstoke.Sons
                         if (placement.Refused || record.Taken.Contains(placement.Id)) continue;
                         if (placement.Laid is null)
                         {
-                            if (share) Lay(placement);
+                            if (!share) continue;
+                            // One that cannot be laid stays out of this world; the rest are still laid.
+                            try { Lay(placement); }
+                            catch (Exception error)
+                            {
+                                placement.Refused = true;
+                                RuntimeEntryPoint.LogSource?.LogWarning("Item " + placement.ItemId + " placed as " + placement.Id
+                                    + " could not be laid: " + error.Message);
+                            }
                             continue;
                         }
                         if (Live(placement.Laid) && Live(placement.Pickup) && !placement.Pickup._isCollected) continue;
@@ -174,6 +182,15 @@ namespace Modstoke.Sons
             if (!ItemUtils.IsValidForCurrentGameMode(item))
             {
                 placement.Refused = true;
+                return;
+            }
+            // In a network session the game lays a pickup as a network entity, and some of its pickups (ammunition
+            // boxes among them) are no entity: such an item has no pickup the other players could see.
+            if (BoltNetwork.isRunning && !Live(item._pickupPrefab.GetComponent<BoltEntity>()))
+            {
+                placement.Refused = true;
+                RuntimeEntryPoint.LogSource?.LogInfo("Item " + placement.ItemId + " placed as " + placement.Id
+                    + " is not laid in a network session: its pickup '" + item._pickupPrefab.name + "' is not networked.");
                 return;
             }
             // Nullable<T> wrapper defaults must be real empty structs, not null wrappers.

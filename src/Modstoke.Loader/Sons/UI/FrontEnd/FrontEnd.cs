@@ -116,6 +116,30 @@ namespace Modstoke.Loader
             _promptsDirty = true;
         }
 
+        /// <summary>
+        /// "frontend open custom|host", "frontend show <tab> [row]" and "frontend close" on the desktop console: opens the
+        /// custom game or host page over the title, as their buttons do, shows a tab and row of the top settings screen, or
+        /// closes the top screen, so test runs can see them without a mouse.
+        /// </summary>
+        internal static string RunCommand(string arguments)
+        {
+            var words = arguments.Split(' ', StringSplitOptions.RemoveEmptyEntries);
+            if (!Enabled || _failed) return "The Modstoke front end is off.";
+            if (words is ["close"])
+            {
+                if (Stack.Count < 2) return "Only the title is open.";
+                Pop();
+                return "Closed the top screen.";
+            }
+            if (words is ["show", var tab, ..] && words.Length <= 3)
+                return Stack.Count > 0 && Stack[^1] is SettingsScreen settings ? settings.Show(tab, words.Length == 3 ? words[2] : null)
+                    : "The top screen has no tabs.";
+            if (words is not ["open", "custom" or "host"]) return "Usage: frontend open custom|host | frontend show <tab> [row] | frontend close";
+            if (Stack.Count == 0 || Stack[0] is not TitleScreen) return "Open it from the title screen.";
+            Push(words[1] == "custom" ? new CustomGameScreen(GameMenus.SetupType(SaveGameType.SinglePlayer)) : new HostSetupScreen());
+            return "Opened the " + (words[1] == "custom" ? "custom game" : "host") + " page.";
+        }
+
         /// <summary>Builds a kept screen ahead, hidden, so that its first opening only shows it.</summary>
         internal static void Prepare(FrontScreen screen)
         {
@@ -501,7 +525,7 @@ namespace Modstoke.Loader
 
         private static Place _place;
         private static int _placeFrame;
-        private static bool _quitAtTitle, _fontsSettled, _hungShown, _pauseWarmed;
+        private static bool _quitAtTitle, _fontsSettled, _hungShown, _crashShown, _safeShown, _pauseWarmed;
 
         // Under the first world's loading screen: the pause screen and a mod's page over it, which the first pause of a
         // run compiled in its frame (19 to 23 ms when a page opened itself from the world).
@@ -616,6 +640,22 @@ namespace Modstoke.Loader
                 _hungShown = true;
                 Push(new ConfirmScreen("confirm.hungTitle", "confirm.hungBody", "confirm.restart", "confirm.later", () => GameRestart.Now(null)));
             }
+            // A safe start left mods out after two starts that closed before anyone could play: the title names them
+            // and asks whether to turn them off or load them again next time.
+            else if (HostRun.SafeStart && !_safeShown && Stack.Count == 1)
+            {
+                _safeShown = true;
+                Push(new ConfirmScreen("confirm.safeTitle", "confirm.safeBody", "confirm.turnOff", "confirm.keep",
+                    () => HostRun.Answer(true), () => HostRun.Answer(false), bodyText: Text.Get("confirm.safeBody", ("mods", HeldNames()))));
+            }
+            // A mod's error closed the game last time: the title names it and offers the Mods menu to turn it off.
+            else if (HostRun.Previous is { Kind: "crash", ModName: not null } crash && !_crashShown && !_safeShown && Stack.Count == 1)
+            {
+                _crashShown = true;
+                var mod = new string(crash.ModName.Where(c => c != '<' && c != '>').ToArray());
+                Push(new ConfirmScreen("confirm.crashTitle", "confirm.crashBody", "confirm.openMods", "confirm.later",
+                    () => Push(new ModsScreen()), bodyText: Text.Get("confirm.crashBody", ("mod", mod))));
+            }
             if (_hostWanted)
             {
                 // A request the title screen never picked up must not fire on some later visit.
@@ -626,6 +666,16 @@ namespace Modstoke.Loader
             if (CoveredByModsMenu()) return;
             Show(true);
             Drive();
+        }
+
+        // Up to three names, then how many more.
+        private static string HeldNames()
+        {
+            var names = HostRun.HeldLoads.Select(load => new string((load.Name ?? load.Id ?? "").Where(c => c != '<' && c != '>').ToArray()))
+                .Where(name => name.Length > 0).ToArray();
+            if (names.Length == 0) return Text["confirm.safeAll"];
+            if (names.Length <= 4) return string.Join(", ", names);
+            return string.Join(", ", names.Take(3)) + ", " + Text.Count("confirm.safeMore", names.Length - 3);
         }
 
         // While the loading screen fades in, the screen that started the load stays drawn under it, so the bare title or
@@ -811,10 +861,12 @@ namespace Modstoke.Loader
                 if ((logoLeft + logoRight) / 2f > _width / 2f) right = Mathf.Max(right, _width - logoLeft + U(30));
                 else left = Mathf.Max(left, logoRight + U(30));
             }
+            // A dialog over the title keeps the title's row in view on that same line, so its Back goes right too.
+            var allRight = top.Overlay && Stack.Count >= 2 && Stack[Stack.Count - 2] is TitleScreen;
             // The same bar again, as for photo mode opened over and over, only takes the new screen's actions.
             var specs = top.Prompts;
             var bar = string.Join("\n", specs.Select(spec => spec.Label + "\t" + (_pad ? spec.Pad : spec.Key)))
-                + "\n" + left + " " + right + " " + middle + " " + LayoutVersion + " " + Languages.Current;
+                + "\n" + left + " " + right + " " + middle + " " + allRight + " " + LayoutVersion + " " + Languages.Current;
             if (_prompts != null && _prompts && bar == _promptBar)
             {
                 var shown = specs.Where(spec => (_pad ? spec.Pad : spec.Key) != null).ToList();
@@ -846,7 +898,7 @@ namespace Modstoke.Loader
                 var tagWidth = tag.x;
                 view.Label.rectTransform.At(tagWidth + U(10), 0, labelWidth, U(PromptHeight));
                 // Back sits on the left as in the game; everything else on the right.
-                if (PromptViews.Count == 0)
+                if (PromptViews.Count == 0 && !allRight)
                 {
                     view.Rect.At(fromLeft, 0, width, U(PromptHeight));
                     fromLeft += width + U(38);

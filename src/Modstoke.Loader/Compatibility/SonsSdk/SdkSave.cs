@@ -22,7 +22,13 @@ internal sealed class SdkSave : ISdkSaveDriver
     private ISaveGameSerializer<ModSaveData> _nativeSerializer;
     // Last good payload per name for the current save, reused when a saveable throws.
     private readonly Dictionary<string, string> _lastPayloads = new(StringComparer.Ordinal);
+    // Loaded payloads written back as they were: no mod took them (turned off or missing this session) or its load threw,
+    // so what it would save now is not that data.
+    private readonly HashSet<string> _kept = new(StringComparer.Ordinal);
+    // A mod list this save carried that couldn't be read, kept whole so a later save doesn't lose it.
+    private string _unreadable;
     private uint? _lastPayloadSaveId;
+    private const string UnreadableName = "Modstoke.UnreadableModData";
 
     internal static ISdkSaveDriver Create() => Driver;
 
@@ -138,14 +144,25 @@ internal sealed class SdkSave : ISdkSaveDriver
         if (saveId == null || saveId != _lastPayloadSaveId)
         {
             _lastPayloads.Clear();
+            _kept.Clear();
+            _unreadable = null;
             _lastPayloadSaveId = saveId;
         }
 
+        var registrations = CaptureRegistrations();
+        var written = new HashSet<string>(StringComparer.Ordinal);
         // This runs inside the native save callback; throwing would drop every mod's data.
-        foreach (var (name, saveable) in CaptureRegistrations())
+        foreach (var (name, saveable) in registrations)
         {
             if (!IsCurrent(name, saveable))
                 continue;
+            if (_kept.Contains(name) && _lastPayloads.TryGetValue(name, out var loaded))
+            {
+                saves.Add(new NamedSaveData { Name = name, Data = loaded });
+                written.Add(name);
+                LogMessage(Color.Orange, $"Kept the save data for {name} as loaded: its mod didn't take it");
+                continue;
+            }
             try
             {
                 var save = new NamedSaveData();
@@ -154,6 +171,7 @@ internal sealed class SdkSave : ISdkSaveDriver
                 if (IsCurrent(name, saveable))
                 {
                     saves.Add(save);
+                    written.Add(name);
                     _lastPayloads[name] = save.Data;
                 }
                 LogMessage(Color.Orange, $"Serializing {name} took {sw.ElapsedMilliseconds}ms");
@@ -167,12 +185,22 @@ internal sealed class SdkSave : ISdkSaveDriver
                     save.Name = name;
                     save.Data = previous;
                     saves.Add(save);
+                    written.Add(name);
                     LogMessage(Color.Orange, $"Kept the last good save data for {name}");
                 }
             }
 
             sw.Restart();
         }
+
+        // Data of mods that aren't running this session goes back into the save untouched, for when they are again.
+        foreach (var name in _kept)
+        {
+            if (!written.Contains(name) && !registrations.ContainsKey(name) && _lastPayloads.TryGetValue(name, out var payload))
+                saves.Add(new NamedSaveData { Name = name, Data = payload });
+        }
+        if (_unreadable != null && !written.Contains(UnreadableName) && !_kept.Contains(UnreadableName))
+            saves.Add(new NamedSaveData { Name = UnreadableName, Data = _unreadable });
 
         var data = new ModSaveData(ModSaveJson.Serialize(saves));
         sw.Stop();
@@ -197,10 +225,16 @@ internal sealed class SdkSave : ISdkSaveDriver
         LogMessage(Color.Orange, $"SaveGameManager deserializing took {sw.ElapsedMilliseconds}ms");
         sw.Restart();
 
+        _lastPayloads.Clear();
+        _kept.Clear();
+        _unreadable = null;
+        _lastPayloadSaveId = TryGetSelectedSaveId();
         List<NamedSaveData> saves;
+        string list = null;
         try
         {
-            saves = ModSaveJson.Deserialize(data.ModData.Get());
+            list = data.ModData.Get();
+            saves = ModSaveJson.Deserialize(list);
             if (saves == null)
                 throw new FormatException("The embedded mod save list is missing.");
             var names = new HashSet<string>(StringComparer.Ordinal);
@@ -216,14 +250,15 @@ internal sealed class SdkSave : ISdkSaveDriver
         }
         catch (Exception e)
         {
-            LogError("Error in deserializing mod data", e);
+            if (!string.IsNullOrWhiteSpace(list))
+                _unreadable = list;
+            LogError("Error in deserializing mod data" + (_unreadable != null
+                ? "; the save keeps it as " + UnreadableName : ""), e);
             throw;
         }
 
-        _lastPayloads.Clear();
         foreach (var save in saves)
             _lastPayloads[save.Name] = save.Data;
-        _lastPayloadSaveId = TryGetSelectedSaveId();
 
         var registrations = CaptureRegistrations();
         // Preserve unparsed input, but never replay partially applied owner callbacks.
@@ -245,6 +280,7 @@ internal sealed class SdkSave : ISdkSaveDriver
                 }
                 catch (Exception e)
                 {
+                    _kept.Add(save.Name);
                     (errors ??= new()).Add(e);
                     LogError($"Error deserializing {save.Name}", e);
                 }
@@ -253,7 +289,8 @@ internal sealed class SdkSave : ISdkSaveDriver
                 continue;
             }
 
-            LogError($"Could not find saveable with name {save.Name}");
+            _kept.Add(save.Name);
+            LogMessage(Color.Orange, $"No mod takes the save data named {save.Name} this session; it stays in the save");
         }
 
         sw.Stop();

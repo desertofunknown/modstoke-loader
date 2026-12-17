@@ -175,6 +175,7 @@ namespace Modstoke.Preloader
                 var appliedCount = 0;
                 var uncertainAppliedCount = 0;
                 var processLifetimeCount = 0;
+                var retiredCount = 0;
                 var retainedAfterCleanupFailureCount = 0;
                 foreach (var detour in LiveDetours)
                 {
@@ -184,6 +185,8 @@ namespace Modstoke.Preloader
                         uncertainAppliedCount++;
                     if (detour.ProcessLifetime)
                         processLifetimeCount++;
+                    if (detour.Retired)
+                        retiredCount++;
                     if (detour.CleanupFailed)
                         retainedAfterCleanupFailureCount++;
                 }
@@ -198,6 +201,7 @@ namespace Modstoke.Preloader
                     appliedCount,
                     uncertainAppliedCount,
                     processLifetimeCount,
+                    retiredCount,
                     retainedAfterCleanupFailureCount,
                     failureCount = _failureCount,
                     cleanupFailureCount = _cleanupFailureCount,

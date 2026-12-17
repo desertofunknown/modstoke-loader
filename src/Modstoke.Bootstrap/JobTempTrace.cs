@@ -34,9 +34,9 @@ namespace Modstoke.Bootstrap
                     !string.Equals(Path.GetDirectoryName(candidate), captureRoot, StringComparison.OrdinalIgnoreCase))
                     throw new InvalidOperationException("Trace session must be an existing direct child of NativeAllocationCaptures.");
 
-                // Do not let junctions or symbolic links redirect the validated capture path below the game folder.
+                // Do not let junctions or symbolic links redirect the validated capture path below the Modstoke home.
                 // The host owns everything above it; under Wine, drive letters and volume mounts report as links.
-                var trustedRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(gameRoot));
+                var trustedRoot = Path.TrimEndingDirectorySeparator(Path.GetFullPath(RootLayout.Home(gameRoot)));
                 for (var directory = new DirectoryInfo(candidate);
                      directory?.Parent != null && !string.Equals(Path.TrimEndingDirectorySeparator(directory.FullName), trustedRoot,
                          StringComparison.OrdinalIgnoreCase);

@@ -491,7 +491,8 @@ namespace Modstoke.Loader
 
             if (string.Equals(context, InputContexts.OnFoot, StringComparison.OrdinalIgnoreCase)
                 || string.Equals(context, InputContexts.Aiming, StringComparison.OrdinalIgnoreCase)
-                || string.Equals(context, InputContexts.Construction, StringComparison.OrdinalIgnoreCase))
+                || string.Equals(context, InputContexts.Construction, StringComparison.OrdinalIgnoreCase)
+                || string.Equals(context, InputContexts.Inventory, StringComparison.OrdinalIgnoreCase))
             {
                 if (!sonsState.IsInWorld)
                 {
@@ -501,7 +502,8 @@ namespace Modstoke.Loader
 
                 return string.Equals(context, InputContexts.OnFoot, StringComparison.OrdinalIgnoreCase) ? OnFootNow(out blockedReason)
                     : string.Equals(context, InputContexts.Aiming, StringComparison.OrdinalIgnoreCase) ? AimingNow(out blockedReason)
-                    : ConstructionNow(out blockedReason);
+                    : string.Equals(context, InputContexts.Construction, StringComparison.OrdinalIgnoreCase) ? ConstructionNow(out blockedReason)
+                    : InventoryNow(out blockedReason);
             }
 
             if (string.Equals(context, InputContexts.NotInWorld, StringComparison.OrdinalIgnoreCase))
@@ -655,6 +657,11 @@ namespace Modstoke.Loader
         public const string Aiming = "aiming";
         /// <summary>Building or placing: the game's Construction or StructureCrafting input, the multitool or tent placement.</summary>
         public const string Construction = "construction";
+        /// <summary>
+        /// The player's inventory open in the world. The game reads its inventory map then and its world maps not, so
+        /// these keybinds clash only with its inventory keys and the keybinds of contexts that answer in it.
+        /// </summary>
+        public const string Inventory = "inventory";
 
         public static IReadOnlyList<string> All { get; } = new[]
         {
@@ -668,7 +675,8 @@ namespace Modstoke.Loader
             GameControlsOff,
             OnFoot,
             Aiming,
-            Construction
+            Construction,
+            Inventory
         };
     }
 

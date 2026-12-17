@@ -103,7 +103,7 @@ internal static class GameplayNativeEvents
                 case GameplayEventKind.ItemConsumed when tag == null:
                     var consumed = value?.TryCast<ItemInstance>();
                     if (consumed is null || consumed.WasCollected) return;
-                    e = e with { ItemId = consumed._itemID };
+                    e = e with { ItemId = consumed._itemID, Key = GameplayFeeders.FoodState(consumed) };
                     break;
                 case GameplayEventKind.ArmorEquipped:
                     break;

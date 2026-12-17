@@ -17,7 +17,8 @@ namespace Modstoke.Sons
     /// by default, falling back to the shared heap 370,000 times in one world load, and the main thread's 4 MB one
     /// 5,000 times. Only absent keys are added: a value already in the file, the player's or another tool's, is kept,
     /// and the rest of the file is left byte for byte. Steam's file check restores the original, so this runs at every
-    /// start.
+    /// start. Started from a Modstoke home, Unity reads the native host's copy of the file (MODSTOKE_BOOT_CONFIG) and the
+    /// game's own is never written.
     /// </summary>
     internal static class EngineBootConfig
     {
@@ -31,7 +32,9 @@ namespace Modstoke.Sons
 
         internal static void Ensure()
         {
-            var path = Path.Combine(Paths.GameRootPath, Paths.ProcessName + "_Data", "boot.config");
+            var path = Environment.GetEnvironmentVariable("MODSTOKE_BOOT_CONFIG");
+            if (string.IsNullOrWhiteSpace(path))
+                path = Path.Combine(Paths.GameRootPath, Paths.ProcessName + "_Data", "boot.config");
             try
             {
                 if (!File.Exists(path)) return;
