@@ -3,9 +3,12 @@ name = "modstoke-run"
 version = "0.1.0"
 edition = "2024"
 publish = false
-description = "Starts Sons of the Forest with Modstoke from a Modstoke home, and moves an install into one."
+description = "Starts a game with Modstoke from a Modstoke home, and moves an install into one."
 
 [dependencies]
+
+[build-dependencies]
+embed-resource = "3.0"
 
 [profile.release]
 codegen-units = 1

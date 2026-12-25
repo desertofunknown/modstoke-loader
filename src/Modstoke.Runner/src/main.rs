@@ -1,8 +1,8 @@
-// Starts Sons of the Forest (or its dedicated server) with Modstoke loaded from a Modstoke home, so nothing of
+// Starts a game (or its dedicated server) with Modstoke loaded from a Modstoke home, so nothing of
 // Modstoke's sits in the game folder, and moves an existing install out of the game folder into such a home.
 //
 // Windows searches the DLL directory a parent sets right after the child's own folder, and the game's UnityPlayer.dll
-// imports winhttp.dll, so the Native Host in <home>\boot loads before il2cpp starts.
+// imports winhttp.dll, so the Native Host in <home>\boot loads before il2cpp or Mono starts.
 mod home;
 mod processes;
 mod report;
@@ -65,8 +65,6 @@ fn end_with_runner(child: &std::process::Child) -> Result<(), std::io::Error> {
     }
     Ok(())
 }
-
-const APP_ID: &str = "1326470";
 
 const USAGE: &str = "\
 modstoke-run [--home <dir>] [--vanilla] [--no-app-id] [<game exe>] [game arguments...]
@@ -254,18 +252,22 @@ fn start(args: Vec<OsString>) -> ExitCode {
     command.args(args).current_dir(&game_dir);
     // Steam sets these when it starts the game; a start from here needs them to attach to the running Steam.
     if app_id && std::env::var_os("SteamAppId").is_none() {
-        command.env("SteamAppId", APP_ID).env("SteamGameId", APP_ID);
+        let exe = game.file_name().unwrap_or_default().to_string_lossy();
+        if let Some(id) = home::app_id(&game_dir, &exe) {
+            command.env("SteamAppId", id).env("SteamGameId", id);
+        }
     }
     if !vanilla {
-        if game_dir.join("winhttp.dll").exists() {
+        let host = home::host_name(&game_dir);
+        if game_dir.join(host).exists() {
             return fail(3, format!(
-                "{} has a winhttp.dll of its own, which Windows loads before ours; `modstoke-run move-in` carries \
+                "{} has a {host} of its own, which Windows loads before ours; `modstoke-run move-in` carries \
                  Modstoke's out, or start with --vanilla",
                 game_dir.display()
             ));
         }
-        if !boot.join("winhttp.dll").is_file() {
-            return fail(4, format!("no Native Host in {}", boot.display()));
+        if !boot.join(host).is_file() {
+            return fail(4, format!("no {host} in {}", boot.display()));
         }
         if unsafe { SetDllDirectoryW(wide(boot.as_os_str()).as_ptr()) } == 0 {
             return fail(5, format!("Windows refused {} as the DLL directory", boot.display()));

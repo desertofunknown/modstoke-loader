@@ -3,11 +3,12 @@
 #![allow(unsafe_op_in_unsafe_fn)]
 
 mod dxbc;
+mod mono;
 
 use std::arch::{global_asm, naked_asm};
 use std::cell::Cell;
 use std::collections::{HashMap, HashSet};
-use std::ffi::{CStr, c_char, c_int, c_void};
+use std::ffi::{CStr, CString, c_char, c_int, c_void};
 use std::fs::{self, OpenOptions};
 use std::io::Write;
 use std::path::{Path, PathBuf};
@@ -331,6 +332,7 @@ type Il2CppInit = unsafe extern "system" fn(domain_name: *const c_char) -> c_int
 #[derive(Clone)]
 struct NativeHostConfig {
     enabled: bool,
+    mono: bool,
     ignore_disable_switch: bool,
     redirect_output_log: bool,
     target_assembly: PathBuf,
@@ -420,14 +422,19 @@ unsafe fn process_attach(hinst_dll: Hinstance) -> Result<(), BootstrapError> {
 
     // The log and state files live next to the configured bootstrap so they follow whichever runtime folder is in use.
     let config_path = config_dir.join("doorstop_config.ini");
-    let config = load_config(&config_path, &config_dir);
-    let runtime_dir = config
-        .as_ref()
-        .ok()
-        .and_then(|config| config.target_assembly.parent())
-        .filter(|dir| dir.is_dir())
-        .map(Path::to_path_buf)
-        .unwrap_or_else(|| default_runtime_dir(&config_dir));
+    let mono = mono::is_mono_game(&game_dir);
+    let config = load_config(&config_path, &config_dir, mono);
+    let runtime_dir = if mono {
+        mono::runtime_dir(&config_dir, in_game_folder)
+    } else {
+        config
+            .as_ref()
+            .ok()
+            .and_then(|config| config.target_assembly.parent())
+            .filter(|dir| dir.is_dir())
+            .map(Path::to_path_buf)
+            .unwrap_or_else(|| default_runtime_dir(&config_dir))
+    };
     let home_dir = home_of_runtime(&runtime_dir).unwrap_or_else(|| game_dir.clone());
     let _ = STATE.home_dir.set(home_dir.clone());
     let log_path = runtime_dir.join(NATIVE_HOST_LOG_NAME);
@@ -463,14 +470,18 @@ unsafe fn process_attach(hinst_dll: Hinstance) -> Result<(), BootstrapError> {
         "Config target assembly: {}",
         config.target_assembly.display()
     ));
-    log_line(&format!(
-        "Config hostfxr: {}",
-        config.hostfxr_path.display()
-    ));
-    log_line(&format!(
-        "Config runtimeconfig: {}",
-        config.runtime_config_path.display()
-    ));
+    if config.mono {
+        log_line("The game runs on Mono; no .NET runtime is started");
+    } else {
+        log_line(&format!(
+            "Config hostfxr: {}",
+            config.hostfxr_path.display()
+        ));
+        log_line(&format!(
+            "Config runtimeconfig: {}",
+            config.runtime_config_path.display()
+        ));
+    }
     log_line(&format!(
         "Config redirect_output_log: {}",
         config.redirect_output_log
@@ -522,7 +533,7 @@ unsafe fn process_attach(hinst_dll: Hinstance) -> Result<(), BootstrapError> {
     set_env("DOORSTOP_DISABLE", "TRUE");
     write_state(
         "HOOKED",
-        "Modstoke Native Host installed the IL2CPP bootstrap hook.",
+        "Modstoke Native Host installed the bootstrap hook.",
         None,
     );
     Ok(())
@@ -852,6 +863,12 @@ unsafe extern "system" fn get_proc_address_detour(module: Hmodule, name: *const 
                 let _ = STATE.captured_function_name.set("il2cpp_init".to_string());
                 log_line("Captured il2cpp_init and returned OpenACAI bootstrap detour");
                 return openacai_il2cpp_init as Farproc;
+            }
+        }
+        if requested == b"mono_jit_init_version" {
+            let original = GetProcAddress(module, name);
+            if !original.is_null() {
+                return mono::capture_init(module, original);
             }
         }
         if requested == b"D3D12CreateDevice" && DRED_WANTED.load(Ordering::SeqCst) {
@@ -1978,7 +1995,7 @@ unsafe fn load_symbol<T>(module: Hmodule, name: &'static [u8]) -> Result<T, Boot
     Ok(std::mem::transmute_copy(&symbol))
 }
 
-fn load_config(config_path: &Path, game_dir: &Path) -> Result<NativeHostConfig, BootstrapError> {
+fn load_config(config_path: &Path, game_dir: &Path, mono: bool) -> Result<NativeHostConfig, BootstrapError> {
     let text = fs::read_to_string(config_path).map_err(|error| {
         BootstrapError::ConfigParseFailed(config_path.to_path_buf(), error.to_string())
     })?;
@@ -2040,22 +2057,32 @@ fn load_config(config_path: &Path, game_dir: &Path) -> Result<NativeHostConfig, 
         }
     }
 
+    if !mono && hostfxr_path.is_none() {
+        return Err(BootstrapError::Generic("Il2Cpp.hostfxr_path is missing.".to_string()));
+    }
+    if !mono && runtime_config_path.is_none() {
+        return Err(BootstrapError::Generic("Il2Cpp.runtime_config_path is missing.".to_string()));
+    }
+
     Ok(NativeHostConfig {
         enabled,
+        mono,
         ignore_disable_switch,
         redirect_output_log,
         target_assembly: target_assembly.unwrap_or_else(|| game_dir.join("Doorstop.dll")),
         coreclr_path,
         corlib_dir,
-        hostfxr_path: hostfxr_path.ok_or_else(|| BootstrapError::Generic("Il2Cpp.hostfxr_path is missing.".to_string()))?,
-        runtime_config_path: runtime_config_path
-            .ok_or_else(|| BootstrapError::Generic("Il2Cpp.runtime_config_path is missing.".to_string()))?,
+        hostfxr_path: hostfxr_path.unwrap_or_default(),
+        runtime_config_path: runtime_config_path.unwrap_or_default(),
         boot_config_override,
     })
 }
 
 fn validate_bootstrap_config(config: &NativeHostConfig) -> Result<(), BootstrapError> {
     ensure_file("target assembly", &config.target_assembly)?;
+    if config.mono {
+        return Ok(());
+    }
     ensure_file("hostfxr", &config.hostfxr_path)?;
     let hostfxr_arch = validate_pe_architecture("hostfxr", &config.hostfxr_path)?;
     STATE.hostfxr_machine.store(hostfxr_arch.machine as usize, Ordering::SeqCst);
@@ -2462,10 +2489,11 @@ fn write_state(status: &str, detail: &str, exception_type: Option<&str>) {
     let hostfxr_delegate = STATE.hostfxr_delegate_result.load(Ordering::SeqCst);
     let load_assembly = STATE.load_assembly_result.load(Ordering::SeqCst);
     let state = format!(
-        "{{\n  \"schema\": 1,\n  \"serviceKey\": \"openacai.loader.nativeHost\",\n  \"runtime\": \"Modstoke.NativeHost.Rust\",\n  \"status\": \"{}\",\n  \"detail\": \"{}\",\n  \"exceptionType\": \"{}\",\n  \"doorstopTargetOwnedByOpenAcai\": true,\n  \"bootstrapTiming\": \"il2cpp_init\",\n  \"nativeHostPath\": \"{}\",\n  \"proxyTargetPath\": \"{}\",\n  \"proxyExportCount\": {},\n  \"proxyResolvedExportCount\": {},\n  \"proxyMissingExportCount\": {},\n  \"iatHookedUnityPlayer\": {},\n  \"iatHookedExecutable\": {},\n  \"capturedFunctionName\": \"{}\",\n  \"hostfxrArchitectureMachine\": \"{}\",\n  \"hostfxrArchitectureOptionalMagic\": \"{}\",\n  \"coreclrArchitectureMachine\": \"{}\",\n  \"coreclrArchitectureOptionalMagic\": \"{}\",\n  \"hostfxrModuleLoaded\": {},\n  \"hostfxrErrorWriterSet\": {},\n  \"hostfxrInitializeResult\": {},\n  \"hostfxrDelegateResult\": {},\n  \"loadAssemblyResult\": {},\n  \"dotnetRoot\": \"{}\",\n  \"targetDirectory\": \"{}\",\n  \"managedFolderDirectory\": \"{}\",\n  \"entrypointType\": \"{}\",\n  \"appPaths\": \"{}\",\n  \"targetAssembly\": \"{}\",\n  \"hostfxrPath\": \"{}\",\n  \"runtimeConfigPath\": \"{}\"\n}}\n",
+        "{{\n  \"schema\": 1,\n  \"serviceKey\": \"openacai.loader.nativeHost\",\n  \"runtime\": \"Modstoke.NativeHost.Rust\",\n  \"status\": \"{}\",\n  \"detail\": \"{}\",\n  \"exceptionType\": \"{}\",\n  \"doorstopTargetOwnedByOpenAcai\": true,\n  \"bootstrapTiming\": \"{}\",\n  \"nativeHostPath\": \"{}\",\n  \"proxyTargetPath\": \"{}\",\n  \"proxyExportCount\": {},\n  \"proxyResolvedExportCount\": {},\n  \"proxyMissingExportCount\": {},\n  \"iatHookedUnityPlayer\": {},\n  \"iatHookedExecutable\": {},\n  \"capturedFunctionName\": \"{}\",\n  \"hostfxrArchitectureMachine\": \"{}\",\n  \"hostfxrArchitectureOptionalMagic\": \"{}\",\n  \"coreclrArchitectureMachine\": \"{}\",\n  \"coreclrArchitectureOptionalMagic\": \"{}\",\n  \"hostfxrModuleLoaded\": {},\n  \"hostfxrErrorWriterSet\": {},\n  \"hostfxrInitializeResult\": {},\n  \"hostfxrDelegateResult\": {},\n  \"loadAssemblyResult\": {},\n  \"dotnetRoot\": \"{}\",\n  \"targetDirectory\": \"{}\",\n  \"managedFolderDirectory\": \"{}\",\n  \"entrypointType\": \"{}\",\n  \"appPaths\": \"{}\",\n  \"targetAssembly\": \"{}\",\n  \"hostfxrPath\": \"{}\",\n  \"runtimeConfigPath\": \"{}\"\n}}\n",
         json_escape(status),
         json_escape(detail),
         json_escape(exception_type.unwrap_or("")),
+        if config.is_some_and(|value| value.mono) { "mono_jit_init_version" } else { "il2cpp_init" },
         json_escape(&pathbuf_json_value(STATE.native_host_path.get())),
         json_escape(&pathbuf_json_value(STATE.proxy_target_path.get())),
         EXPECTED_PROXY_EXPORT_COUNT,

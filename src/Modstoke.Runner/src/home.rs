@@ -14,7 +14,26 @@ const RECORD_DONE: &str = "modstoke-home.moved-out.txt";
 const FROM_GAME: &str = "from-game-folder";
 const FILE_LIST: &str = "openacai-loader-files.json";
 const HOST_EXPORT: &[u8] = b"OpenACAI_IsIl2CppBootstrapWindow";
-const EXES: [&str; 2] = ["SonsOfTheForest.exe", "SonsOfTheForestDS.exe"];
+// The games Modstoke starts and their Steam app ids.
+const GAMES: [(&str, &str); 4] = [
+    ("SonsOfTheForest.exe", "1326470"),
+    ("SonsOfTheForestDS.exe", "1326470"),
+    ("ROUNDS.exe", "1557740"),
+    (GPS5, GPS5_EDITIONS[0].1),
+];
+// Geo-Political Simulator 5, whose loader is an avicap32.dll with its mods in gps5_mods.
+const GPS5: &str = "_start.exe";
+// All of Eversim's games start from a _start.exe. The folder of tables tells which one it is: the fifth game, its 2026
+// Edition and its 2027 Edition, with their Steam app ids and the names of their homes.
+const GPS5_EDITIONS: [(&str, &str, &str); 3] = [
+    ("dat_9", "3107770", "GeoPoliticalSimulator5"),
+    ("dat_11", "4021780", "GeoPoliticalSimulator2026"),
+    ("dat_12", "5218850", "GeoPoliticalSimulator2027"),
+];
+const GPS5_HOST: &str = "avicap32.dll";
+const GPS5_MODS: &str = "gps5_mods";
+const GPS5_HOME_EXPORT: &[u8] = b"gps5LoaderRunsFromHome";
+const BEPINEX5: &str = "BepInEx\\core\\BepInEx.Preloader.dll";
 // doorstop_config.ini paths that are relative to the file's own folder, which is one level down in a home.
 const CONFIG_PATHS: [&str; 6] =
     ["target_assembly", "coreclr_path", "corlib_dir", "hostfxr_path", "runtime_config_path", "boot_config_override"];
@@ -129,10 +148,14 @@ impl Record {
     }
 }
 
-/// The home a move-in uses when none is named: one per game exe under %LOCALAPPDATA%\Modstoke.
-pub fn default_home(exe: &str) -> Option<PathBuf> {
+/// The home a move-in uses when none is named: one per game under %LOCALAPPDATA%\Modstoke.
+pub fn default_home(game_dir: &Path, exe: &str) -> Option<PathBuf> {
     let base = std::env::var_os("LOCALAPPDATA")?;
-    Some(PathBuf::from(base).join("Modstoke").join(Path::new(exe).file_stem()?))
+    let name = match gps5_edition(game_dir) {
+        Some((_, _, home)) => home.as_ref(),
+        None => Path::new(exe).file_stem()?,
+    };
+    Some(PathBuf::from(base).join("Modstoke").join(name))
 }
 
 fn absolute(path: &Path) -> PathBuf {
@@ -157,10 +180,34 @@ fn locate_game(target: &Path) -> Result<(PathBuf, String), String> {
         let dir = target.parent().map(Path::to_path_buf).unwrap_or_default();
         return Ok((dir, exe));
     }
-    match EXES.iter().find(|exe| target.join(exe).is_file()) {
-        Some(exe) => Ok((target, exe.to_string())),
-        None => Err(format!("{} has neither {} nor {}", target.display(), EXES[0], EXES[1])),
+    match GAMES.iter().find(|(exe, _)| app_id(&target, exe).is_some() && target.join(exe).is_file()) {
+        Some((exe, _)) => Ok((target, exe.to_string())),
+        None => Err(format!("{} has none of {}", target.display(), GAMES.map(|(exe, _)| exe).join(", "))),
     }
+}
+
+pub fn app_id(game_dir: &Path, exe: &str) -> Option<&'static str> {
+    let (known, id) = GAMES.iter().find(|(known, _)| known.eq_ignore_ascii_case(exe))?;
+    if *known == GPS5 { gps5_edition(game_dir).map(|(_, id, _)| id) } else { Some(*id) }
+}
+
+fn gps5_edition(game_dir: &Path) -> Option<(&'static str, &'static str, &'static str)> {
+    let edition = GPS5_EDITIONS.into_iter().find(|(tables, ..)| game_dir.join(tables).is_dir())?;
+    game_dir.join(GPS5).is_file().then_some(edition)
+}
+
+fn is_gps5(game_dir: &Path) -> bool {
+    gps5_edition(game_dir).is_some()
+}
+
+/// The DLL Windows loads with the game that starts the loader.
+pub fn host_name(game_dir: &Path) -> &'static str {
+    if is_gps5(game_dir) { GPS5_HOST } else { "winhttp.dll" }
+}
+
+// Mono games run their mods on BepInEx 5, which a home keeps as it is and starts with Modstoke's Native Host.
+fn runs_bepinex5(game_dir: &Path) -> bool {
+    game_dir.join("MonoBleedingEdge").is_dir() && game_dir.join(BEPINEX5).is_file()
 }
 
 /// Refuses while the game, its crash handler or anything run from an item being moved is running. Other folders inside
@@ -182,9 +229,13 @@ fn refuse_if_running(game_dir: &Path, items: &[Item]) -> Result<(), String> {
     Err(format!("close what runs from the game folder first: {}", list.join(", ")))
 }
 
+fn has_export(path: &Path, export: &[u8]) -> bool {
+    fs::read(path).is_ok_and(|bytes| bytes.windows(export.len()).any(|window| window == export))
+}
+
 // The Native Host carries this export, which UnityDoorstop and other loaders' winhttp.dll don't have.
 fn is_native_host(path: &Path) -> bool {
-    fs::read(path).is_ok_and(|bytes| bytes.windows(HOST_EXPORT.len()).any(|window| window == HOST_EXPORT))
+    has_export(path, HOST_EXPORT)
 }
 
 // A Native Host from before Modstoke could run from a home names its project but lacks the export.
@@ -212,6 +263,13 @@ fn only_version(dir: &Path) -> Option<String> {
     let mut names = fs::read_dir(dir).ok()?.filter_map(Result::ok).filter(|entry| entry.path().is_dir());
     let name = names.next()?.file_name().to_string_lossy().into_owned();
     names.next().is_none().then_some(name)
+}
+
+fn mono_config() -> String {
+    format!(
+        "[General]\r\nenabled = true\r\ntarget_assembly = ..\\{BEPINEX5}\r\nredirect_output_log = false\r\n\
+         boot_config_override =\r\nignore_disable_switch = false\r\n"
+    )
 }
 
 /// A doorstop_config.ini for the home's boot\, for an install whose own config wasn't Modstoke's to move. Its paths are
@@ -368,6 +426,24 @@ fn plan(game_dir: &Path, home: Option<&Path>) -> Result<Plan, String> {
         entries.iter().find(|(entry, is_dir)| *is_dir == dir && entry.eq_ignore_ascii_case(name)).map(|(entry, _)| entry.clone())
     };
     let mut plan = Plan::default();
+    if is_gps5(game_dir) {
+        if let Some(name) = find(GPS5_MODS, true) {
+            plan.add(Kind::Modstoke, GPS5_MODS.into(), name);
+        }
+        if let Some(name) = find(GPS5_HOST, false) {
+            if !has_export(&game_dir.join(&name), GPS5_HOME_EXPORT) {
+                plan.refusals.push(format!("{name} is an older loader, which only finds mods in the game folder. Update it, then move it."));
+            }
+            plan.add(Kind::Host, format!("boot\\{GPS5_HOST}"), name);
+        }
+        // The loader's package puts MinHook's licence beside its DLL.
+        if let Some(name) = find("LICENSE.txt", false).filter(|name| has_export(&game_dir.join(name), b"MinHook - ")) {
+            plan.add(Kind::Package, format!("{FROM_GAME}\\{name}"), name);
+        }
+        refuse_vortex_files(game_dir, &mut plan);
+        return Ok(plan);
+    }
+    let bepinex5 = runs_bepinex5(game_dir);
 
     for name in ["Modstoke", "OpenACAI", "BepInEx", "dotnet"] {
         if let Some(name) = find(name, true) {
@@ -385,6 +461,11 @@ fn plan(game_dir: &Path, home: Option<&Path>) -> Result<Plan, String> {
                 "{name} is an older Modstoke Native Host, which can't start the game from a home. Update Modstoke \
                  Loader, then move it."
             ));
+        } else if bepinex5 {
+            // UnityDoorstop, which Modstoke's Native Host stands in for. Kept so move-out can put it back.
+            for name in [Some(name), find(".doorstop_version", false), find("doorstop_config.ini", false)].into_iter().flatten() {
+                plan.add(Kind::Package, format!("{FROM_GAME}\\{name}"), name);
+            }
         } else {
             plan.refusals.push(format!(
                 "{name} belongs to another loader. Windows loads a winhttp.dll in the game folder before any other, \
@@ -392,7 +473,7 @@ fn plan(game_dir: &Path, home: Option<&Path>) -> Result<Plan, String> {
             ));
         }
     }
-    if let Some(name) = find("doorstop_config.ini", false) {
+    if let Some(name) = find("doorstop_config.ini", false).filter(|name| !plan.has(name)) {
         if is_our_config(&game_dir.join(&name)) {
             plan.add(Kind::Config, format!("boot\\{name}"), name);
         } else {
@@ -446,8 +527,13 @@ fn plan(game_dir: &Path, home: Option<&Path>) -> Result<Plan, String> {
         }
     }
 
-    // Vortex keeps its own record of what it deployed and its backups of what it replaced; moving either behind its back
-    // shows up in Vortex as files changed outside it.
+    refuse_vortex_files(game_dir, &mut plan);
+    Ok(plan)
+}
+
+// Vortex keeps its own record of what it deployed and its backups of what it replaced; moving either behind its back
+// shows up in Vortex as files changed outside it.
+fn refuse_vortex_files(game_dir: &Path, plan: &mut Plan) {
     let deployed = vortex_files(game_dir);
     for item in &plan.items {
         let mut hits: Vec<&String> = deployed.iter().filter(|path| inside(Path::new(path), Path::new(&item.game))).collect();
@@ -468,7 +554,6 @@ fn plan(game_dir: &Path, home: Option<&Path>) -> Result<Plan, String> {
             ));
         }
     }
-    Ok(plan)
 }
 
 fn tally(path: &Path) -> io::Result<(u64, u64)> {
@@ -613,7 +698,7 @@ pub fn move_in(target: &Path, home: Option<PathBuf>, dry_run: bool) -> Result<Mo
     let (game_dir, exe) = locate_game(target)?;
     let home = match home {
         Some(home) => absolute(&home),
-        None => default_home(&exe).ok_or("LOCALAPPDATA is not set; name a home with --home")?,
+        None => default_home(&game_dir, &exe).ok_or("LOCALAPPDATA is not set; name a home with --home")?,
     };
     if inside(&home, &game_dir) {
         return Err(format!("the home can't be inside the game folder ({})", home.display()));
@@ -626,6 +711,9 @@ pub fn move_in(target: &Path, home: Option<PathBuf>, dry_run: bool) -> Result<Mo
         });
     }
     let plan = plan(&game_dir, None)?;
+    let bepinex5 = runs_bepinex5(&game_dir);
+    let gps5 = is_gps5(&game_dir);
+    let host_name = host_name(&game_dir);
     // Windows won't rename a folder while an exe in it runs, so the copy in Modstoke\Runtime can plan a move but not make it.
     if let Ok(me) = std::env::current_exe() {
         if !dry_run && plan.items.iter().any(|item| inside(&me, &game_dir.join(&item.game))) {
@@ -655,10 +743,15 @@ pub fn move_in(target: &Path, home: Option<PathBuf>, dry_run: bool) -> Result<Mo
         report.error = Some("nothing was moved".into());
         return Ok(report);
     }
+    let roots: &[&str] = match (gps5, bepinex5) {
+        (true, _) => &[GPS5_MODS],
+        (_, true) => &["BepInEx"],
+        _ => &["Modstoke", "OpenACAI"],
+    };
     let Some(runtime_root) = report
         .items
         .iter()
-        .find(|item| ["Modstoke", "OpenACAI"].iter().any(|root| item.game.eq_ignore_ascii_case(root)))
+        .find(|item| roots.iter().any(|root| item.game.eq_ignore_ascii_case(root)))
         .map(|item| item.game.clone())
     else {
         return Err(format!("{} has no Modstoke install to move", report.game_dir.display()));
@@ -666,11 +759,11 @@ pub fn move_in(target: &Path, home: Option<PathBuf>, dry_run: bool) -> Result<Mo
     // A game folder whose Native Host went (a Vortex purge removes the winhttp.dll it once deployed, even after Modstoke
     // replaced it) gets the one this runner ships with, and a new boot config.
     if !report.items.iter().any(|item| item.kind == Kind::Host) {
-        let packaged = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.join("boot").join("winhttp.dll")));
-        match packaged.filter(|host| is_native_host(host)) {
+        let packaged = std::env::current_exe().ok().and_then(|exe| Some(exe.parent()?.join("boot").join(host_name)));
+        match packaged.filter(|host| has_export(host, if gps5 { GPS5_HOME_EXPORT } else { HOST_EXPORT })) {
             Some(host) => report.host_from_runner = Some(host),
             None => {
-                report.error = Some(format!("{} has no Native Host, and none came with this runner", report.game_dir.display()));
+                report.error = Some(format!("{} has no {host_name} of ours, and none came with this runner", report.game_dir.display()));
                 return Ok(report);
             }
         }
@@ -678,6 +771,8 @@ pub fn move_in(target: &Path, home: Option<PathBuf>, dry_run: bool) -> Result<Mo
     // Written from the .NET that moves along, so a folder without one stops here, before anything moves.
     let config = match report.items.iter().any(|item| item.kind == Kind::Config) {
         true => None,
+        false if gps5 => None,
+        false if bepinex5 => Some(mono_config()),
         false => match new_config(&report.game_dir, &runtime_root) {
             Ok(config) => Some(config),
             Err(error) => {
@@ -720,8 +815,8 @@ pub fn move_in(target: &Path, home: Option<PathBuf>, dry_run: bool) -> Result<Mo
         let boot = home.join("boot");
         if let Some(host) = &report.host_from_runner {
             fs::create_dir_all(&boot)
-                .and_then(|()| fs::copy(host, boot.join("winhttp.dll")).map(|_| ()))
-                .map_err(|error| format!("{}: {error}", boot.join("winhttp.dll").display()))?;
+                .and_then(|()| fs::copy(host, boot.join(host_name)).map(|_| ()))
+                .map_err(|error| format!("{}: {error}", boot.join(host_name).display()))?;
         }
         if let Some(config) = &config {
             fs::write(boot.join("doorstop_config.ini"), config)
